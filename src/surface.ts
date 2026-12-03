@@ -1,0 +1,153 @@
+import {
+	createModuleLogger,
+	type CardGenerator,
+	type ModuleLogger,
+	type SurfaceContext,
+	type SurfaceDrawProps,
+	type SurfaceInstance,
+} from '@companion-surface/base'
+import type { PartDisplay, WingConsole } from './console.js'
+import type { ControlInput } from './events/decoder.js'
+import type { SurfaceGrid } from './grid.js'
+import { PageFollower } from './page-follower.js'
+import { DEFAULT_SURFACE_CONFIG, parseSurfaceConfig, type SurfaceConfig } from './config.js'
+
+/**
+ * One WING as a Companion surface. The grid shows whatever the console shows (a user layer, or the Compact's
+ * 16 buttons in one mode), and the surface follows the console onto that view's Companion page.
+ */
+export class WingSurface implements SurfaceInstance {
+	readonly surfaceId: string
+	readonly productName: string
+	readonly #logger: ModuleLogger
+	readonly #console: WingConsole
+	readonly #grid: SurfaceGrid
+	readonly #context: SurfaceContext
+	readonly #pages: PageFollower
+	/** The last draw of each control on each page, so a view's labels can be written as soon as it is shown */
+	readonly #drawn = new Map<number | undefined, Map<string, PartDisplay>>()
+	/** Held buttons, by console control, so a release goes to the button that was pressed even if the layer changed */
+	readonly #held = new Map<string, string>()
+	#config: SurfaceConfig = DEFAULT_SURFACE_CONFIG
+	#detach: (() => void) | undefined
+
+	constructor(surfaceId: string, productName: string, wing: WingConsole, grid: SurfaceGrid, context: SurfaceContext) {
+		this.surfaceId = surfaceId
+		this.productName = productName
+		this.#console = wing
+		this.#grid = grid
+		this.#context = context
+		this.#logger = createModuleLogger(`Surface/${surfaceId}`)
+		this.#pages = new PageFollower({
+			startPage: () => wing.config.startPage,
+			changePage: (forward) => this.#context.changePage(forward),
+			onStuck: () =>
+				this.#logger.warn(
+					'The surface could not change page. In Companion, open the surface settings and tick "Follows the layer selected on the WING".',
+				),
+		})
+	}
+
+	async init(): Promise<void> {
+		const detachInput = this.#console.attach({ onInput: (input) => this.#onInput(input) })
+		const onLost = () => this.#context.disconnect(new Error('The WING stopped responding'))
+		const onView = (index: number | null) => this.#onViewChanged(index)
+		const onConfig = () => this.#pages.realign()
+		this.#console.on('lost', onLost)
+		this.#console.on('viewChanged', onView)
+		this.#console.on('configChanged', onConfig)
+		this.#detach = () => {
+			detachInput()
+			this.#console.off('lost', onLost)
+			this.#console.off('viewChanged', onView)
+			this.#console.off('configChanged', onConfig)
+		}
+		this.#pages.onViewChanged(this.#console.activeView)
+	}
+
+	async close(): Promise<void> {
+		this.#detach?.()
+		this.#detach = undefined
+	}
+
+	async updateConfig(config: Record<string, unknown>): Promise<void> {
+		this.#config = parseSurfaceConfig(config)
+	}
+
+	async ready(): Promise<void> {
+		// Nothing to prepare: Companion draws every control next
+	}
+
+	async setBrightness(_percent: number): Promise<void> {
+		// Not supported: the WING's brightness is a console-wide setting (`/$ctl/cfg/lights`)
+	}
+
+	async blank(): Promise<void> {
+		this.#console.blank()
+	}
+
+	async draw(signal: AbortSignal, props: SurfaceDrawProps): Promise<void> {
+		if (signal.aborted) return
+		const display = { text: props.text, color: props.color }
+		let page = this.#drawn.get(props.pageNumber)
+		if (!page) this.#drawn.set(props.pageNumber, (page = new Map()))
+		page.set(props.controlId, display)
+
+		this.#pages.onDraw(props.pageNumber)
+		if (this.#pages.isCurrent(props.pageNumber)) this.#write(props.controlId, display)
+	}
+
+	async showStatus(_signal: AbortSignal, _cards: CardGenerator, statusMessage: string): Promise<void> {
+		this.#logger.debug(`Status: ${statusMessage}`)
+	}
+
+	#onViewChanged(index: number | null): void {
+		this.#pages.onViewChanged(index)
+		// Write what is already known for the new view's page; Companion redraws it too once the page changes
+		// (or, if the surface cannot change page, what is on the page it is stuck on)
+		if (this.#pages.targetPage === undefined) return
+		const known = this.#drawn.get(this.#pages.pageToShow)
+		for (const [controlId, display] of known ?? []) this.#write(controlId, display)
+	}
+
+	#write(controlId: string, display: PartDisplay): void {
+		const index = this.#console.activeView
+		const view = index === null ? undefined : this.#console.views[index]
+		const control = this.#grid.resolve(controlId)
+		const bank = control && view?.banks[control.bankIndex]
+		if (!control || !bank || !bank.parts.includes(control.part)) return
+		this.#console.draw(bank, control.column, control.part, display, {
+			names: this.#config.writeNames,
+			colors: this.#config.writeColors,
+		})
+	}
+
+	#onInput(input: ControlInput): void {
+		const key = `${input.ref.bankId}/${input.ref.column}/${input.ref.part}`
+		if (input.type === 'up') {
+			const held = this.#held.get(key)
+			this.#held.delete(key)
+			if (held) this.#context.keyUpById(held)
+			return
+		}
+
+		const index = this.#console.activeView
+		const view = index === null ? undefined : this.#console.views[index]
+		const bankIndex = view?.banks.findIndex((b) => b.id === input.ref.bankId) ?? -1
+		if (bankIndex < 0) {
+			this.#logger.debug(`Ignoring ${input.type} on ${input.ref.bankId}: not the layer the WING shows`)
+			return
+		}
+		const id = this.#grid.idFor({ bankIndex, column: input.ref.column, part: input.ref.part })
+		if (!id) return
+		switch (input.type) {
+			case 'down':
+				this.#held.set(key, id)
+				this.#context.keyDownById(id)
+				break
+			case 'rotate':
+				this.#context.rotateById(id, input.delta)
+				break
+		}
+	}
+}

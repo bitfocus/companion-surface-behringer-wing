@@ -1,0 +1,89 @@
+import { parseValPath, type ControlRef } from '../wing/banks.js'
+
+/** The value an encoder is parked at, so that turns either way can be read as a change. */
+export const ENCODER_CENTRE = 64
+/** When an encoder gets this close to either end, park it at the centre again. */
+const ENCODER_EDGE = 16
+
+export type ControlInput =
+	| { type: 'down'; ref: ControlRef }
+	| { type: 'up'; ref: ControlRef }
+	| { type: 'rotate'; ref: ControlRef; delta: number }
+
+/**
+ * Turns `…/val` changes into presses, releases and turns.
+ *
+ * - Buttons in `MIDICCP` push `val` 127 on press and 0 on release (#19, real Compact, U1/1).
+ *   Any value above 0 counts as pressed, so a different configured `val` still works.
+ * - Encoders in `MIDICC` report an absolute 0..127 `val` (WRP p.131, unverified). The delta is the change
+ *   since the last value. Near either end the encoder is asked to re-centre, through `onRecentre`, so that it
+ *   never sticks at 0 or 127. Whether a Set of `enc/val` moves the console's own counter is checklist item C10.
+ */
+export class ControlInputDecoder {
+	readonly #pressed = new Set<string>()
+	/** The last value the console reported, per encoder */
+	readonly #encoderValues = new Map<string, number>()
+	/** Encoders asked to re-centre whose next value may count from the old value or from the centre */
+	readonly #recentring = new Set<string>()
+
+	/**
+	 * @param onRecentre called with the encoder's `val` path when it should be set back to the centre
+	 */
+	constructor(private readonly onRecentre: (valPath: string) => void) {}
+
+	/** Tell the decoder where an encoder was parked, so the first turn has a reference. */
+	setEncoderValue(valPath: string, value: number): void {
+		this.#encoderValues.set(valPath, value)
+	}
+
+	/** Forget all state, for example after a reconnect. */
+	reset(): void {
+		this.#pressed.clear()
+		this.#encoderValues.clear()
+		this.#recentring.clear()
+	}
+
+	decode(path: string, value: number): ControlInput | null {
+		const ref = parseValPath(path)
+		if (!ref) return null
+
+		if (ref.part === 'enc') return this.#decodeEncoder(path, ref, value)
+
+		const isDown = value > 0
+		const wasDown = this.#pressed.has(path)
+		if (isDown === wasDown) return null // Repeated value, for example a `$` twin or a re-sent event
+		if (isDown) this.#pressed.add(path)
+		else this.#pressed.delete(path)
+		return { type: isDown ? 'down' : 'up', ref }
+	}
+
+	/**
+	 * A re-centre (a Set of `val` to 64) races with the turns still coming from the console: the next value may
+	 * count from before the re-centre (110 -> 113) or after it (64 -> 67). Taking the smaller of the two steps
+	 * reads both right, where counting only from 64 turned 113 into a jump of +49.
+	 */
+	#decodeEncoder(path: string, ref: ControlRef, value: number): ControlInput | null {
+		const previous = this.#encoderValues.get(path) ?? ENCODER_CENTRE
+		let delta = value - previous
+		if (this.#recentring.has(path)) {
+			const fromCentre = value - ENCODER_CENTRE
+			if (Math.abs(fromCentre) <= Math.abs(delta)) {
+				delta = fromCentre
+				this.#recentring.delete(path) // the re-centre has landed
+			}
+		}
+		this.#encoderValues.set(path, value)
+
+		if (value <= ENCODER_EDGE || value >= 127 - ENCODER_EDGE) {
+			this.#recentring.add(path)
+			this.onRecentre(path)
+		}
+		delta = Math.round(delta)
+		return delta === 0 ? null : { type: 'rotate', ref, delta }
+	}
+
+	/** Every control currently held down, so they can be released when the console is lost. */
+	heldControls(): ControlRef[] {
+		return [...this.#pressed].map((p) => parseValPath(p)).filter((r): r is ControlRef => r !== null)
+	}
+}

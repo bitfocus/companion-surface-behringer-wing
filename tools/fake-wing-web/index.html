@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Fake WING custom controls</title>
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<style>
+			:root {
+				--bg: #1b1d21;
+				--panel: #2a2d33;
+				--panel-edge: #3a3e46;
+				--text: #e6e6e6;
+				--muted: #8a909a;
+				--lcd-bg: #0d1117;
+				--lcd-text: #dfe8f2;
+				--accent: #4da3ff;
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				font:
+					14px/1.4 system-ui,
+					-apple-system,
+					sans-serif;
+				background: var(--bg);
+				color: var(--text);
+				user-select: none;
+				-webkit-user-select: none;
+			}
+			header {
+				display: flex;
+				gap: 16px;
+				align-items: center;
+				flex-wrap: wrap;
+				padding: 12px 20px;
+				border-bottom: 1px solid var(--panel-edge);
+			}
+			header h1 {
+				font-size: 18px;
+				margin: 0;
+				font-weight: 600;
+			}
+			.pill {
+				padding: 3px 10px;
+				border-radius: 999px;
+				font-size: 12px;
+				background: #3a3e46;
+				color: var(--muted);
+			}
+			.pill.yes {
+				background: #1f4d2b;
+				color: #b6f0c4;
+			}
+			.pill.no {
+				background: #5a2a22;
+				color: #ffd0c4;
+			}
+			main {
+				padding: 20px;
+				display: flex;
+				gap: 24px;
+				flex-wrap: wrap;
+				align-items: flex-start;
+			}
+			.panel {
+				background: var(--panel);
+				border: 1px solid var(--panel-edge);
+				border-radius: 10px;
+				padding: 16px;
+			}
+			.panel h2 {
+				margin: 0 0 10px;
+				font-size: 12px;
+				text-transform: uppercase;
+				letter-spacing: 0.08em;
+				color: var(--muted);
+				font-weight: 600;
+			}
+			.tabs {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 4px;
+				margin-bottom: 14px;
+			}
+			.tabs button,
+			.small-btn {
+				background: #3a3e46;
+				color: var(--text);
+				border: 1px solid #4a4f58;
+				border-radius: 5px;
+				padding: 4px 9px;
+				font: inherit;
+				font-size: 12px;
+				cursor: pointer;
+				min-width: 34px;
+			}
+			.tabs button.active {
+				background: var(--accent);
+				border-color: var(--accent);
+				color: #08121f;
+				font-weight: 600;
+			}
+			.lcd {
+				display: grid;
+				grid-template-columns: repeat(4, 130px);
+				gap: 2px;
+				background: var(--lcd-bg);
+				border: 2px solid #000;
+				border-radius: 6px;
+				padding: 6px;
+				margin-bottom: 14px;
+				font-family: ui-monospace, Menlo, monospace;
+				color: var(--lcd-text);
+			}
+			.lcd-cell {
+				border-left: 1px solid #1f2733;
+				padding: 2px 6px 4px;
+				min-height: 44px;
+				overflow: hidden;
+			}
+			.lcd-cell:first-child {
+				border-left: none;
+			}
+			.lcd-bar {
+				height: 4px;
+				border-radius: 2px;
+				margin-bottom: 4px;
+			}
+			.lcd-row {
+				display: flex;
+				justify-content: space-between;
+				gap: 4px;
+				align-items: baseline;
+				white-space: nowrap;
+			}
+			.lcd-row + .lcd-row {
+				margin-top: 3px;
+			}
+			.label {
+				font-size: 13px;
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
+			.label.inverted {
+				background: var(--lcd-text);
+				color: var(--lcd-bg);
+				padding: 0 2px;
+			}
+			.caption {
+				font-size: 10px;
+				color: var(--muted);
+			}
+			.part-tag {
+				font-size: 9px;
+				color: #56606d;
+				width: 18px;
+				flex-shrink: 0;
+			}
+			.row {
+				display: grid;
+				grid-template-columns: repeat(4, 130px);
+				gap: 2px;
+				padding: 0 8px;
+				justify-items: center;
+				margin-bottom: 12px;
+			}
+			.hw-btn {
+				width: 96px;
+				height: 46px;
+				border-radius: 6px;
+				border: 2px solid #111;
+				background: #3b3f47;
+				box-shadow: 0 3px 0 #111;
+				cursor: pointer;
+				touch-action: none;
+				position: relative;
+				transition: transform 40ms;
+				color: #0b0b0b;
+				font-size: 10px;
+				font-weight: 600;
+				display: flex;
+				align-items: flex-end;
+				justify-content: center;
+				padding-bottom: 3px;
+			}
+			.hw-btn.down {
+				transform: translateY(3px);
+				box-shadow: 0 0 0 #111;
+				outline: 2px solid #fff;
+			}
+			.enc {
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				gap: 4px;
+			}
+			.knob {
+				width: 62px;
+				height: 62px;
+				border-radius: 50%;
+				background: radial-gradient(circle at 35% 30%, #5b606a, #24272c 70%);
+				border: 2px solid #111;
+				position: relative;
+				cursor: ns-resize;
+				touch-action: none;
+			}
+			.knob.active {
+				outline: 2px solid var(--accent);
+			}
+			.knob .pointer {
+				position: absolute;
+				left: 50%;
+				top: 50%;
+				width: 3px;
+				height: 26px;
+				margin-left: -1.5px;
+				background: #f0f0f0;
+				border-radius: 2px;
+				transform-origin: 50% 0;
+			}
+			.enc .val {
+				font:
+					11px ui-monospace,
+					Menlo,
+					monospace;
+				color: var(--muted);
+			}
+			.note {
+				font-size: 12px;
+				color: var(--muted);
+				max-width: 540px;
+				margin: 6px 0 0;
+			}
+			/* Compact: two vertical sets of 8, each button with its strip of the shared LCD beside it */
+			.compact-sets {
+				display: flex;
+				gap: 28px;
+				margin-bottom: 8px;
+			}
+			.compact-set {
+				display: flex;
+				flex-direction: column;
+				gap: 6px;
+			}
+			.compact-set .bank-gap {
+				height: 8px;
+			}
+			.compact-btn {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+			}
+			.compact-btn .lcd-cell {
+				width: 140px;
+				height: 50px;
+				background: var(--lcd-bg);
+				border: 2px solid #000;
+				border-radius: 4px;
+				font-family: ui-monospace, Menlo, monospace;
+				color: var(--lcd-text);
+			}
+			.compact-btn .hw-btn {
+				width: 58px;
+				height: 38px;
+			}
+			.compact-btn.blank .lcd-cell {
+				opacity: 0.35;
+			}
+			.compact-btn.blank .hw-btn {
+				background: #2f3238;
+				cursor: default;
+			}
+			.layer-display {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+				margin-bottom: 12px;
+			}
+			.layer-display .digits {
+				font:
+					600 20px ui-monospace,
+					Menlo,
+					monospace;
+				background: var(--lcd-bg);
+				color: #ff6b4a;
+				padding: 2px 10px;
+				border-radius: 4px;
+				min-width: 52px;
+				text-align: center;
+			}
+			#conn {
+				margin-left: auto;
+			}
+		</style>
+	</head>
+	<body>
+		<header>
+			<h1 id="title">Fake WING</h1>
+			<span class="pill" id="holder" title="Presses go nowhere until the surface has sent /*S"
+				>Subscription holder: …</span
+			>
+			<span class="pill" id="conn">connecting…</span>
+		</header>
+		<main id="main"></main>
+
+		<script>
+			'use strict'
+
+			const ROOT = '/$ctl/user'
+			const TITLES = { compact: 'WING Compact (fake)', full: 'WING full-size (fake)', rack: 'WING Rack (fake)' }
+
+			let state = null // the snapshot: model, banks, compactLayout, palette, values, holder
+			let built = '' // what the DOM was built for, so it is only rebuilt when that changes
+
+			// --- talking to the server -------------------------------------------------------------------
+
+			// POSTs go out one at a time, so a quick press and release can never arrive in the wrong order
+			let queue = Promise.resolve()
+			function post(action, body) {
+				queue = queue
+					.then(() =>
+						fetch(`/api/${action}`, {
+							method: 'POST',
+							headers: { 'Content-Type': 'application/json' },
+							body: JSON.stringify(body),
+						}),
+					)
+					.then(async (r) => {
+						if (!r.ok) console.warn(action, (await r.json()).error)
+					})
+					.catch((e) => console.warn(action, e))
+			}
+
+			function connect() {
+				const events = new EventSource('/events')
+				const conn = document.getElementById('conn')
+				events.onopen = () => {
+					conn.textContent = 'live'
+					conn.className = 'pill yes'
+				}
+				events.onerror = () => {
+					conn.textContent = 'server not reachable (retrying)'
+					conn.className = 'pill no'
+				}
+				events.onmessage = (e) => {
+					const msg = JSON.parse(e.data)
+					if (msg.type === 'snapshot') {
+						state = msg
+						built = ''
+					} else if (msg.type === 'patch' && state) {
+						Object.assign(state.values, msg.values)
+						state.holder = msg.holder
+						state.held = msg.held
+					}
+					render()
+				}
+			}
+
+			// --- reading the tree --------------------------------------------------------------------------
+
+			const v = (path) => state.values[path]
+
+			function currentLayer() {
+				const n = Number(v(`${ROOT}/sel`))
+				return n >= 1 && n <= 16 ? String(n) : '1'
+			}
+
+			/** The Compact's custom control mode (/$ctl/cfg/cscmode): USER, DCA or MAIN. */
+			function currentView() {
+				const mode = v('/$ctl/cfg/cscmode')
+				return state.compactLayout && mode in state.compactLayout ? mode : 'USER'
+			}
+
+			/** What the page is drawn for: the Compact's view, or the selected user layer. */
+			function currentBank() {
+				return state.model === 'compact' ? currentView() : currentLayer()
+			}
+
+			function colour(colPath, ledPath) {
+				const entry = state.palette.find((p) => p.index === Number(v(colPath)))
+				const rgb = entry ? entry.rgb : [90, 90, 90]
+				const lit = v(ledPath) === '1'
+				return { rgb, lit, name: entry ? entry.name : `col ${v(colPath) ?? '?'}` }
+			}
+
+			function rgbCss(rgb, alpha = 1) {
+				return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`
+			}
+
+			/** What the LCD shows for a part: the name, else $fname, else nothing. */
+			function labelOf(partPath) {
+				const name = v(`${partPath}/name`) ?? ''
+				if (name !== '') {
+					const inverted = name.startsWith('|')
+					return { text: inverted ? name.slice(1) : name, inverted }
+				}
+				return { text: v(`${partPath}/$fname`) ?? '', inverted: false }
+			}
+
+			// --- building the DOM (only when the model, the view or the layer changes) -----------------------
+
+			function el(tag, cls, text) {
+				const e = document.createElement(tag)
+				if (cls) e.className = cls
+				if (text !== undefined) e.textContent = text
+				return e
+			}
+
+			function lcdRow(partPath, tag) {
+				const row = el('div', 'lcd-row')
+				if (tag) row.append(el('span', 'part-tag', tag))
+				const label = el('span', 'label')
+				label.dataset.label = partPath
+				label.style.flex = '1'
+				row.append(label)
+				return row
+			}
+
+			function lcd(bank, parts) {
+				const box = el('div', 'lcd')
+				for (let c = 1; c <= 4; c++) {
+					const cell = el('div', 'lcd-cell')
+					const bar = el('div', 'lcd-bar')
+					bar.dataset.colour = `${ROOT}/${bank}/${c}`
+					cell.append(bar)
+					for (const part of parts) cell.append(lcdRow(`${ROOT}/${bank}/${c}/${part}`, parts.length > 1 ? part : ''))
+					box.append(cell)
+				}
+				return box
+			}
+
+			function buttonRow(bank, part) {
+				const row = el('div', 'row')
+				for (let c = 1; c <= 4; c++) row.append(hwButton(`${ROOT}/${bank}/${c}/${part}`, `${ROOT}/${bank}/${c}`, part))
+				return row
+			}
+
+			function hwButton(path, columnPath, part) {
+				const b = el('div', 'hw-btn', part)
+				b.title = path
+				b.dataset.button = path
+				b.dataset.colour = columnPath
+				let held = false
+				const release = () => {
+					if (!held) return
+					held = false
+					b.classList.remove('local-down')
+					post('release', { path })
+				}
+				b.addEventListener('pointerdown', (e) => {
+					if (e.button !== 0) return
+					e.preventDefault()
+					b.setPointerCapture(e.pointerId)
+					held = true
+					b.classList.add('local-down', 'down')
+					post('press', { path })
+				})
+				b.addEventListener('pointerup', release)
+				b.addEventListener('pointercancel', release)
+				b.addEventListener('lostpointercapture', release)
+				return b
+			}
+
+			// Encoder turns are summed and sent at most every 30 ms
+			const pendingTurns = new Map()
+			let turnTimer = null
+			// The WING's encoders turn endlessly, so the pointer shows how far it was turned, not the value
+			const knobAngles = new Map()
+			function turn(path, delta) {
+				const angle = (knobAngles.get(path) ?? 0) + delta * 15
+				knobAngles.set(path, angle)
+				const pointer = document.querySelector(`[data-knob="${CSS.escape(path)}"] .pointer`)
+				if (pointer) pointer.style.transform = `rotate(${180 + angle}deg)`
+				pendingTurns.set(path, (pendingTurns.get(path) ?? 0) + delta)
+				if (turnTimer) return
+				turnTimer = setTimeout(() => {
+					turnTimer = null
+					for (const [p, d] of pendingTurns) if (d !== 0) post('turn', { path: p, delta: d })
+					pendingTurns.clear()
+				}, 30)
+			}
+
+			function encoderRow(bank) {
+				const row = el('div', 'row')
+				for (let c = 1; c <= 4; c++) {
+					const path = `${ROOT}/${bank}/${c}/enc`
+					const wrap = el('div', 'enc')
+					const knob = el('div', 'knob')
+					knob.title = 'Scroll, or drag up and down'
+					knob.dataset.knob = path
+					knob.append(el('div', 'pointer'))
+					knob.querySelector('.pointer').style.transform = `rotate(${180 + (knobAngles.get(path) ?? 0)}deg)`
+					wrap.append(knob)
+					row.append(wrap)
+
+					knob.addEventListener(
+						'wheel',
+						(e) => {
+							e.preventDefault()
+							if (e.deltaY !== 0) turn(path, e.deltaY < 0 ? 1 : -1)
+						},
+						{ passive: false },
+					)
+					let lastY = null
+					let rest = 0
+					knob.addEventListener('pointerdown', (e) => {
+						e.preventDefault()
+						knob.setPointerCapture(e.pointerId)
+						knob.classList.add('active')
+						lastY = e.clientY
+						rest = 0
+					})
+					knob.addEventListener('pointermove', (e) => {
+						if (lastY === null) return
+						rest += (lastY - e.clientY) / 4 // 4 px per step, up is clockwise
+						lastY = e.clientY
+						const steps = Math.trunc(rest)
+						if (steps !== 0) {
+							rest -= steps
+							turn(path, steps)
+						}
+					})
+					const end = () => {
+						lastY = null
+						knob.classList.remove('active')
+					}
+					knob.addEventListener('pointerup', end)
+					knob.addEventListener('lostpointercapture', end)
+				}
+				return row
+			}
+
+			function layerTabs() {
+				const tabs = el('div', 'tabs')
+				for (let n = 1; n <= 16; n++) {
+					const t = el('button', '', String(n))
+					t.dataset.layer = String(n)
+					t.title = `Select user layer ${n} (/$ctl/user/sel)`
+					t.onclick = () => post('sel', { layer: n })
+					tabs.append(t)
+				}
+				return tabs
+			}
+
+			function viewTabs() {
+				const tabs = el('div', 'tabs')
+				for (const view of Object.keys(state.compactLayout)) {
+					const t = el('button', '', view)
+					t.dataset.view = view
+					t.title = `Set /$ctl/cfg/cscmode to ${view}`
+					t.onclick = () => post('cscmode', { mode: view })
+					tabs.append(t)
+				}
+				return tabs
+			}
+
+			/** One physical button with its strip of the shared LCD (colour bar, label, bank/column) beside it. */
+			function compactButton(button) {
+				const wrap = el('div', 'compact-btn')
+				const cell = el('div', 'lcd-cell')
+				const bar = el('div', 'lcd-bar')
+				cell.append(bar)
+				if (!button.bank) {
+					wrap.classList.add('blank')
+					wrap.append(cell, el('div', 'hw-btn'))
+					return wrap
+				}
+				const columnPath = `${ROOT}/${button.bank}/${button.column}`
+				bar.dataset.colour = columnPath
+				cell.append(lcdRow(`${columnPath}/bu`, ''), el('div', 'caption', `${button.bank}/${button.column}`))
+				wrap.append(cell, hwButton(`${columnPath}/bu`, columnPath, ''))
+				return wrap
+			}
+
+			function buildCompact(main, view) {
+				const panel = el('section', 'panel')
+				panel.append(el('h2', '', 'Custom control view (/$ctl/cfg/cscmode)'), viewTabs())
+				panel.append(el('h2', '', `Custom control buttons, ${view}`))
+				const sets = el('div', 'compact-sets')
+				for (const setIndex of [0, 1]) {
+					const column = el('div', 'compact-set')
+					const buttons = state.compactLayout[view].filter((b) => b.set === setIndex).sort((a, b) => a.row - b.row)
+					for (const button of buttons) {
+						if (button.row === 4) column.append(el('div', 'bank-gap'))
+						column.append(compactButton(button))
+					}
+					sets.append(column)
+				}
+				panel.append(
+					sets,
+					el(
+						'p',
+						'note',
+						'Schematic: the 16 buttons in two vertical sets of 8, each with its part of the LCD. The view tabs ' +
+							'set /$ctl/cfg/cscmode as the console would. Which bank button sits where is an assumption ' +
+							'(research Q9): the left set is the first two banks of the view, the right set the last two. ' +
+							'MAIN has one bank (MM), so only the first 4 buttons work.',
+					),
+				)
+				main.append(panel)
+			}
+
+			function buildFull(main, bank) {
+				const panel = el('section', 'panel')
+				panel.append(el('h2', '', 'User layer (/$ctl/user/sel)'), layerTabs())
+				panel.append(el('h2', '', `Encoders, layer ${bank}`), lcd(bank, ['enc']), encoderRow(bank))
+				panel.append(
+					el('h2', '', `Buttons, layer ${bank}`),
+					lcd(bank, ['bu', 'bd']),
+					buttonRow(bank, 'bu'),
+					buttonRow(bank, 'bd'),
+				)
+				panel.append(
+					el(
+						'p',
+						'note',
+						'Schematic: 2 LCDs, 4 encoders and the 8 buttons of the selected user layer. One col/led pair per ' +
+							"column lights both of its buttons. The layer tabs stand in for the console's layer keys.",
+					),
+				)
+				main.append(panel)
+			}
+
+			function buildRack(main, bank) {
+				const panel = el('section', 'panel')
+				panel.append(el('h2', '', 'CC section'))
+				const layer = el('div', 'layer-display')
+				const prev = el('button', 'small-btn', '◀')
+				const next = el('button', 'small-btn', '▶')
+				prev.title = 'Previous user layer'
+				next.title = 'Next user layer'
+				prev.onclick = () => post('sel', { layer: Math.max(1, Number(bank) - 1) })
+				next.onclick = () => post('sel', { layer: Math.min(16, Number(bank) + 1) })
+				layer.append(el('span', 'caption', 'LAYER'), prev, el('span', 'digits', bank), next)
+				panel.append(
+					layer,
+					lcd(bank, ['enc', 'bu', 'bd']),
+					encoderRow(bank),
+					buttonRow(bank, 'bu'),
+					buttonRow(bank, 'bd'),
+				)
+				panel.append(
+					el(
+						'p',
+						'note',
+						'Schematic: 1 LCD, 4 encoders and 8 buttons, with a layer indicator. The arrows set /$ctl/user/sel. ' +
+							'On a real Rack the section must be in rackmode CC.',
+					),
+				)
+				main.append(panel)
+			}
+
+			// --- updating in place (every patch) ----------------------------------------------------------
+
+			function render() {
+				if (!state) return
+				const bank = currentBank()
+				const key = `${state.model}/${bank}`
+				const main = document.getElementById('main')
+				if (built !== key) {
+					built = key
+					main.replaceChildren()
+					document.getElementById('title').textContent =
+						`${TITLES[state.model] ?? 'WING (fake)'} · ${state.modelString}`
+					if (state.model === 'compact') buildCompact(main, bank)
+					else if (state.model === 'rack') buildRack(main, bank)
+					else buildFull(main, bank)
+				}
+
+				renderHolder()
+
+				for (const t of main.querySelectorAll('[data-view]')) t.classList.toggle('active', t.dataset.view === bank)
+				for (const t of main.querySelectorAll('[data-layer]')) t.classList.toggle('active', t.dataset.layer === bank)
+
+				for (const e of main.querySelectorAll('[data-label]')) {
+					const l = labelOf(e.dataset.label)
+					e.textContent = l.text || ' '
+					e.classList.toggle('inverted', l.inverted)
+				}
+				for (const e of main.querySelectorAll('[data-colour]')) {
+					const c = colour(`${e.dataset.colour}/col`, `${e.dataset.colour}/led`)
+					e.style.background = rgbCss(c.rgb, c.lit ? 1 : 0.22)
+					if (e.classList.contains('hw-btn')) {
+						e.style.boxShadow = c.lit ? `0 0 14px ${rgbCss(c.rgb, 0.7)}, 0 3px 0 #111` : ''
+						e.title = `${c.name}, LED ${c.lit ? 'on' : 'off'}`
+					}
+				}
+				const held = new Set(state.held ?? [])
+				for (const e of main.querySelectorAll('[data-button]')) {
+					e.classList.toggle('down', e.classList.contains('local-down') || held.has(e.dataset.button))
+				}
+			}
+
+			/** The console drops a Subscription 10 s after the last `/*S` (WRP p.28). The fake keeps sending to it. */
+			function renderHolder() {
+				const pill = document.getElementById('holder')
+				const h = state && state.holder
+				if (!h) {
+					pill.textContent = 'Subscription holder: no (presses go nowhere yet)'
+					pill.className = 'pill no'
+					return
+				}
+				const age = Math.round((Date.now() - h.lastSubscribe) / 1000)
+				if (age <= 10) {
+					pill.textContent = `Subscription holder: yes (${h.address}:${h.port})`
+					pill.className = 'pill yes'
+				} else {
+					pill.textContent = `Subscription holder: stale, no /*S for ${age} s (${h.address}:${h.port})`
+					pill.className = 'pill no'
+				}
+			}
+			setInterval(renderHolder, 1000)
+
+			connect()
+		</script>
+	</body>
+</html>

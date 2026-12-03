@@ -1,0 +1,130 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { WingConsole } from '../console.js'
+import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
+import { OscSubscriptionSource } from '../events/osc-subscription.js'
+import type { ControlInput } from '../events/decoder.js'
+import type { View } from '../wing/banks.js'
+import { compactBankValues, FakeWing } from './fake-wing.js'
+
+async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
+	const start = Date.now()
+	while (!check()) {
+		if (Date.now() - start > timeout) throw new Error('Timed out')
+		await new Promise((r) => setTimeout(r, 10))
+	}
+}
+
+describe('WingConsole against a fake Compact (OSC Subscription)', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	let ready: View[] | null
+	const views: Array<number | null> = []
+	const inputs: ControlInput[] = []
+
+	beforeEach(async () => {
+		wing = new FakeWing('wing-compact', {
+			...compactBankValues('U1'),
+			...compactBankValues('U2'),
+			...compactBankValues('U3'),
+			...compactBankValues('U4'),
+			...compactBankValues('D1'),
+			'/$ctl/cfg/cscmode': 'USER',
+		})
+		await wing.start()
+		ready = null
+		inputs.length = 0
+		views.length = 0
+		console_ = new WingConsole(
+			{
+				...DEFAULT_CONNECTION_CONFIG,
+				address: '127.0.0.1',
+				oscPort: wing.port,
+				views: 'U, 5, D',
+			},
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', (_info, v) => (ready = v))
+		console_.on('viewChanged', (i) => views.push(i))
+		console_.attach({ onInput: (i) => inputs.push(i) })
+		console_.start()
+		await waitFor(() => ready !== null)
+		expect(views).toEqual([0])
+		views.length = 0
+	})
+
+	afterEach(async () => {
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('claims only the views a Compact has, in MIDI CC push mode, and reads which one is shown', () => {
+		expect(ready!.map((v) => v.id)).toEqual(['U', 'D'])
+		expect(console_.activeView).toBe(0)
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/ch')).toBe('16')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/val')).toBe('127')
+		expect(wing.values.get('/$ctl/user/D1/4/bu/mode')).toBe('MIDICCP')
+		// Mode before children, because the children only exist in a MIDI mode
+		const order = wing.received.filter((m) => m.address.startsWith('/$ctl/user/U1/1/bu/') && m.args.length > 0)
+		expect(order[0].address).toBe('/$ctl/user/U1/1/bu/mode')
+		// A Compact bank has no bd or enc
+		expect(wing.received.some((m) => m.address.includes('/bd/') || m.address.includes('/enc/'))).toBe(false)
+		expect(wing.holder).not.toBeNull()
+	})
+
+	it('turns console presses into down and up, and ignores $ twins', async () => {
+		wing.press('/$ctl/user/U1/2/bu')
+		await waitFor(() => inputs.length === 1)
+		wing.release('/$ctl/user/U1/2/bu')
+		await waitFor(() => inputs.length === 2)
+		await new Promise((r) => setTimeout(r, 50))
+		expect(inputs).toEqual([
+			{ type: 'down', ref: { bankId: 'U1', column: 2, part: 'bu' } },
+			{ type: 'up', ref: { bankId: 'U1', column: 2, part: 'bu' } },
+		])
+	})
+
+	it('follows the Compact mode to another view, and to one that is not used', async () => {
+		wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
+		await waitFor(() => views.length === 1)
+		expect(console_.activeView).toBe(1)
+		wing.consoleSet('/$ctl/cfg/cscmode', 'BUS')
+		await waitFor(() => views.length === 2)
+		expect(views).toEqual([1, null])
+	})
+
+	it('writes labels and colours, only when they change', async () => {
+		const bank = ready![0].banks[0]
+		const opts = { names: true, colors: true }
+		console_.draw(bank, 3, 'bu', { text: 'Play\nCue 1 with a long name', color: '#ff0000' }, opts)
+		console_.draw(bank, 3, 'bu', { text: 'Play\nCue 1 with a long name', color: '#ff0000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/U1/3/led') === '1')
+		expect(wing.values.get('/$ctl/user/U1/3/bu/name')).toBe('Play Cue 1 with ')
+		expect(wing.values.get('/$ctl/user/U1/3/col')).toBe('9')
+		expect(wing.setsTo('/$ctl/user/U1/3/bu/name')).toHaveLength(1)
+
+		console_.draw(bank, 3, 'bu', { text: 'Play', color: '#000000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/U1/3/led') === '0')
+		expect(wing.values.get('/$ctl/user/U1/3/col')).toBe('9')
+	})
+
+	it('claims a control again when the console changes its mode (snapshot recall)', async () => {
+		console_.draw(ready![0].banks[0], 4, 'bu', { text: 'Mine', color: '#ff0000' }, { names: true, colors: true })
+		await waitFor(() => wing.values.get('/$ctl/user/U1/4/bu/name') === 'Mine')
+		wing.values.set('/$ctl/user/U1/4/bu/mode', 'MUTE')
+		wing.values.set('/$ctl/user/U1/4/bu/name', 'Recalled')
+		await console_.verifyNow()
+		await waitFor(() => wing.values.get('/$ctl/user/U1/4/bu/name') === 'Mine')
+		expect(wing.values.get('/$ctl/user/U1/4/bu/mode')).toBe('MIDICCP')
+	})
+
+	it('restores the original settings on stop', async () => {
+		console_.draw(ready![0].banks[0], 1, 'bu', { text: 'Go', color: '#00ff00' }, { names: true, colors: true })
+		await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/name') === 'Go')
+		await console_.stop()
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Orig 1')
+		expect(wing.values.get('/$ctl/user/U1/1/col')).toBe('3')
+		expect(wing.values.get('/$ctl/user/U1/1/led')).toBe('0')
+	})
+})

@@ -1,0 +1,92 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { SurfaceContext } from '@companion-surface/base'
+import { WingConsole } from '../console.js'
+import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
+import { OscSubscriptionSource } from '../events/osc-subscription.js'
+import { createGrid } from '../grid.js'
+import { WingSurface } from '../surface.js'
+import { fakeInitialValues, FakeWing } from './fake-wing.js'
+
+async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
+	const start = Date.now()
+	while (!check()) {
+		if (Date.now() - start > timeout) throw new Error('Timed out')
+		await new Promise((r) => setTimeout(r, 10))
+	}
+}
+
+function fakeContext() {
+	const calls: string[] = []
+	const context = {
+		isLocked: false,
+		capabilities: { supportsNonSquareButtons: undefined, supportsLeds: undefined },
+		disconnect: () => calls.push('disconnect'),
+		keyDownById: (id: string) => calls.push(`down ${id}`),
+		keyUpById: (id: string) => calls.push(`up ${id}`),
+		keyDownUpById: (id: string) => calls.push(`tap ${id}`),
+		rotateLeftById: (id: string) => calls.push(`left ${id}`),
+		rotateRightById: (id: string) => calls.push(`right ${id}`),
+		rotateById: (id: string, delta: number) => calls.push(`rotate ${id} ${delta}`),
+		changePage: (forward: boolean) => calls.push(forward ? 'page+' : 'page-'),
+		sendVariableValue: () => {},
+	} satisfies SurfaceContext
+	return { context, calls }
+}
+
+describe('WingSurface on a fake full WING, layers 2-3 on pages 20-21', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	let surface: WingSurface
+	let calls: string[]
+	const signal = new AbortController().signal
+
+	beforeEach(async () => {
+		wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '2' })
+		await wing.start()
+		console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: '2-3', startPage: 20 },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		let ready = false
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		await waitFor(() => ready)
+
+		const fake = fakeContext()
+		calls = fake.calls
+		surface = new WingSurface('wing-test', 'WING', console_, createGrid('full', '8x2'), fake.context)
+		await surface.init()
+	})
+
+	afterEach(async () => {
+		await surface.close()
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('moves to the page of the shown layer, and only writes that page', async () => {
+		// Companion first draws the page the surface is on (5), with a different label
+		await surface.draw(signal, { controlId: 'bu-1', pageNumber: 5, text: 'Wrong page', pressed: false })
+		expect(calls.filter((c) => c.startsWith('page'))).toHaveLength(15) // 5 -> 20
+		await surface.draw(signal, { controlId: 'bu-1', pageNumber: 20, text: 'Layer 2', color: '#ff0000', pressed: false })
+		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'Layer 2')
+		expect(wing.setsTo('/$ctl/user/2/1/bu/name')).toEqual(['Layer 2'])
+
+		// The engineer selects layer 3 on the console: one page forward, and its known labels are written
+		await surface.draw(signal, { controlId: 'enc-4', pageNumber: 21, text: 'Gain', pressed: false })
+		calls.length = 0
+		wing.consoleSet('/$ctl/user/sel', 3)
+		await waitFor(() => calls.includes('page+'))
+		await waitFor(() => wing.values.get('/$ctl/user/3/4/enc/name') === 'Gain')
+	})
+
+	it('sends presses and turns of the shown layer to the grid, and ignores other layers', async () => {
+		wing.press('/$ctl/user/2/3/bd')
+		wing.consoleSet('/$ctl/user/2/1/enc/val', 66)
+		wing.press('/$ctl/user/3/1/bu') // layer 3 is not shown
+		await waitFor(() => calls.includes('rotate enc-1 2'))
+		wing.release('/$ctl/user/2/3/bd')
+		await waitFor(() => calls.includes('up bd-3'))
+		expect(calls.filter((c) => !c.startsWith('page'))).toEqual(['down bd-3', 'rotate enc-1 2', 'up bd-3'])
+	})
+})

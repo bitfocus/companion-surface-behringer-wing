@@ -1,0 +1,10 @@
+{
+	"extends": "./tsconfig.build.json",
+	"include": ["src/**/*.ts", "tools/**/*.ts"],
+	"exclude": ["node_modules/**"],
+	"compilerOptions": {
+		"types": ["node"],
+		"noEmit": true,
+		"allowImportingTsExtensions": true
+	}
+}

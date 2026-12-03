@@ -1,0 +1,45 @@
+# companion-surface-behringer-wing
+
+See [HELP.md](./companion/HELP.md) and [LICENSE](./LICENSE)
+
+## Getting started
+
+Executing a `yarn` command should perform all necessary steps to develop the module, if it does not then follow the steps below.
+
+The module can be built once with `yarn build`. This should be enough to get the module to be loadable by companion.
+
+While developing the module, by using `yarn dev` the compiler will be run in watch mode to recompile the files on change.
+
+`yarn test` runs the unit tests and the integration tests against a small fake WING (`src/__tests__/fake-wing.ts`). `yarn typecheck` checks the types, including the tests.
+
+## Trying it with a fake WING
+
+`tools/fake-wing-web.ts` is a fake console with a web page that draws its custom control section. Click the buttons, scroll or drag the encoders, and watch the labels, colours and LEDs the surface writes. It needs Node 24 or later (it runs TypeScript directly) and prints only its URL, plus errors.
+
+```sh
+node tools/fake-wing-web.ts --model wing-compact   # or ngc-full, wing-rack
+# options: --port 2223 (OSC) --http 8080 (web page) --host 127.0.0.1
+```
+
+Open the printed URL (default http://127.0.0.1:8080/). In Companion, add a remote surface connection for this plugin with:
+
+- IP address: `127.0.0.1`
+- Banks to use: for example `U1, D1` (Compact) or `1-2` (full-size or Rack)
+- How to receive button presses: OSC Subscription
+- OSC port: `2223`, or the `--port` you passed
+
+On the Compact, the page draws the 16 buttons in two sets of 8. The USER, DCA and MAIN tabs set the console's custom control view (`/$ctl/cfg/cscmode`), which decides which banks the buttons drive. Which bank sits on which button is an assumption still to be checked on a real console.
+
+The page shows "Subscription holder: yes" once the surface has connected; presses go nowhere before that. Closing the connection restores the original labels, which the page shows too. `tools/fake-wing.ts` is the same fake driven from the terminal.
+
+## Design
+
+See [docs/research-custom-control-surface.md](./docs/research-custom-control-surface.md) for the protocol research this is built on.
+
+- `src/remote.ts`: one remote connection per console. It announces one surface per claimed bank.
+- `src/console.ts`: the OSC client, the event source, the claims and the display state of one console.
+- `src/claims.ts`: puts the claimed controls in MIDI CC mode, re-claims them after a snapshot recall, and restores the originals.
+- `src/events/`: where presses come from. `osc-subscription.ts` holds `/*S` (exclusive with the Wing module). `native/` uses the native TCP protocol (experimental). `decoder.ts` turns `…/val` changes into presses and turns.
+- `src/wing/`: OSC client, discovery, banks per model, colour palette.
+
+Not yet verified on a real console: see the checklist in the research doc (§5). [docs/emulator-request-cc-buttons.md](./docs/emulator-request-cc-buttons.md) is a brief for extending the Wing module's emulator, so the surface can be tested end to end.

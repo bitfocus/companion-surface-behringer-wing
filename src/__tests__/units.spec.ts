@@ -1,0 +1,228 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+	banksForModel,
+	compactViewForMode,
+	parseControlId,
+	parseValPath,
+	parseViewList,
+	viewsForModel,
+} from '../wing/banks.js'
+import { createGrid } from '../grid.js'
+import { compactBankColumn, compactPhysicalPosition, type CompactPhysicalPosition } from '../wing/compact.js'
+import { PageFollower } from '../page-follower.js'
+import { parseInfoReply } from '../wing/info.js'
+import { toWingColor } from '../wing/palette.js'
+import { ControlInputDecoder } from '../events/decoder.js'
+import { parseConnectionConfig } from '../config.js'
+import { toWingName } from '../console.js'
+
+describe('parseInfoReply', () => {
+	it('reads a Compact reply and keeps commas in the firmware', () => {
+		const info = parseInfoReply('WING,192.168.1.10,PGM,wing-compact,S123,3.1.1,extra', '10.0.0.1')
+		expect(info).toMatchObject({
+			address: '10.0.0.1',
+			name: 'PGM',
+			model: 'compact',
+			serial: 'S123',
+			firmware: '3.1.1,extra',
+		})
+	})
+	it('treats ngc-full as full and rejects other text', () => {
+		expect(parseInfoReply('WING,1,a,ngc-full,s,3')?.model).toBe('full')
+		expect(parseInfoReply('X32,1,a,b,c,d')).toBeNull()
+	})
+})
+
+describe('banks', () => {
+	it('gives the Compact 9 one-row banks and the full console 16 three-row layers', () => {
+		const compact = banksForModel('compact')
+		expect(compact.map((b) => b.id)).toEqual(['U1', 'U2', 'U3', 'U4', 'MM', 'D1', 'D2', 'D3', 'D4'])
+		expect(compact[0].parts).toEqual(['bu'])
+		const full = banksForModel('full')
+		expect(full).toHaveLength(16)
+		expect(full[0]).toMatchObject({ id: '1', path: '/$ctl/user/1', parts: ['enc', 'bu', 'bd'] })
+	})
+
+	it('parses view lists with ranges, Compact names, case and junk', () => {
+		expect(parseViewList('3, 1-2; 03 x 1-20 u1 dca MM u2')).toEqual({
+			ids: ['3', '1', '2', 'U', 'D', 'MM'],
+			invalid: ['x', '1-20'],
+		})
+		expect(parseViewList('')).toEqual({ ids: [], invalid: [] })
+	})
+
+	it('groups Compact banks into views by mode', () => {
+		const views = viewsForModel('compact')
+		expect(views.map((v) => [v.id, v.banks.map((b) => b.id)])).toEqual([
+			['U', ['U1', 'U2', 'U3', 'U4']],
+			['D', ['D1', 'D2', 'D3', 'D4']],
+			['MM', ['MM']],
+		])
+		expect(compactViewForMode('dca')).toBe('D')
+		expect(compactViewForMode('BUS')).toBeNull()
+		expect(viewsForModel('rack')[15]).toMatchObject({ id: '16', label: 'Layer 16' })
+	})
+
+	it('parses val paths and control ids', () => {
+		expect(parseValPath('/$ctl/user/U1/2/bu/val')).toEqual({ bankId: 'U1', column: 2, part: 'bu' })
+		expect(parseValPath('/$ctl/user/U1/2/bu/$val')).toBeNull()
+		expect(parseValPath('/$ctl/user/3/5/bu/val')).toBeNull()
+		expect(parseControlId('enc-4')).toEqual({ part: 'enc', column: 4 })
+		expect(parseControlId('bu-0')).toBeNull()
+	})
+
+	it('lays out a layer as encoders, upper and lower buttons', () => {
+		const grid = createGrid('full', '8x2')
+		expect(grid.layout.controls['enc-1']).toEqual({ row: 0, column: 0 })
+		expect(grid.layout.controls['bd-4']).toEqual({ row: 2, column: 3 })
+		expect(Object.keys(grid.layout.controls)).toHaveLength(12)
+		expect(grid.resolve('bu-2')).toEqual({ bankIndex: 0, column: 2, part: 'bu' })
+	})
+
+	it('lays out the Compact 16 buttons in each grid, and maps both ways', () => {
+		// U2/1 is the 5th button of the left set; U3/1 the top of the right set (the assumed mapping)
+		expect(compactPhysicalPosition(1, 1)).toEqual({ set: 0, row: 4 })
+		expect(compactPhysicalPosition(2, 1)).toEqual({ set: 1, row: 0 })
+		for (let p = 0; p < 16; p++) {
+			const position: CompactPhysicalPosition = { set: p < 8 ? 0 : 1, row: p % 8 }
+			const { bankIndex, column } = compactBankColumn(position)
+			expect(compactPhysicalPosition(bankIndex, column)).toEqual(position)
+		}
+		const wide = createGrid('compact', '8x2')
+		expect(wide.layout.controls['b5']).toEqual({ row: 0, column: 4 })
+		expect(wide.layout.controls['b9']).toEqual({ row: 1, column: 0 })
+		expect(createGrid('compact', '2x8').layout.controls['b9']).toEqual({ row: 0, column: 1 })
+		expect(createGrid('compact', '4x4').layout.controls['b5']).toEqual({ row: 1, column: 0 })
+		expect(wide.resolve('b9')).toEqual({ bankIndex: 2, column: 1, part: 'bu' })
+		expect(wide.idFor({ bankIndex: 3, column: 4, part: 'bu' })).toBe('b16')
+		expect(wide.idFor({ bankIndex: 0, column: 1, part: 'bd' })).toBeNull()
+	})
+})
+
+describe('PageFollower', () => {
+	function setup(startPage = 10) {
+		let now = 0
+		const steps: boolean[] = []
+		let stuck = 0
+		const follower = new PageFollower({
+			startPage: () => startPage,
+			changePage: (forward) => steps.push(forward),
+			onStuck: () => stuck++,
+			now: () => now,
+		})
+		return { follower, steps, stuck: () => stuck, advance: (ms: number) => (now += ms) }
+	}
+
+	it('steps from the first reported page to the start page plus the view index', () => {
+		const { follower, steps } = setup(10)
+		follower.onViewChanged(1)
+		expect(steps).toEqual([]) // page not known yet
+		follower.onDraw(8)
+		expect(steps).toEqual([true, true, true]) // 8 -> 11
+		expect(follower.isCurrent(8)).toBe(false)
+		expect(follower.isCurrent(11)).toBe(true)
+	})
+
+	it('counts from its own target while settling, and steps back', () => {
+		const { follower, steps, advance } = setup(10)
+		follower.onDraw(10)
+		follower.onViewChanged(2) // 10 -> 12
+		follower.onDraw(11) // intermediate draw
+		follower.onViewChanged(0) // from 12 (not 11) -> 10
+		expect(steps).toEqual([true, true, false, false])
+		advance(2000)
+		follower.onDraw(10)
+		follower.onViewChanged(null)
+		expect(follower.isCurrent(10)).toBe(false)
+		expect(steps).toHaveLength(4)
+	})
+
+	it('warns once when the page does not change, and retries every 5 s', () => {
+		const { follower, stuck, advance, steps } = setup(10)
+		follower.onDraw(1)
+		follower.onViewChanged(0)
+		advance(2000)
+		follower.onDraw(1)
+		follower.onDraw(1)
+		expect(stuck()).toBe(1)
+		// Stuck on page 1: its draws are what a press triggers, so they are shown
+		expect(follower.isCurrent(1)).toBe(true)
+		expect(follower.pageToShow).toBe(1)
+		// Page changes get allowed later: the next draw after 5 s tries again
+		expect(steps).toHaveLength(9)
+		advance(6000)
+		follower.onDraw(1)
+		expect(steps).toHaveLength(18)
+		advance(2000)
+		follower.onDraw(10)
+		expect(follower.pageToShow).toBe(10)
+	})
+})
+
+describe('toWingColor', () => {
+	it('maps primaries and turns black off', () => {
+		expect(toWingColor('#ff0000')).toEqual({ index: 9, on: true })
+		expect(toWingColor('#00ff00')).toEqual({ index: 5, on: true })
+		expect(toWingColor('#800000')).toEqual({ index: 9, on: true })
+		expect(toWingColor('#000000', 7)).toEqual({ index: 7, on: false })
+		expect(toWingColor(undefined, 4)).toEqual({ index: 4, on: false })
+	})
+})
+
+describe('toWingName', () => {
+	it('makes one line of at most 16 characters', () => {
+		expect(toWingName('Line one\nline two is long')).toBe('Line one line tw')
+		expect(toWingName(undefined)).toBe('')
+		expect(toWingName('EG\\nSOLO')).toBe('EG SOLO')
+	})
+})
+
+describe('ControlInputDecoder', () => {
+	it('turns 127/0 into down/up and ignores repeats', () => {
+		const d = new ControlInputDecoder(() => {})
+		const p = '/$ctl/user/U1/1/bu/val'
+		expect(d.decode(p, 127)).toMatchObject({ type: 'down', ref: { bankId: 'U1', column: 1, part: 'bu' } })
+		expect(d.decode(p, 127)).toBeNull()
+		expect(d.heldControls()).toHaveLength(1)
+		expect(d.decode(p, 0)).toMatchObject({ type: 'up' })
+		expect(d.decode('/$ctl/user/U1/1/bu/name', 1)).toBeNull()
+	})
+
+	it('turns encoder values into deltas and re-centres near the ends', () => {
+		const recentre = vi.fn()
+		const d = new ControlInputDecoder(recentre)
+		const p = '/$ctl/user/1/1/enc/val'
+		d.setEncoderValue(p, 64)
+		expect(d.decode(p, 67)).toMatchObject({ type: 'rotate', delta: 3 })
+		expect(d.decode(p, 65)).toMatchObject({ type: 'rotate', delta: -2 })
+		expect(d.decode(p, 10)).toMatchObject({ type: 'rotate', delta: -55 })
+		expect(recentre).toHaveBeenCalledWith(p)
+		expect(d.decode(p, 66)).toMatchObject({ type: 'rotate', delta: 2 }) // after the re-centre landed
+		expect(d.decode(p, 68)).toMatchObject({ type: 'rotate', delta: 2 })
+	})
+
+	it('reads turns right while a re-centre is still on its way', () => {
+		const d = new ControlInputDecoder(() => {})
+		const p = '/$ctl/user/1/1/enc/val'
+		d.setEncoderValue(p, 109)
+		expect(d.decode(p, 111)).toMatchObject({ delta: 2 }) // at the edge: re-centre sent
+		expect(d.decode(p, 113)).toMatchObject({ delta: 2 }) // the console had not applied it yet
+		expect(d.decode(p, 64)).toBeNull() // the re-centre itself, if the console reports it
+		expect(d.decode(p, 65)).toMatchObject({ delta: 1 })
+		expect(d.decode(p, 62)).toMatchObject({ delta: -3 })
+	})
+})
+
+describe('parseConnectionConfig', () => {
+	it('fills defaults and rejects bad values', () => {
+		expect(parseConnectionConfig({ address: ' 10.0.0.2 ', midiChannel: 40, eventSource: 'nope' })).toMatchObject({
+			address: '10.0.0.2',
+			midiChannel: 16,
+			eventSource: 'osc-subscription',
+			oscPort: 2223,
+			restoreOnClose: true,
+		})
+		expect(parseConnectionConfig({ banks: '1-16' }).views).toBe('1-16')
+		expect(parseConnectionConfig({ banks: '1-16', views: 'U' }).views).toBe('U')
+	})
+})

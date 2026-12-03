@@ -1,0 +1,26 @@
+{
+	"$schema": "../node_modules/@companion-surface/base/assets/manifest.schema.json",
+	"type": "surface",
+	"id": "behringer-wing",
+	"name": "Behringer Wing",
+	"shortname": "behringer-wing",
+	"description": "Use the custom control buttons of a Behringer WING as a Companion surface",
+	"version": "0.0.0",
+	"license": "MIT",
+	"repository": "git+https://github.com/bitfocus/companion-surface-behringer-wing.git",
+	"bugs": "https://github.com/bitfocus/companion-surface-behringer-wing/issues",
+	"maintainers": [
+		{
+			"name": "Janik Witzig",
+			"email": "janik.witzig@bluewin.ch"
+		}
+	],
+	"runtime": {
+		"type": "node22",
+		"apiVersion": "0.0.0",
+		"entrypoint": "../dist/main.js"
+	},
+	"keywords": ["behringer", "wing", "mixer", "surface"],
+	"products": ["Behringer WING", "Behringer WING Compact", "Behringer WING Rack"],
+	"usbIds": []
+}
