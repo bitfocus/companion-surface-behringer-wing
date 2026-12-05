@@ -76,6 +76,7 @@ If the result is different:
 | The event comes on another path or value                       | `parseValPath` in `src/wing/banks.ts`, and `ControlInputDecoder.decode` in `src/events/decoder.ts`.                                                                                        |
 | No event at all                                                | The design does not work, so the release stops.                                                                                                                                            |
 | Press 1 works, but presses 2 and 3 do not, and `val` reads `0` | Write `val` again after each release: `ControlClaims` in `src/claims.ts` (`#applyMode`, `BUTTON_PRESS_VALUE`), called from `#onValue` in `src/console.ts`. Or use a mode that keeps `val`. |
+| All three presses work, but `val` reads `0` after a release    | No change for presses. Write it down in the results: `val` is written only when a control is claimed (`#applyMode`), so a later claim (after a snapshot recall) sets it back to `127`.     |
 
 ## C3: Compact bank to physical button, and `cscmode` views
 
@@ -140,7 +141,9 @@ bullet about colours in `companion/HELP.md`.
 
 ## C2/Q1: native TCP events alongside the Wing module
 
-Setup: enable the Behringer Wing module connection to `192.168.1.10`, and check that it is connected. In the
+Setup: enable the Behringer Wing module connection to `192.168.1.10`, and check that it is connected. Move a fader
+on the console and check that the Wing module shows the new value: this shows that the module holds the `/*S`
+subscription. In the
 surface connection, set **How to receive button presses** to `Native TCP (experimental)`. Keep **Native port** at
 `2222`.
 
@@ -149,7 +152,7 @@ surface connection, set **How to receive button presses** to `Native TCP (experi
 2. Press and release the button that shows `U1/1`. Write down the `down` / `up` log lines.
 3. Do step 2 again two more times.
 4. In the Wing module, change something that sends feedback (for example, move a fader on the console). Check
-   that the Wing module still gets its events.
+   that the Wing module still gets its events, so it still holds the `/*S` subscription.
 5. Wait for 1 minute without input. Check that the native connection stays up (no `Disconnected` line).
 
 Record: whether `Resolved …` lines come; whether presses arrive and with what path; whether the Wing module
@@ -173,17 +176,17 @@ If the result is different:
 
 ## Results
 
-| Check      | Result (pass / differs / not done) | What you saw                                       | Follow-up area if it differs                                                     |
-| ---------- | ---------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------- |
-| C1         |                                    |                                                    | `parseValPath` (`src/wing/banks.ts`), `src/events/decoder.ts`                    |
-| C1 ×3      |                                    | `val` after presses 1/2/3:                         | `src/claims.ts` (`#applyMode`), `#onValue` in `src/console.ts`                   |
-| C3 U       |                                    | paths of left top, left 5th, right top, right 5th: | `compactPhysicalPosition` (`src/wing/compact.ts`), HELP "The grid"               |
-| C3 D       |                                    |                                                    | `COMPACT_VIEWS`, `compactViewForMode` (`src/wing/banks.ts`)                      |
-| C3 MM      |                                    |                                                    | `COMPACT_VIEWS`, `compactViewForMode` (`src/wing/banks.ts`)                      |
-| C3 `dcacc` |                                    | value, and effect:                                 | `readActiveViewNow` (`src/console.ts`), `src/config.ts`, HELP "Setup"            |
-| C2/Q1      |                                    |                                                    | `src/events/native/`, `eventSource` in `src/config.ts`, HELP "Receiving presses" |
-| C9         |                                    |                                                    | `readActiveViewNow`, `#writeColumn` (`src/console.ts`)                           |
-| C5         |                                    | colour per `col` 1..12:                            | `PALETTE` (`src/wing/palette.ts`), HELP "Known limits"                           |
+| Check      | Result (pass / differs / not done) | What you saw                                       | Follow-up area if it differs                                                            |
+| ---------- | ---------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| C1         |                                    |                                                    | `parseValPath` (`src/wing/banks.ts`), `src/events/decoder.ts`, HELP "Receiving presses" |
+| C1 ×3      |                                    | `val` after presses 1/2/3:                         | `src/claims.ts` (`#applyMode`), `#onValue` in `src/console.ts`, HELP "Known limits"     |
+| C3 U       |                                    | paths of left top, left 5th, right top, right 5th: | `compactPhysicalPosition` (`src/wing/compact.ts`), HELP "The grid"                      |
+| C3 D       |                                    |                                                    | `COMPACT_VIEWS`, `compactViewForMode` (`src/wing/banks.ts`), HELP "Setup"               |
+| C3 MM      |                                    |                                                    | `COMPACT_VIEWS`, `compactViewForMode` (`src/wing/banks.ts`), HELP "Setup"               |
+| C3 `dcacc` |                                    | value, and effect:                                 | `readActiveViewNow` (`src/console.ts`), `src/config.ts`, HELP "Setup"                   |
+| C2/Q1      |                                    |                                                    | `src/events/native/`, `eventSource` in `src/config.ts`, HELP "Receiving presses"        |
+| C9         |                                    |                                                    | `readActiveViewNow`, `#writeColumn` (`src/console.ts`)                                  |
+| C5         |                                    | colour per `col` 1..12:                            | `PALETTE` (`src/wing/palette.ts`), HELP "Known limits"                                  |
 
 Also write down: the date, the build you tested (`.tgz` version or commit), the Companion version and the console
 firmware.
