@@ -27,6 +27,7 @@ Only a person runs this session. Agents do not connect to the console.
 
    | Setting                                                         | Value                                                     |
    | --------------------------------------------------------------- | --------------------------------------------------------- |
+   | Console                                                         | `WING Compact`                                            |
    | IP address                                                      | `192.168.1.10`                                            |
    | Layers to use                                                   | `U, D, MM`                                                |
    | Companion page of the first layer                               | an empty page, for example `10` (U = 10, D = 11, MM = 12) |

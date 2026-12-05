@@ -15,6 +15,7 @@ import { toWingColor } from '../wing/palette.js'
 import { ControlInputDecoder } from '../events/decoder.js'
 import { parseConnectionConfig } from '../config.js'
 import { toWingName } from '../console.js'
+import { discoveredConnection } from '../remote.js'
 
 describe('parseInfoReply', () => {
 	it('reads a Compact reply and keeps commas in the firmware', () => {
@@ -224,5 +225,26 @@ describe('parseConnectionConfig', () => {
 		})
 		expect(parseConnectionConfig({ banks: '1-16' }).views).toBe('1-16')
 		expect(parseConnectionConfig({ banks: '1-16', views: 'U' }).views).toBe('U')
+	})
+
+	it('reads the console type, WING by default', () => {
+		expect(parseConnectionConfig({}).model).toBe('full')
+		expect(parseConnectionConfig({ model: 'compact' }).model).toBe('compact')
+		expect(parseConnectionConfig({ model: 'rack' }).model).toBe('rack')
+		expect(parseConnectionConfig({ model: 'ngc-full' }).model).toBe('full')
+	})
+})
+
+describe('discoveredConnection', () => {
+	it('offers a discovered console with its type already set', () => {
+		const compact = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
+		expect(compact).toMatchObject({
+			id: '10.0.0.5',
+			displayName: 'FOH',
+			description: 'Behringer WING Compact',
+			config: { address: '10.0.0.5', model: 'compact', views: 'U' },
+		})
+		const rack = discoveredConnection(parseInfoReply('WING,10.0.0.6,Stage,wing-rack,S2,3.1.1')!)
+		expect(rack.config).toEqual({ address: '10.0.0.6', model: 'rack', views: '1' })
 	})
 })
