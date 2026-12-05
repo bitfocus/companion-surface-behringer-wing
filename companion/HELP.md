@@ -8,15 +8,20 @@ Needs Companion 5.1 or later.
 ## Setup
 
 1. In **Surfaces → Remote**, add a Behringer WING connection with the console's IP address. Consoles on the same
-   network are also listed for you to add, with the console type already set.
+   network are also listed for you to add, with the console type set and the first layer ticked.
 2. Set **Console** to the type of console: WING, WING Rack or WING Compact. The grid in Companion follows this
    setting. If the console reports another type, the plugin logs an error, writes nothing to it and opens no
    surface.
-3. Set **Layers to use**:
-   - WING and WING Rack: user layers `1`–`16`, for example `1-4`.
-   - WING Compact: `U` (user), `D` (DCA), `MM` (main/matrix), for example `U, D`.
-4. Set **Companion page of the first layer**, for example `10`. The first layer in the list goes on that page,
-   the next one on the page after, and so on. `1-4` with page 10 puts layer 1 on page 10 and layer 4 on page 13.
+3. Under **Layers to use**, tick the layers to give to Companion:
+   - WING and WING Rack: **Layer 1** to **Layer 16**.
+   - WING Compact: **User (U1–U4)**, **DCA (D1–D4)** and **Main/Matrix (MM)**.
+
+   Layers that are not ticked keep their own custom controls. If nothing is ticked, the plugin logs a warning
+   and claims nothing.
+
+4. Set **Companion page of the first layer**, for example `10`. The first ticked layer goes on that page, the
+   next ticked layer on the page after, and so on. Layers 1–4 and 9 ticked with page 10 put layer 1 on page 10,
+   layer 4 on page 13 and layer 9 on page 14. On a Compact the order is User, DCA, Main/Matrix.
 5. The console appears as one surface. In **Surfaces**, open its settings and **allow page changes**: the
    surface then follows the layer selected on the WING to its page. Without that it stays on one page and
    logs a warning.
