@@ -40,7 +40,7 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 				model: 'compact',
 				address: '127.0.0.1',
 				oscPort: wing.port,
-				views: 'U, 5, D',
+				views: ['U', 'D'],
 			},
 			(_config, client) => new OscSubscriptionSource(client),
 		)
@@ -58,7 +58,7 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 		wing.stop()
 	})
 
-	it('claims only the views a Compact has, in MIDI CC push mode, and reads which one is shown', () => {
+	it('claims the ticked views, in MIDI CC push mode, and reads which one is shown', () => {
 		expect(ready!.map((v) => v.id)).toEqual(['U', 'D'])
 		expect(console_.activeView).toBe(0)
 		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')
@@ -136,7 +136,7 @@ describe('WingConsole configured for another console type', () => {
 		await wing.start()
 		let ready = false
 		const console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, model: 'rack', address: '127.0.0.1', oscPort: wing.port, views: '1' },
+			{ ...DEFAULT_CONNECTION_CONFIG, model: 'rack', address: '127.0.0.1', oscPort: wing.port, views: ['1'] },
 			(_config, client) => new OscSubscriptionSource(client),
 		)
 		console_.on('ready', () => (ready = true))
@@ -147,6 +147,52 @@ describe('WingConsole configured for another console type', () => {
 			expect(ready).toBe(false)
 			expect(console_.views).toEqual([])
 			expect(wing.received.some((m) => m.address.startsWith('/$ctl/'))).toBe(false)
+		} finally {
+			await console_.stop()
+			wing.stop()
+		}
+	})
+})
+
+describe('WingConsole on a fake full WING, with layers 1, 2, 4 and 9 ticked', () => {
+	async function connect(views: string[]) {
+		const wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		await wing.start()
+		const console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		let ready: View[] | null = null
+		console_.on('ready', (_info, v) => (ready = v))
+		console_.start()
+		return { wing, console_, ready: () => ready }
+	}
+
+	it('claims only the ticked layers, in layer order, and leaves the others untouched', async () => {
+		const { wing, console_, ready } = await connect(['1', '2', '4', '9'])
+		try {
+			await waitFor(() => ready() !== null)
+			expect(ready()!.map((v) => v.id)).toEqual(['1', '2', '4', '9'])
+			for (const layer of [1, 2, 4, 9]) {
+				expect(wing.values.get(`/$ctl/user/${layer}/1/bu/mode`)).toBe('MIDICCP')
+			}
+			const touched = (layer: number) =>
+				wing.received.some((m) => m.address.startsWith(`/$ctl/user/${layer}/`) && m.args.length > 0)
+			for (const layer of [3, 5, 8, 10, 16]) expect(touched(layer)).toBe(false)
+			expect(wing.values.get('/$ctl/user/3/1/bu/mode')).toBe('MUTE')
+		} finally {
+			await console_.stop()
+			wing.stop()
+		}
+	})
+
+	it('claims nothing and opens no surface when nothing is ticked', async () => {
+		const { wing, console_, ready } = await connect([])
+		try {
+			await waitFor(() => console_.info !== null)
+			await new Promise((r) => setTimeout(r, 200))
+			expect(ready()).toBeNull()
+			expect(wing.received.some((m) => m.address.startsWith('/$ctl/user/') && m.args.length > 0)).toBe(false)
 		} finally {
 			await console_.stop()
 			wing.stop()

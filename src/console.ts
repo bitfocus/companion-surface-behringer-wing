@@ -6,7 +6,6 @@ import {
 	compactViewForMode,
 	COLUMN_COUNT,
 	MAX_NAME_LENGTH,
-	parseViewList,
 	partPath,
 	viewsForModel,
 	type Bank,
@@ -226,15 +225,11 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			return
 		}
 
-		const { ids, invalid } = parseViewList(this.config.views)
-		if (invalid.length > 0) this.#logger.warn(`Ignoring unknown layers: ${invalid.join(', ')}`)
-
-		const available = viewsForModel(info.model)
-		const views = ids.map((id) => available.find((v) => v.id === id)).filter((v): v is View => v !== undefined)
-		const missing = ids.filter((id) => !available.some((v) => v.id === id))
-		if (missing.length > 0) this.#logger.warn(`A ${info.modelString} has no layer ${missing.join(', ')}`)
+		const views = viewsForModel(info.model).filter((v) => this.config.views.includes(v.id))
 		if (views.length === 0) {
-			this.#logger.warn('No layers to use. Set "Layers to use" in the connection settings.')
+			this.#logger.warn(
+				'No layers are ticked, so nothing is claimed. Tick layers under "Layers to use" in the connection settings.',
+			)
 			return
 		}
 

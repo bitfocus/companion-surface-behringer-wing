@@ -20,14 +20,18 @@ const createEventSource: EventSourceFactory = (config, client) =>
 		? new NativeEventSource({ host: config.address, port: config.nativePort })
 		: new OscSubscriptionSource(client)
 
-/** A console found on the network, offered as a connection with its type and a first layer set. */
+/** A console found on the network, offered as a connection with its type and its first layer ticked. */
 export function discoveredConnection(info: WingInfo): DiscoveredRemoteSurfaceInfo {
 	return {
 		id: info.address,
 		displayName: info.name,
 		description: `Behringer ${modelDisplayName(info.model)}`,
 		addresses: info.address,
-		config: { address: info.address, model: info.model, views: info.model === 'compact' ? 'U' : '1' },
+		config: {
+			address: info.address,
+			model: info.model,
+			...(info.model === 'compact' ? { compactUser: true } : { layer1: true }),
+		},
 	}
 }
 
@@ -80,7 +84,7 @@ export class WingRemoteService
 			if (!config.address) continue
 
 			this.#logger.info(
-				`Starting ${connectionId}: ${modelDisplayName(config.model)} at ${config.address}:${config.oscPort}, layers "${config.views}"`,
+				`Starting ${connectionId}: ${modelDisplayName(config.model)} at ${config.address}:${config.oscPort}, layers ${config.views.join(', ') || '(none)'}`,
 			)
 			const wing = new WingConsole(config, createEventSource)
 			wing.on('ready', (info) => {

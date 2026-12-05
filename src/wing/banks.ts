@@ -102,49 +102,6 @@ export function compactViewForMode(cscmode: string): string | null {
 	return COMPACT_VIEWS.find((v) => v.cscmode === cscmode.trim().toUpperCase())?.id ?? null
 }
 
-/**
- * Parse the user's list of views, for example `1-4, 9` (Full and Rack) or `U, D` (Compact). Case does not
- * matter. `U1`..`U4` mean `U`, `D1`..`D4` mean `D`, and `USER`, `DCA`, `MAIN` are accepted too.
- * Returns the ids in input order without duplicates, and the tokens that were not understood.
- * The order matters: the n-th view goes on Companion page (start page + n - 1).
- */
-export function parseViewList(text: string): { ids: string[]; invalid: string[] } {
-	const ids: string[] = []
-	const invalid: string[] = []
-	const add = (id: string) => {
-		if (!ids.includes(id)) ids.push(id)
-	}
-
-	for (const raw of text.split(/[,;\s]+/)) {
-		const token = raw.trim().toUpperCase()
-		if (!token) continue
-
-		const range = /^(\d+)-(\d+)$/.exec(token)
-		if (range) {
-			const from = Number(range[1])
-			const to = Number(range[2])
-			if (from >= 1 && to <= 16 && from <= to) {
-				for (let n = from; n <= to; n++) add(String(n))
-				continue
-			}
-		} else if (/^\d+$/.test(token) && Number(token) >= 1 && Number(token) <= 16) {
-			add(String(Number(token)))
-			continue
-		} else if (/^(U[1-4]?|USER)$/.test(token)) {
-			add('U')
-			continue
-		} else if (/^(D[1-4]?|DCA)$/.test(token)) {
-			add('D')
-			continue
-		} else if (/^(MM|MAIN)$/.test(token)) {
-			add('MM')
-			continue
-		}
-		invalid.push(raw.trim())
-	}
-	return { ids, invalid }
-}
-
 export function columnPath(bank: Bank, column: number): string {
 	return `${bank.path}/${column}`
 }

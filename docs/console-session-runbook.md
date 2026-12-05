@@ -29,7 +29,7 @@ Only a person runs this session. Agents do not connect to the console.
    | --------------------------------------------------------------- | --------------------------------------------------------- |
    | Console                                                         | `WING Compact`                                            |
    | IP address                                                      | `192.168.1.10`                                            |
-   | Layers to use                                                   | `U, D, MM`                                                |
+   | Layers to use                                                   | tick User, DCA and Main/Matrix                            |
    | Companion page of the first layer                               | an empty page, for example `10` (U = 10, D = 11, MM = 12) |
    | WING Compact: button grid in Companion                          | `2 wide × 8 high (as on the console)`                     |
    | How to receive button presses                                   | changes per check, see the table below                    |
@@ -103,10 +103,10 @@ set is U3 and U4. `cscmode` USER/DCA/MAIN selects U/D/MM.
 
 If the result is different:
 
-| Result                                                          | What to change                                                                                                                                                                                                                                                                                                         |
-| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The buttons are in other positions                              | `compactPhysicalPosition` and its inverse `compactBankColumn` in `src/wing/compact.ts`, and the layout comment at the top of that file. In `companion/HELP.md`, "The grid" section (the bullet that says the layout is an assumption).                                                                                 |
-| `cscmode` does not switch the banks (for example, `dcacc` does) | `COMPACT_VIEWS` and `compactViewForMode` in `src/wing/banks.ts`. The view polling in `readActiveViewNow` (`COMPACT_MODE_PATH`) in `src/console.ts`. The description of **Layers to use** in `src/config.ts`. In `companion/HELP.md`, the "Setup" step about **Layers to use** and the assumption bullet in "The grid". |
+| Result                                                          | What to change                                                                                                                                                                                                                                                                                                                                       |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The buttons are in other positions                              | `compactPhysicalPosition` and its inverse `compactBankColumn` in `src/wing/compact.ts`, and the layout comment at the top of that file. In `companion/HELP.md`, "The grid" section (the bullet that says the layout is an assumption).                                                                                                               |
+| `cscmode` does not switch the banks (for example, `dcacc` does) | `COMPACT_VIEWS` and `compactViewForMode` in `src/wing/banks.ts`. The view polling in `readActiveViewNow` (`COMPACT_MODE_PATH`) in `src/console.ts`. The Compact checkboxes (`VIEW_CHECKBOXES`) under **Layers to use** in `src/config.ts`. In `companion/HELP.md`, the "Setup" step about **Layers to use** and the assumption bullet in "The grid". |
 
 ## C9 (optional): labels on a view that is not shown
 
