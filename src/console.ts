@@ -71,13 +71,17 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#config: ConnectionConfig
 	readonly #logger: ModuleLogger
 	readonly #client: WingOscClient
-	readonly #source: ControlEventSource
+	readonly #createSource: EventSourceFactory
+	/** Only while the console matches the configured type: a refused console must keep its Subscription free */
+	#source: ControlEventSource | null = null
 	readonly #decoder: ControlInputDecoder
 	readonly #display = new Map<string, PartDisplay>()
 	readonly #written = new Map<string, ColumnWritten>()
 	#listener: InputListener | null = null
 
 	#claims: ControlClaims | null = null
+	/** The `…/val` paths of the current claims; events on any other control are ignored */
+	#claimedValPaths = new Set<string>()
 	#views: View[] = []
 	#activeView: number | null = null
 	#verifyTimer: NodeJS.Timeout | undefined
@@ -89,14 +93,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#config = config
 		this.#logger = createModuleLogger(`Console/${config.address}`)
 		this.#client = new WingOscClient({ host: config.address, port: config.oscPort })
-		this.#source = createSource(config, this.#client)
+		this.#createSource = createSource
 		this.#decoder = new ControlInputDecoder((valPath) => this.#client.set(valPath, ENCODER_CENTRE))
 
 		this.#client.on('connected', (info) => {
 			this.#onConnected(info).catch((e) => this.#logger.error(`Failed to set up the console: ${e}`))
 		})
 		this.#client.on('lost', () => this.#onLost())
-		this.#source.on('value', (path, value) => this.#onValue(path, value))
 	}
 
 	get config(): ConnectionConfig {
@@ -125,9 +128,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		return this.#activeView
 	}
 
+	/** Start talking to the console. The event source starts once the console is known to be the configured type. */
 	start(): void {
 		this.#client.start()
-		this.#source.start()
 	}
 
 	/** Restore the originals if configured, then stop. Waits briefly so the restore is actually sent. */
@@ -137,7 +140,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#clearTimers()
 		// Close the surface now: Companion may open the next connection's surface before this one finishes
 		if (this.#client.isConnected) this.emit('lost')
-		this.#source.stop()
+		this.#stopSource()
 		if (this.#claims && this.config.restoreOnClose && this.#client.isConnected) {
 			this.#claims.restore()
 			await new Promise((resolve) => setTimeout(resolve, 250))
@@ -189,7 +192,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			this.#written.delete(path)
 			this.#writeColumn(control.bank, control.column, { names: true, colors: true })
 		}
-		this.#source.setWatchedPaths(this.#watchedPaths())
+		this.#source?.setWatchedPaths(this.#watchedPaths())
 	}
 
 	/** Read which view the console shows now; normally run every second. Public for tests. */
@@ -222,6 +225,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 				`Configured as ${modelDisplayName(this.config.model)}, but ${this.config.address} is a ${modelDisplayName(info.model)} ` +
 					`(${info.modelString}). Nothing is written to it; change "Console" in the connection settings.`,
 			)
+			this.#refuse()
 			return
 		}
 
@@ -245,10 +249,11 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 		await this.#claims.claim()
 		if (this.#stopped) return
+		this.#claimedValPaths = new Set(this.#claims.valPaths)
 		for (const control of this.#claims.controls) {
 			if (control.part === 'enc') this.#decoder.setEncoderValue(`${control.path}/val`, ENCODER_CENTRE)
 		}
-		this.#source.setWatchedPaths(this.#watchedPaths())
+		this.#startSource().setWatchedPaths(this.#watchedPaths())
 		await this.readActiveViewNow()
 
 		this.#clearTimers()
@@ -260,6 +265,32 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}, VIEW_POLL_INTERVAL)
 
 		this.emit('ready', info, views)
+	}
+
+	/** Hold nothing on a console of another type: no claims to restore, and no Subscription or native connection. */
+	#refuse(): void {
+		this.#stopSource()
+		this.#claims = null
+		this.#claimedValPaths = new Set()
+		this.#views = []
+		this.#activeView = null
+		this.#decoder.reset()
+		this.#written.clear()
+	}
+
+	#startSource(): ControlEventSource {
+		if (this.#source) return this.#source
+		const source = this.#createSource(this.#config, this.#client)
+		source.on('value', (path, value) => this.#onValue(path, value))
+		source.start()
+		this.#source = source
+		return source
+	}
+
+	#stopSource(): void {
+		this.#source?.stop()
+		this.#source?.removeAllListeners()
+		this.#source = null
 	}
 
 	#onLost(): void {
@@ -289,6 +320,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			return
 		}
 		if (Number.isNaN(value)) return
+		// The Subscription reports every control; a control that is not claimed (or nothing, when nothing is) is
+		// someone else's, and must not be decoded, let alone re-centred
+		if (!this.#claimedValPaths.has(path)) return
 		const input = this.#decoder.decode(path, value)
 		if (!input || !this.#listener) return
 		this.#logger.debug(`${input.type} ${path}${input.type === 'rotate' ? ` ${input.delta}` : ''}`)

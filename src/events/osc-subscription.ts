@@ -51,7 +51,8 @@ export class OscSubscriptionSource extends EventEmitter<ControlEventSourceEvents
 	}
 
 	readonly #subscribe = (): void => {
-		if (!this.#client.isConnected) return
+		// Also guards a `connected` emit already under way when stop() was called
+		if (!this.#started || !this.#client.isConnected) return
 		this.#logger.debug('Renewing /*S')
 		this.#client.sendRaw('/*S')
 	}

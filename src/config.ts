@@ -2,6 +2,7 @@ import type { OptionsObject, SomeCompanionInputField } from '@companion-surface/
 import { modelDisplayName, WING_MODELS, WING_NATIVE_PORT, WING_OSC_PORT, type WingModel } from './wing/info.js'
 import type { ControlEventSourceKind } from './events/source.js'
 import { COMPACT_GRIDS, type CompactGrid } from './wing/compact.js'
+import { viewsForModel } from './wing/banks.js'
 
 /** Settings of one remote connection to a console. */
 export interface ConnectionConfig {
@@ -35,20 +36,39 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	restoreOnClose: true,
 }
 
+interface ViewCheckbox {
+	/** The config field id, kept stable because saved connections use it */
+	id: string
+	view: string
+	label: string
+	compact: boolean
+}
+
+/** The field ids of the Compact's views, by view id. The 16 layers are `layer1`..`layer16`. */
+const COMPACT_CHECKBOX_IDS: Record<string, string> = { U: 'compactUser', D: 'compactDca', MM: 'compactMain' }
+
+/** The checkboxes of a console type's views, in layer order. Full and Rack have the same views. */
+function viewCheckboxes(model: WingModel): ViewCheckbox[] {
+	if (model !== 'compact') {
+		return viewsForModel(model).map((v) => ({ id: `layer${v.id}`, view: v.id, label: v.label, compact: false }))
+	}
+	return viewsForModel(model).map((v) => {
+		const banks = v.banks.map((b) => b.id)
+		const range = banks.length > 1 ? `${banks[0]}–${banks[banks.length - 1]}` : banks[0]
+		return { id: COMPACT_CHECKBOX_IDS[v.id], view: v.id, label: `${v.label} (${range})`, compact: true }
+	})
+}
+
 /** One checkbox per view, in layer order; the views of the other console types are hidden. */
-const VIEW_CHECKBOXES: ReadonlyArray<{ id: string; view: string; label: string; compact: boolean }> = [
-	...Array.from({ length: 16 }, (_, i) => ({
-		id: `layer${i + 1}`,
-		view: String(i + 1),
-		label: `Layer ${i + 1}`,
-		compact: false,
-	})),
-	{ id: 'compactUser', view: 'U', label: 'User (U1–U4)', compact: true },
-	{ id: 'compactDca', view: 'D', label: 'DCA (D1–D4)', compact: true },
-	{ id: 'compactMain', view: 'MM', label: 'Main/Matrix (MM)', compact: true },
-]
+const VIEW_CHECKBOXES: readonly ViewCheckbox[] = [...viewCheckboxes('full'), ...viewCheckboxes('compact')]
+
+/** The config that ticks only the first view of a console type, for a newly discovered console. */
+export function firstViewTicked(model: WingModel): OptionsObject {
+	return { [viewCheckboxes(model)[0].id]: true }
+}
 
 const IS_COMPACT = `$(options:model) == 'compact'`
+const IS_NOT_COMPACT = `$(options:model) != 'compact'`
 
 export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	{
@@ -79,7 +99,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 			type: 'checkbox',
 			label: c.label,
 			default: false,
-			isVisibleExpression: c.compact ? IS_COMPACT : `$(options:model) != 'compact'`,
+			isVisibleExpression: c.compact ? IS_COMPACT : IS_NOT_COMPACT,
 		}),
 	),
 	{

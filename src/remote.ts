@@ -13,7 +13,7 @@ import { OscSubscriptionSource } from './events/osc-subscription.js'
 import { NativeEventSource } from './events/native/index.js'
 import { WingDiscovery } from './wing/discovery.js'
 import { modelDisplayName, type WingInfo } from './wing/info.js'
-import { CONNECTION_CONFIG_FIELDS, parseConnectionConfig } from './config.js'
+import { CONNECTION_CONFIG_FIELDS, firstViewTicked, parseConnectionConfig } from './config.js'
 
 const createEventSource: EventSourceFactory = (config, client) =>
 	config.eventSource === 'native'
@@ -30,7 +30,7 @@ export function discoveredConnection(info: WingInfo): DiscoveredRemoteSurfaceInf
 		config: {
 			address: info.address,
 			model: info.model,
-			...(info.model === 'compact' ? { compactUser: true } : { layer1: true }),
+			...firstViewTicked(info.model),
 		},
 	}
 }
