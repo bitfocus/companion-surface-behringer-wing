@@ -28,14 +28,67 @@ Needs Companion 5.1 or later.
 
 ## The grid
 
-- **WING and WING Rack:** 4 columns × 3 rows. Row 0 is the 4 encoders, row 1 the upper buttons, row 2 the lower
-  buttons.
-- **WING Compact:** the 16 buttons (two vertical sets of 8). Choose the grid in the connection settings (shown when **Console** is WING Compact):
-  - **8 wide × 2 high** (default): the left set of 8 is the top row, the right set the bottom row.
-  - **4 × 4**: each bank of 4 is a row.
-  - **2 wide × 8 high**: as on the console.
-- Which tree bank drives which Compact button (U1 = top 4 of the left set, U2 = bottom 4, U3 and U4 on the right)
-  is an assumption that has not been checked on a console yet.
+Each ticked layer has its own Companion page: the n-th ticked layer is on page (first page + n − 1). The grid on
+that page depends on **Console**.
+
+### WING and WING Rack
+
+One layer is 4 columns × 3 rows. Row 0 is the 4 encoders (`enc-1` … `enc-4`), row 1 the upper buttons (`bu-1` …
+`bu-4`), row 2 the lower buttons (`bd-1` … `bd-4`).
+
+```
+WING / WING Rack: one layer (e.g. Layer 3) → Companion 4 × 3 grid
+
+ ┌────────┬────────┬────────┬────────┐
+ │ enc 1  │ enc 2  │ enc 3  │ enc 4  │  →  row 0   enc-1 … enc-4
+ ├────────┴────────┴────────┴────────┤
+ │        LCD (names, colours)       │
+ ├────────┬────────┬────────┬────────┤
+ │ bu 1   │ bu 2   │ bu 3   │ bu 4   │  →  row 1   bu-1 … bu-4
+ │ bd 1   │ bd 2   │ bd 3   │ bd 4   │  →  row 2   bd-1 … bd-4
+ └────────┴────────┴────────┴────────┘
+```
+
+The drawing of the console side (encoders above the display, upper and lower buttons below it) is not yet checked
+on a WING or WING Rack (console checks C10 and C11).
+
+### WING Compact
+
+The 16 buttons are two vertical sets of 8. In **USER** mode, the left set is U1/1 … U1/4 then U2/1 … U2/4 from top
+to bottom, and the right set is U3 and U4 the same way. Choose the Companion grid with **WING Compact: button grid
+in Companion** (shown when **Console** is WING Compact):
+
+```
+On the console      8 wide × 2 high (default)
+ left    right
+ U1/1    U3/1        row 0: U1/1 U1/2 U1/3 U1/4 U2/1 U2/2 U2/3 U2/4
+ U1/2    U3/2        row 1: U3/1 U3/2 U3/3 U3/4 U4/1 U4/2 U4/3 U4/4
+ U1/3    U3/3
+ U1/4    U3/4       4 × 4                 2 wide × 8 high
+ U2/1    U4/1        row 0: U1/1 … U1/4    as on the console:
+ U2/2    U4/2        row 1: U2/1 … U2/4    column 0 = left set,
+ U2/3    U4/3        row 2: U3/1 … U3/4    column 1 = right set
+ U2/4    U4/4        row 3: U4/1 … U4/4
+```
+
+- **DCA** mode: D1 … D4 sit where U1 … U4 sit.
+- **MAIN** mode: MM uses only the top 4 buttons of the left set (where U1 sits).
+
+Which bank sits on which Compact button is an assumption that has not been checked on a console yet (console
+check C3).
+
+### Pages are not interchangeable between console types
+
+The same Companion cell is a different control on a WING and on a Compact, so a page made for one type does not
+fit the other:
+
+```
+ cell              WING / WING Rack   WING Compact (8 × 2)
+ row 0, col 0      enc 1 (turn)       U1/1
+ row 1, col 0      bu 1               U3/1
+ row 2, col 0      bd 1               (none)
+ row 0, cols 4–7   (none)             U2/1 … U2/4
+```
 
 ## What it changes on the console
 
