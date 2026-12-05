@@ -8,13 +8,16 @@ Needs Companion 5.1 or later.
 ## Setup
 
 1. In **Surfaces → Remote**, add a Behringer WING connection with the console's IP address. Consoles on the same
-   network are also listed for you to add.
-2. Set **Layers to use**:
+   network are also listed for you to add, with the console type already set.
+2. Set **Console** to the type of console: WING, WING Rack or WING Compact. The grid in Companion follows this
+   setting. If the console reports another type, the plugin logs an error, writes nothing to it and opens no
+   surface.
+3. Set **Layers to use**:
    - WING and WING Rack: user layers `1`–`16`, for example `1-4`.
    - WING Compact: `U` (user), `D` (DCA), `MM` (main/matrix), for example `U, D`.
-3. Set **Companion page of the first layer**, for example `10`. The first layer in the list goes on that page,
+4. Set **Companion page of the first layer**, for example `10`. The first layer in the list goes on that page,
    the next one on the page after, and so on. `1-4` with page 10 puts layer 1 on page 10 and layer 4 on page 13.
-4. The console appears as one surface. In **Surfaces**, open its settings and **allow page changes**: the
+5. The console appears as one surface. In **Surfaces**, open its settings and **allow page changes**: the
    surface then follows the layer selected on the WING to its page. Without that it stays on one page and
    logs a warning.
 
@@ -22,7 +25,7 @@ Needs Companion 5.1 or later.
 
 - **WING and WING Rack:** 4 columns × 3 rows. Row 0 is the 4 encoders, row 1 the upper buttons, row 2 the lower
   buttons.
-- **WING Compact:** the 16 buttons (two vertical sets of 8). Choose the grid in the connection settings:
+- **WING Compact:** the 16 buttons (two vertical sets of 8). Choose the grid in the connection settings (shown when **Console** is WING Compact):
   - **8 wide × 2 high** (default): the left set of 8 is the top row, the right set the bottom row.
   - **4 × 4**: each bank of 4 is a row.
   - **2 wide × 8 high**: as on the console.

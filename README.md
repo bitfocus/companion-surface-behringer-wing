@@ -23,6 +23,7 @@ node tools/fake-wing-web.ts --model wing-compact   # or ngc-full, wing-rack
 
 Open the printed URL (default http://127.0.0.1:8080/). In Companion, add a remote surface connection for this plugin with:
 
+- Console: the `--model` you passed (`wing-compact` = WING Compact, `ngc-full` = WING, `wing-rack` = WING Rack)
 - IP address: `127.0.0.1`
 - Layers to use: for example `U, D` (Compact) or `1-2` (full-size or Rack)
 - How to receive button presses: OSC Subscription
