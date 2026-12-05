@@ -4,6 +4,10 @@ export const WING_OSC_PORT = 2223
 /** The native (binary) TCP port of every WING. */
 export const WING_NATIVE_PORT = 2222
 
+/**
+ * The console types, as reported by `/?` (see {@link parseModel}) and chosen under "Console" in the settings.
+ * They share one parameter tree but differ in which custom controls exist (see `banksForModel`).
+ */
 export const WING_MODELS = ['full', 'rack', 'compact'] as const
 
 export type WingModel = (typeof WING_MODELS)[number]
