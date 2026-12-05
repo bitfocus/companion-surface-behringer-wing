@@ -10,8 +10,8 @@ Needs Companion 5.1 or later.
 1. In **Surfaces → Remote**, add a Behringer WING connection with the console's IP address. Consoles on the same
    network are also listed for you to add, with the console type set and the first layer ticked.
 2. Set **Console** to the type of console: WING, WING Rack or WING Compact. The grid in Companion follows this
-   setting. If the console reports another type, the plugin logs an error, writes nothing to it and opens no
-   surface.
+   setting. If the console reports another type, the plugin logs an error, writes nothing to it, opens no
+   surface and does not hold its OSC subscription (or native connection), so the Wing module can still use it.
 3. Under **Layers to use**, tick the layers to give to Companion:
    - WING and WING Rack: **Layer 1** to **Layer 16**.
    - WING Compact: **User (U1–U4)**, **DCA (D1–D4)** and **Main/Matrix (MM)**.

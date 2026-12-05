@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WingConsole } from '../console.js'
 import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
@@ -7,9 +7,9 @@ import type { View } from '../wing/banks.js'
 import { compactBankValues, fakeInitialValues, FakeWing } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
-	const start = Date.now()
+	const start = performance.now()
 	while (!check()) {
-		if (Date.now() - start > timeout) throw new Error('Timed out')
+		if (performance.now() - start > timeout) throw new Error('Timed out')
 		await new Promise((r) => setTimeout(r, 10))
 	}
 }
@@ -147,11 +147,59 @@ describe('WingConsole configured for another console type', () => {
 			expect(ready).toBe(false)
 			expect(console_.views).toEqual([])
 			expect(wing.received.some((m) => m.address.startsWith('/$ctl/'))).toBe(false)
+			// The single Subscription stays free for the Wing module
+			expect(wing.received.some((m) => m.address === '/*S')).toBe(false)
+			expect(wing.holder).toBeNull()
 		} finally {
 			await console_.stop()
 			wing.stop()
 		}
 	})
+})
+
+describe('WingConsole whose console is replaced by one of another type', () => {
+	it('drops the earlier claims, releases the Subscription and restores nothing on stop', async () => {
+		const full = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		await full.start()
+		const port = full.port
+		const console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: port, views: ['1'] },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		let ready = false
+		let lost = false
+		console_.on('ready', () => (ready = true))
+		console_.on('lost', () => (lost = true))
+		console_.start()
+		const compact = new FakeWing('wing-compact', fakeInitialValues('wing-compact'))
+		try {
+			await waitFor(() => ready)
+			expect(full.holder).not.toBeNull()
+
+			// The full console goes away; jump the clock so it is noticed as lost at the next check
+			full.stop()
+			await new Promise((r) => setTimeout(r, 100)) // let replies still in flight arrive first
+			const realNow = Date.now
+			const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 11000)
+			await waitFor(() => lost, 8000)
+			now.mockRestore()
+
+			// A Compact answers at the same address
+			await compact.start(port)
+			await waitFor(() => console_.info?.model === 'compact', 8000)
+			await new Promise((r) => setTimeout(r, 200))
+			expect(console_.views).toEqual([])
+
+			await console_.stop()
+			expect(compact.received.some((m) => m.address.startsWith('/$ctl/'))).toBe(false)
+			expect(compact.received.some((m) => m.address === '/*S')).toBe(false)
+			expect(compact.holder).toBeNull()
+		} finally {
+			await console_.stop()
+			full.stop()
+			compact.stop()
+		}
+	}, 25000)
 })
 
 describe('WingConsole on a fake full WING, with layers 1, 2, 4 and 9 ticked', () => {
@@ -180,6 +228,26 @@ describe('WingConsole on a fake full WING, with layers 1, 2, 4 and 9 ticked', ()
 				wing.received.some((m) => m.address.startsWith(`/$ctl/user/${layer}/`) && m.args.length > 0)
 			for (const layer of [3, 5, 8, 10, 16]) expect(touched(layer)).toBe(false)
 			expect(wing.values.get('/$ctl/user/3/1/bu/mode')).toBe('MUTE')
+		} finally {
+			await console_.stop()
+			wing.stop()
+		}
+	})
+
+	it('ignores a turned encoder on a layer that is not ticked', async () => {
+		const { wing, console_, ready } = await connect(['1'])
+		const inputs: ControlInput[] = []
+		console_.attach({ onInput: (i) => inputs.push(i) })
+		try {
+			await waitFor(() => ready() !== null)
+			// Near the end of its range, so a claimed encoder would be re-centred
+			wing.consoleSet('/$ctl/user/3/1/enc/val', 120)
+			wing.consoleSet('/$ctl/user/1/1/enc/val', 120)
+			// The claim parks it at 64; a second 64 is the re-centre
+			await waitFor(() => wing.setsTo('/$ctl/user/1/1/enc/val').length === 2)
+			await new Promise((r) => setTimeout(r, 50))
+			expect(wing.setsTo('/$ctl/user/3/1/enc/val')).toEqual([])
+			expect(inputs.map((i) => i.ref.bankId)).toEqual(['1'])
 		} finally {
 			await console_.stop()
 			wing.stop()
