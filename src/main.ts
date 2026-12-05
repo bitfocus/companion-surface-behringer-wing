@@ -30,8 +30,8 @@ const WingPlugin: SurfacePlugin<WingSurfaceInfo> = {
 		context: SurfaceContext,
 	): Promise<OpenSurfaceResult> => {
 		const { console: wing } = pluginInfo
-		const info = wing.info
-		const model = info?.model ?? 'full'
+		// The console's reported model matches (a mismatch opens no surface), but the setting is what the page is built for
+		const model = wing.config.model
 		const views = wing.views.map((v) => v.id).join(', ')
 		logger.debug(`Opening ${surfaceId}: ${wing.config.address}, layers ${views}`)
 		const grid = createGrid(model, wing.config.compactGrid)

@@ -4,7 +4,9 @@ export const WING_OSC_PORT = 2223
 /** The native (binary) TCP port of every WING. */
 export const WING_NATIVE_PORT = 2222
 
-export type WingModel = 'full' | 'rack' | 'compact'
+export const WING_MODELS = ['full', 'rack', 'compact'] as const
+
+export type WingModel = (typeof WING_MODELS)[number]
 
 export interface WingInfo {
 	/** The address we talk to, which may differ from the one the console reports */

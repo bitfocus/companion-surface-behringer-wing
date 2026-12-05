@@ -1,10 +1,12 @@
 import type { OptionsObject, SomeCompanionInputField } from '@companion-surface/base'
-import { WING_NATIVE_PORT, WING_OSC_PORT } from './wing/info.js'
+import { modelDisplayName, WING_MODELS, WING_NATIVE_PORT, WING_OSC_PORT, type WingModel } from './wing/info.js'
 import type { ControlEventSourceKind } from './events/source.js'
 import { COMPACT_GRIDS, type CompactGrid } from './wing/compact.js'
 
 /** Settings of one remote connection to a console. */
 export interface ConnectionConfig {
+	/** The console type this connection is for; a console that reports another model is refused */
+	model: WingModel
 	address: string
 	oscPort: number
 	nativePort: number
@@ -19,6 +21,7 @@ export interface ConnectionConfig {
 }
 
 export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
+	model: 'full',
 	address: '',
 	oscPort: WING_OSC_PORT,
 	nativePort: WING_NATIVE_PORT,
@@ -31,6 +34,14 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 }
 
 export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
+	{
+		id: 'model',
+		type: 'dropdown',
+		label: 'Console',
+		description: 'The type of console. A console of another type is not used, and nothing is written to it.',
+		default: DEFAULT_CONNECTION_CONFIG.model,
+		choices: WING_MODELS.map((m) => ({ id: m, label: modelDisplayName(m) })),
+	},
 	{
 		id: 'address',
 		type: 'textinput',
@@ -63,6 +74,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		label: 'WING Compact: button grid in Companion',
 		default: DEFAULT_CONNECTION_CONFIG.compactGrid,
 		choices: COMPACT_GRIDS.map((g) => ({ id: g.id, label: g.label })),
+		isVisibleExpression: `$(options:model) == 'compact'`,
 	},
 	{
 		id: 'eventSource',
@@ -119,6 +131,7 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		return Number.isInteger(n) && n >= min && n <= max ? n : fallback
 	}
 	return {
+		model: WING_MODELS.includes(raw.model as WingModel) ? (raw.model as WingModel) : d.model,
 		address: typeof raw.address === 'string' ? raw.address.trim() : d.address,
 		oscPort: int(raw.oscPort, d.oscPort, 1, 65535),
 		nativePort: int(raw.nativePort, d.nativePort, 1, 65535),

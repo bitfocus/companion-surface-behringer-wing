@@ -13,7 +13,7 @@ import {
 	type ControlPart,
 	type View,
 } from './wing/banks.js'
-import type { WingInfo } from './wing/info.js'
+import { modelDisplayName, type WingInfo } from './wing/info.js'
 import { toWingColor } from './wing/palette.js'
 import { ControlClaims } from './claims.js'
 import { ControlInputDecoder, ENCODER_CENTRE, type ControlInput } from './events/decoder.js'
@@ -218,6 +218,14 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	}
 
 	async #onConnected(info: WingInfo): Promise<void> {
+		if (info.model !== this.config.model) {
+			this.#logger.error(
+				`Configured as ${modelDisplayName(this.config.model)}, but ${this.config.address} is a ${modelDisplayName(info.model)} ` +
+					`(${info.modelString}). Nothing is written to it; change "Console" in the connection settings.`,
+			)
+			return
+		}
+
 		const { ids, invalid } = parseViewList(this.config.views)
 		if (invalid.length > 0) this.#logger.warn(`Ignoring unknown layers: ${invalid.join(', ')}`)
 

@@ -4,7 +4,7 @@ import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import type { ControlInput } from '../events/decoder.js'
 import type { View } from '../wing/banks.js'
-import { compactBankValues, FakeWing } from './fake-wing.js'
+import { compactBankValues, fakeInitialValues, FakeWing } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
 	const start = Date.now()
@@ -37,6 +37,7 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 		console_ = new WingConsole(
 			{
 				...DEFAULT_CONNECTION_CONFIG,
+				model: 'compact',
 				address: '127.0.0.1',
 				oscPort: wing.port,
 				views: 'U, 5, D',
@@ -126,5 +127,29 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Orig 1')
 		expect(wing.values.get('/$ctl/user/U1/1/col')).toBe('3')
 		expect(wing.values.get('/$ctl/user/U1/1/led')).toBe('0')
+	})
+})
+
+describe('WingConsole configured for another console type', () => {
+	it('claims nothing and opens no surface when the console reports another model', async () => {
+		const wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		await wing.start()
+		let ready = false
+		const console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, model: 'rack', address: '127.0.0.1', oscPort: wing.port, views: '1' },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		try {
+			await waitFor(() => console_.info !== null)
+			await new Promise((r) => setTimeout(r, 200))
+			expect(ready).toBe(false)
+			expect(console_.views).toEqual([])
+			expect(wing.received.some((m) => m.address.startsWith('/$ctl/'))).toBe(false)
+		} finally {
+			await console_.stop()
+			wing.stop()
+		}
 	})
 })

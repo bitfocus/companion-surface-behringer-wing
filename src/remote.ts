@@ -1,6 +1,7 @@
 import {
 	createModuleLogger,
 	type DetectionSurfaceInfo,
+	type DiscoveredRemoteSurfaceInfo,
 	type RemoteSurfaceConnectionInfo,
 	type SurfacePluginRemote,
 	type SurfacePluginRemoteEvents,
@@ -11,13 +12,24 @@ import { WingConsole, type EventSourceFactory } from './console.js'
 import { OscSubscriptionSource } from './events/osc-subscription.js'
 import { NativeEventSource } from './events/native/index.js'
 import { WingDiscovery } from './wing/discovery.js'
-import { modelDisplayName } from './wing/info.js'
+import { modelDisplayName, type WingInfo } from './wing/info.js'
 import { CONNECTION_CONFIG_FIELDS, parseConnectionConfig } from './config.js'
 
 const createEventSource: EventSourceFactory = (config, client) =>
 	config.eventSource === 'native'
 		? new NativeEventSource({ host: config.address, port: config.nativePort })
 		: new OscSubscriptionSource(client)
+
+/** A console found on the network, offered as a connection with its type and a first layer set. */
+export function discoveredConnection(info: WingInfo): DiscoveredRemoteSurfaceInfo {
+	return {
+		id: info.address,
+		displayName: info.name,
+		description: `Behringer ${modelDisplayName(info.model)}`,
+		addresses: info.address,
+		config: { address: info.address, model: info.model, views: info.model === 'compact' ? 'U' : '1' },
+	}
+}
 
 /** What `openSurface` gets: the console, which is the surface. */
 export interface WingSurfaceInfo {
@@ -42,15 +54,7 @@ export class WingRemoteService
 	async init(): Promise<void> {
 		this.#discovery = new WingDiscovery()
 		this.#discovery.on('found', (info) => {
-			this.emit('connectionsFound', [
-				{
-					id: info.address,
-					displayName: info.name,
-					description: `Behringer ${modelDisplayName(info.model)}`,
-					addresses: info.address,
-					config: { address: info.address, views: info.model === 'compact' ? 'U' : '1' },
-				},
-			])
+			this.emit('connectionsFound', [discoveredConnection(info)])
 		})
 		this.#discovery.on('forgotten', (address) => this.emit('connectionsForgotten', [address]))
 		this.#discovery.start()
@@ -75,14 +79,16 @@ export class WingRemoteService
 			if (existing) await this.stopConnections([connectionId])
 			if (!config.address) continue
 
-			this.#logger.info(`Starting ${connectionId}: ${config.address}:${config.oscPort}, layers "${config.views}"`)
+			this.#logger.info(
+				`Starting ${connectionId}: ${modelDisplayName(config.model)} at ${config.address}:${config.oscPort}, layers "${config.views}"`,
+			)
 			const wing = new WingConsole(config, createEventSource)
 			wing.on('ready', (info) => {
 				this.emit('surfacesConnected', [
 					{
 						deviceHandle: `${connectionId}/${randomUUID()}`,
 						surfaceId: `wing-${info.serial || info.address}`,
-						description: `Behringer ${modelDisplayName(info.model)}`,
+						description: `Behringer ${modelDisplayName(config.model)}`,
 						pluginInfo: { console: wing },
 					},
 				])
