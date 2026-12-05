@@ -33,7 +33,7 @@ function fakeContext() {
 	return { context, calls }
 }
 
-describe('WingSurface on a fake full WING, layers 2-3 on pages 20-21', () => {
+describe('WingSurface on a fake full WING, layers 2 and 5 ticked, on pages 20-21', () => {
 	let wing: FakeWing
 	let console_: WingConsole
 	let surface: WingSurface
@@ -44,7 +44,7 @@ describe('WingSurface on a fake full WING, layers 2-3 on pages 20-21', () => {
 		wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '2' })
 		await wing.start()
 		console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: '2-3', startPage: 20 },
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['2', '5'], startPage: 20 },
 			(_config, client) => new OscSubscriptionSource(client),
 		)
 		let ready = false
@@ -72,18 +72,19 @@ describe('WingSurface on a fake full WING, layers 2-3 on pages 20-21', () => {
 		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'Layer 2')
 		expect(wing.setsTo('/$ctl/user/2/1/bu/name')).toEqual(['Layer 2'])
 
-		// The engineer selects layer 3 on the console: one page forward, and its known labels are written
+		// The engineer selects layer 5, the next ticked layer: one page forward, and its known labels are written
 		await surface.draw(signal, { controlId: 'enc-4', pageNumber: 21, text: 'Gain', pressed: false })
 		calls.length = 0
-		wing.consoleSet('/$ctl/user/sel', 3)
+		wing.consoleSet('/$ctl/user/sel', 5)
 		await waitFor(() => calls.includes('page+'))
-		await waitFor(() => wing.values.get('/$ctl/user/3/4/enc/name') === 'Gain')
+		await waitFor(() => wing.values.get('/$ctl/user/5/4/enc/name') === 'Gain')
+		expect(calls.filter((c) => c.startsWith('page'))).toEqual(['page+'])
 	})
 
 	it('sends presses and turns of the shown layer to the grid, and ignores other layers', async () => {
 		wing.press('/$ctl/user/2/3/bd')
 		wing.consoleSet('/$ctl/user/2/1/enc/val', 66)
-		wing.press('/$ctl/user/3/1/bu') // layer 3 is not shown
+		wing.press('/$ctl/user/5/1/bu') // layer 5 is not shown
 		await waitFor(() => calls.includes('rotate enc-1 2'))
 		wing.release('/$ctl/user/2/3/bd')
 		await waitFor(() => calls.includes('up bd-3'))

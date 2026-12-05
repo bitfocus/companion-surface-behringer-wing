@@ -1,19 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import {
-	banksForModel,
-	compactViewForMode,
-	parseControlId,
-	parseValPath,
-	parseViewList,
-	viewsForModel,
-} from '../wing/banks.js'
+import { banksForModel, compactViewForMode, parseControlId, parseValPath, viewsForModel } from '../wing/banks.js'
 import { createGrid } from '../grid.js'
 import { compactBankColumn, compactPhysicalPosition, type CompactPhysicalPosition } from '../wing/compact.js'
 import { PageFollower } from '../page-follower.js'
 import { parseInfoReply } from '../wing/info.js'
 import { toWingColor } from '../wing/palette.js'
 import { ControlInputDecoder } from '../events/decoder.js'
-import { parseConnectionConfig } from '../config.js'
+import { CONNECTION_CONFIG_FIELDS, parseConnectionConfig } from '../config.js'
 import { toWingName } from '../console.js'
 import { discoveredConnection } from '../remote.js'
 
@@ -42,14 +35,6 @@ describe('banks', () => {
 		const full = banksForModel('full')
 		expect(full).toHaveLength(16)
 		expect(full[0]).toMatchObject({ id: '1', path: '/$ctl/user/1', parts: ['enc', 'bu', 'bd'] })
-	})
-
-	it('parses view lists with ranges, Compact names, case and junk', () => {
-		expect(parseViewList('3, 1-2; 03 x 1-20 u1 dca MM u2')).toEqual({
-			ids: ['3', '1', '2', 'U', 'D', 'MM'],
-			invalid: ['x', '1-20'],
-		})
-		expect(parseViewList('')).toEqual({ ids: [], invalid: [] })
 	})
 
 	it('groups Compact banks into views by mode', () => {
@@ -223,8 +208,32 @@ describe('parseConnectionConfig', () => {
 			oscPort: 2223,
 			restoreOnClose: true,
 		})
-		expect(parseConnectionConfig({ banks: '1-16' }).views).toBe('1-16')
-		expect(parseConnectionConfig({ banks: '1-16', views: 'U' }).views).toBe('U')
+	})
+
+	it('takes the ticked layers of a WING in layer order, and ignores the Compact ticks', () => {
+		const raw = {
+			layer9: true,
+			layer1: true,
+			layer2: true,
+			layer3: false,
+			layer4: true,
+			layer3x: true,
+			compactUser: true,
+		}
+		expect(parseConnectionConfig({ ...raw, model: 'full' }).views).toEqual(['1', '2', '4', '9'])
+		expect(parseConnectionConfig({ ...raw, model: 'rack' }).views).toEqual(['1', '2', '4', '9'])
+		expect(parseConnectionConfig({ layer16: true }).views).toEqual(['16'])
+	})
+
+	it('takes the ticked views of a Compact in the order User, DCA, Main/Matrix', () => {
+		const raw = { model: 'compact', compactMain: true, compactUser: true, layer1: true }
+		expect(parseConnectionConfig(raw).views).toEqual(['U', 'MM'])
+		expect(parseConnectionConfig({ ...raw, compactDca: true }).views).toEqual(['U', 'D', 'MM'])
+	})
+
+	it('uses nothing when nothing is ticked, and has no text list any more', () => {
+		expect(parseConnectionConfig({}).views).toEqual([])
+		expect(parseConnectionConfig({ views: '1-4', banks: '1-16' }).views).toEqual([])
 	})
 
 	it('reads the console type, WING by default', () => {
@@ -235,6 +244,26 @@ describe('parseConnectionConfig', () => {
 	})
 })
 
+describe('CONNECTION_CONFIG_FIELDS', () => {
+	const checkboxes = (visible: string) =>
+		CONNECTION_CONFIG_FIELDS.filter((f) => f.type === 'checkbox' && f.isVisibleExpression === visible)
+
+	it('shows 16 layer checkboxes for WING and WING Rack only, and 3 view checkboxes for WING Compact only', () => {
+		expect(checkboxes(`$(options:model) != 'compact'`).map((f) => [f.id, f.label])).toEqual(
+			Array.from({ length: 16 }, (_, i) => [`layer${i + 1}`, `Layer ${i + 1}`]),
+		)
+		expect(checkboxes(`$(options:model) == 'compact'`).map((f) => [f.id, f.label])).toEqual([
+			['compactUser', 'User (U1–U4)'],
+			['compactDca', 'DCA (D1–D4)'],
+			['compactMain', 'Main/Matrix (MM)'],
+		])
+	})
+
+	it('has no text field for the layers any more', () => {
+		expect(CONNECTION_CONFIG_FIELDS.some((f) => f.id === 'views' || f.id === 'banks')).toBe(false)
+	})
+})
+
 describe('discoveredConnection', () => {
 	it('offers a discovered console with its type already set', () => {
 		const compact = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
@@ -242,9 +271,12 @@ describe('discoveredConnection', () => {
 			id: '10.0.0.5',
 			displayName: 'FOH',
 			description: 'Behringer WING Compact',
-			config: { address: '10.0.0.5', model: 'compact', views: 'U' },
+			config: { address: '10.0.0.5', model: 'compact', compactUser: true },
 		})
 		const rack = discoveredConnection(parseInfoReply('WING,10.0.0.6,Stage,wing-rack,S2,3.1.1')!)
-		expect(rack.config).toEqual({ address: '10.0.0.6', model: 'rack', views: '1' })
+		expect(rack.config).toEqual({ address: '10.0.0.6', model: 'rack', layer1: true })
+		// The prefilled tick is read back as the first view
+		expect(parseConnectionConfig(rack.config).views).toEqual(['1'])
+		expect(parseConnectionConfig(compact.config).views).toEqual(['U'])
 	})
 })
