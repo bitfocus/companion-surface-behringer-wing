@@ -22,7 +22,7 @@
 		"url": "git+https://github.com/bitfocus/companion-surface-behringer-wing.git"
 	},
 	"engines": {
-		"node": "^22.14",
+		"node": "^22.21",
 		"yarn": "^4"
 	},
 	"dependencies": {
@@ -31,7 +31,7 @@
 		"osc": "^2.4.5"
 	},
 	"devDependencies": {
-		"@companion-module/tools": "^2.5.0",
+		"@companion-module/tools": "^2.9.1",
 		"@types/node": "^22.19.3",
 		"eslint": "^9.39.2",
 		"husky": "^9.1.7",
