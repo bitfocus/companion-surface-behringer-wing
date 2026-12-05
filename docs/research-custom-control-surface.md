@@ -265,6 +265,10 @@ Installed version is 1.1.3. `latest` is 1.4.1. The README maps base 1.2 to Compa
 
 ## 3. The existing attempt (`companion-surface-behringer-wing`)
 
+> **Historical.** This section describes the first attempt as it stood on 2026-12-03. That code was replaced; files
+> it cites, such as `src/instance.ts` and `src/server/*`, no longer exist. Line references here do not match the
+> current source. The current design is in the README.
+
 ### What it gets right
 
 - **The remote plugin model.**
