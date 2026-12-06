@@ -128,11 +128,11 @@ import { toWingName } from '../wing/display.js'
 import {
 	defaultConnectionOptions,
 	hasSetMenu,
+	setMenuOf,
 	parseConnectionConfig,
 	setNames,
 	type ConnectionConfig,
 } from '../config.js'
-import { compactSetMenu } from '../set-menu.js'
 import { FakeWing, fakeInitialValues } from './fake-wing.js'
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -934,11 +934,12 @@ function consoleValue(path: string, value: string): string | number {
 }
 
 function menuLabel(c: ConnectionConfig, bankId: string, bankIndex: number, column: number, part: ControlPart) {
-	if (!hasSetMenu(c) || !bankId.startsWith('U')) return undefined
-	const menu = compactSetMenu(c.compactPageButtons)
-	const slot = menu.setAt({ bankIndex, column, part }, menu.capacity)
-	if (slot === undefined) return undefined
-	return slot < c.sets.length ? toWingName(setNames(c)[slot]) : ''
+	const onMenu = c.model === 'compact' ? bankId.startsWith('U') : bankId === c.homeLayer
+	if (!hasSetMenu(c) || !onMenu) return undefined
+	const button = setMenuOf(c)
+		.buttons(setNames(c), 0)
+		.find((b) => b.bankIndex === bankIndex && b.column === column && b.part === part)
+	return button && toWingName(button.display.text)
 }
 
 function pageFits(c: ConnectionConfig, console_: WingConsole, page: number): boolean {
@@ -1322,7 +1323,7 @@ describe('soak findings', () => {
 		fakeTime()
 		const s = scenarioOf(
 			'full',
-			{ layers: '1, 2', startPage: 1 },
+			{ layers: '1, 2', startPage: 1, homeLayer: '16' },
 			{ 1: { 'bu-1': { text: 'One', color: RED } }, 2: { 'bu-1': { text: 'Two', color: RED } } },
 			{ wing: { '/$ctl/user/sel': '2' }, startPage: 2 },
 		)
@@ -1482,7 +1483,7 @@ describe('soak findings', () => {
 		fakeTime()
 		const s = scenarioOf(
 			'full',
-			{ layers: '1, 2', startPage: 1 },
+			{ layers: '1, 2', startPage: 1, homeLayer: '16' },
 			{ 1: { 'bu-1': { text: 'One', color: RED } }, 2: { 'bu-1': { text: 'Two', color: RED } } },
 			{ wing: { '/$ctl/user/sel': '1' }, canChangePage: false },
 		)

@@ -114,12 +114,29 @@ Selecting layer 2 on the WING then shows page 22.
 
 ### The Home layer on the WING and WING Rack
 
-The **Home layer** is the WING layer for the set menu, for example `16`. The set menu on the WING and WING Rack
-is not built yet: until then, selecting the Home layer shows no Companion page, and the layer keeps its own
-custom controls. The other chosen layers show the current set (or their page from **First page**, without
-sets). The connection starts on the layer selected on the WING.
+The **Home layer** is the WING layer for the set menu, for example `16`. It needs **Sets**: without them the
+layer keeps its own custom controls. The other chosen layers show the current set (or their page from **First
+page**, without sets).
 
+- **The set menu:** selecting the Home layer on the WING shows a menu the plugin draws on the layer itself; no
+  Companion page is involved. It shows one button per set, the 4 upper buttons first, then the 4 lower ones,
+  labelled with the set's name or `SET n`, in light grey. The WING has one light per column, so the column of
+  the current set is lit. One press enters that set at its first page and selects the first chosen layer.
+  Selecting any other layer leaves the menu.
+- Everything else on the Home layer is blank: the spare buttons and the 4 encoders have no label, neutral grey
+  and no light, and presses and turns on them do nothing. The menu writes its labels and grey even with **Write
+  button colours to the WING** off, and stays on the Home layer while another layer is selected. It gives every
+  control back when **Sets** is emptied and when the connection stops.
+- A Companion jump to a page of a set enters that set and selects its layer, as on any layer; a jump to any
+  other page while the Home layer is selected is pulled back to the menu.
+- The menu has room for 8 sets; further sets are left off it, with a warning, and Companion jumps still reach
+  them.
+- The connection starts on the layer selected on the WING: the set menu, if that is the Home layer.
 - The Home layer must not be one of the **Layers**. If it is, it is used as the Home layer only, with a warning.
+- **Sets** without a **Home layer** warn that there is no set menu; Companion jumps to set pages still work.
+
+Example: layers `1-3`, Sets `Opener 21-23, Headliner 31-33`, Home layer `16`. Selecting layer 16 shows `Opener`
+(lit) and `Headliner` on the upper buttons; pressing `Headliner` selects layer 1 and the surface shows page 31.
 
 ### Pages on the WING Compact
 
@@ -239,7 +256,8 @@ The plugin checks the settings for these problems:
 - a **Home layer** that is not a layer 1–16 (there is no Home layer)
 - a **Home layer** that is also in **Layers** (it is used as the Home layer only)
 - **Sets** on a WING Compact with **Use User mode** off (they are ignored)
-- on a WING Compact, more sets than the set menu has buttons for (the extra sets are left off the menu)
+- more sets than the set menu has buttons for (the extra sets are left off the menu)
+- on a WING or WING Rack, **Sets** without a **Home layer** (there is no set menu)
 - a part of **Layers** that is not a layer 1–16 or a range, such as `17` or `1000` (it is skipped)
 - layers whose page would be past page 99, such as layers `1-4` with **First page** `98` (they have no page)
 - a page setting stored past page 99, for example by an earlier version of the plugin (page 99 is used)

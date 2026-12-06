@@ -20,6 +20,8 @@ export interface PageRange {
 	home?: number
 	/** The current set, to name it on home */
 	set?: string
+	/** The view never leaves home: the WING's Home layer */
+	homeOnly?: boolean
 }
 
 export type PageHold = 'ends' | 'none' | { jump: number }
@@ -221,6 +223,7 @@ export class PageFollower {
 	pageOf(view: number): number | undefined {
 		const range = this.#options.rangeOf(view)
 		if (!range) return undefined
+		if (range.homeOnly && range.home !== undefined) return range.home
 		const used = this.#lastUsed.get(view)
 		if (used === undefined || used === WING_PAGE) return range.wingPage ? WING_PAGE : range.first
 		return inRange(used, range) ? used : range.first
