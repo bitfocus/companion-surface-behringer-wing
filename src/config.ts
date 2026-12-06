@@ -257,6 +257,19 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	},
 ]
 
+/**
+ * Every setting at its default, as Companion fills a connection added by hand. Companion stores a discovered
+ * connection's config as offered, and its Save checks every field, hidden ones too: a number or dropdown without a
+ * value blocks Save with no visible message. So a discovered connection must carry all of them.
+ */
+export function defaultConnectionOptions(): OptionsObject {
+	const options: OptionsObject = {}
+	for (const field of CONNECTION_CONFIG_FIELDS) {
+		if ('default' in field && field.default !== undefined) options[field.id] = field.default
+	}
+	return options
+}
+
 const LAYER_COUNT = 16
 
 /**
