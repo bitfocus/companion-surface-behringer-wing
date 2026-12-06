@@ -80,8 +80,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	 * of the chosen views.
 	 */
 	#takeOnUse = false
-	/** By part path: the page buttons, which are the plugin's own and so always used */
-	readonly #reserved = new Set<string>()
+	/** The plugin's own, so always used */
+	#pageButtonPaths = new Set<string>()
+	readonly #awaitingDraw = new Set<string>()
 	#onWingPage = new Set<string>()
 	/** The `…/val` paths of the controls taken over; events on any other control are ignored */
 	#claimedValPaths = new Set<string>()
@@ -197,32 +198,45 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/**
 	 * Called by the surface when Companion draws one of its controls. On a WING or Rack this also decides whether
-	 * the control is taken over: a used control is (originals first), an empty one is given back at once. A
-	 * `reserved` control (a page button) counts as used whatever it shows. Ignored once stopping, so nothing is
-	 * taken over again after the restore.
+	 * the control is taken over: a used control is (originals first), an empty one is given back at once. A page
+	 * button counts as used whatever it shows. Ignored once stopping, so nothing is taken over again after the
+	 * restore.
 	 */
-	draw(
-		bank: Bank,
-		column: number,
-		part: ControlPart,
-		display: PartDisplay,
-		options: DrawOptions,
-		reserved = false,
-	): void {
+	draw(bank: Bank, column: number, part: ControlPart, display: PartDisplay, options: DrawOptions): void {
 		if (this.#stopped) return
 		this.#display.set(partPath(bank, column, part), display)
-		if (reserved) this.#reserved.add(partPath(bank, column, part))
-		else this.#reserved.delete(partPath(bank, column, part))
+		this.#awaitingDraw.delete(partPath(bank, column, part))
 		this.#drawOptions.set(partPath(bank, column, part), { names: options.names, colors: options.colors })
 		const control = this.#perControl ? this.#claims?.control(bank, column, part) : undefined
 		if (control) {
-			const used = this.#isUsed(control)
+			const used = this.#isUsed(control) === true
 			// The last warning control given back ends its column's warning
 			const ended = !used && this.#takeBacks.release(bank, column, part)
-			this.#setUsed(control, used, options, ended)
+			this.#setUsed(control, used, ended)
 			return
 		}
 		this.#writeColumn(bank, column, options)
+	}
+
+	/** Takes the page buttons over at once, in every view, shown or not. */
+	setPageButtons(buttons: ReadonlyArray<{ bank: Bank; column: number }>): void {
+		this.#pageButtonPaths = new Set(buttons.map(({ bank, column }) => partPath(bank, column, 'bu')))
+		this.#reconcile()
+	}
+
+	/**
+	 * Call when the surface goes to another page of a view. Until Companion draws each control of the view again, a
+	 * change of WING page or settings leaves it as it is, rather than judging it by the old page's draw.
+	 */
+	awaitDraws(viewIndex: number): void {
+		for (const bank of this.#views[viewIndex]?.banks ?? []) {
+			for (let column = 1; column <= COLUMN_COUNT; column++) {
+				for (const part of bank.parts) {
+					const path = partPath(bank, column, part)
+					if (this.#display.has(path)) this.#awaitingDraw.add(path)
+				}
+			}
+		}
 	}
 
 	/**
@@ -341,10 +355,12 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		return this.#takeOnUse || hasWingPage(this.#config)
 	}
 
-	#isUsed(control: ClaimedControl): boolean {
-		if (this.#reserved.has(control.path)) return true
+	/** undefined: not known until the control's next draw */
+	#isUsed(control: ClaimedControl): boolean | undefined {
+		if (this.#pageButtonPaths.has(control.path)) return true
 		if (this.#onWingPage.has(this.#viewOf(control)?.id ?? '')) return false
 		if (!this.#takeOnUse) return true
+		if (this.#awaitingDraw.has(control.path)) return undefined
 		const display = this.#display.get(control.path)
 		return display !== undefined && isUsedDisplay(display)
 	}
@@ -362,9 +378,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			if (!filter(control)) continue
 			const { bank, column, part } = control
 			const used = this.#isUsed(control)
+			if (used === undefined) continue
 			if (used === claims.isTaken(control) && !claims.isPending(control)) continue
 			const ended = !used && this.#takeBacks.release(bank, column, part)
-			this.#setUsed(control, used, this.#drawOptionsOf(bank, column, part), ended)
+			this.#setUsed(control, used, ended)
 		}
 	}
 
@@ -417,10 +434,11 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	}
 
 	/**
-	 * Take a control over (`used`) or give it back, then write its column when that is done. `warningEnded`: the
-	 * column's warning ended with this give-back, so the rest of the column shows what it did before.
+	 * Take a control over (`used`) or give it back, then write its column, as its latest draw asks, when that is
+	 * done. `warningEnded`: the column's warning ended with this give-back, so the rest of the column shows what it
+	 * did before.
 	 */
-	#setUsed(control: ClaimedControl, used: boolean, options: DrawOptions, warningEnded: boolean): void {
+	#setUsed(control: ClaimedControl, used: boolean, warningEnded: boolean): void {
 		const claims = this.#claims
 		if (!claims) return
 		claims
@@ -432,7 +450,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 				if (!claims.isTaken(control)) delete this.#written.get(path)?.names[control.part]
 				if (!claims.isColumnTaken(control.bank, control.column)) this.#written.delete(path)
 				if (warningEnded) this.#takeBacks.endWarning(control.bank, control.column)
-				this.#writeColumn(control.bank, control.column, options)
+				this.#writeColumn(control.bank, control.column, this.#drawOptionsOf(control.bank, control.column, control.part))
 			})
 			.catch((e) => this.#logger.warn(`Taking over ${control.path} failed: ${e}`))
 	}

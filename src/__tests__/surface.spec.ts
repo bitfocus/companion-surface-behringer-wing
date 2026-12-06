@@ -625,6 +625,67 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		}
 	})
 
+	it('turns off the LED of a held page button released after the mode changed', async () => {
+		const { wing, console_, surface, cleanup } = await setup({ compactPageButtons: 'bottom', compactDca: true })
+		const led = (path: string) => Number(wing.values.get(`/$ctl/user/${path}/led`))
+		try {
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
+			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2 >')
+
+			wing.press('/$ctl/user/U4/4/bu')
+			await waitFor(() => led('U4/4') === 1)
+			wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
+			await waitFor(() => console_.activeView === 1)
+			wing.release('/$ctl/user/U4/4/bu')
+			await waitFor(() => led('U4/4') === 0)
+		} finally {
+			await cleanup()
+		}
+	})
+
+	it('with Take over only used buttons, going to a page not drawn yet waits for its draws before taking over', async () => {
+		const { wing, surface, cleanup } = await setup({
+			compactPageButtons: 'bottom',
+			compactUserFirstPage: 1,
+			compactUserLastPage: 3,
+			compactWrap: true,
+			compactWingPage: true,
+			compactOnlyUsed: true,
+		})
+		const mode = (path: string) => wing.values.get(`/$ctl/user/${path}/bu/mode`)
+		const modeSets = (path: string) =>
+			wing.received.filter((m) => m.address === `/$ctl/user/${path}/bu/mode` && m.args.length > 0)
+		try {
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
+			await waitFor(() => name(wing, 'U4/3') === '< PAGE 3')
+
+			// Back from the WING page wraps to page 3, which Companion has not drawn yet
+			wing.press('/$ctl/user/U4/3/bu')
+			wing.release('/$ctl/user/U4/3/bu')
+			await waitFor(() => name(wing, 'U4/4') === 'WING >')
+			await new Promise((r) => setTimeout(r, 100))
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 3, text: '', color: '#000000', pressed: false })
+			await surface.draw(signal, { controlId: 'b9', pageNumber: 3, text: 'Three', pressed: false })
+			await waitFor(() => mode('U1/2') === 'MIDICCP' && name(wing, 'U1/2') === 'Three')
+			await new Promise((r) => setTimeout(r, 100))
+			expect(modeSets('U1/1')).toEqual([])
+			expect(mode('U1/1')).toBe('MUTE')
+		} finally {
+			await cleanup()
+		}
+	})
+
+	it('with Take over only used buttons, takes over the page buttons of the modes not shown too', async () => {
+		const { wing, cleanup } = await setup({ compactPageButtons: 'bottom', compactDca: true, compactOnlyUsed: true })
+		const mode = (path: string) => wing.values.get(`/$ctl/user/${path}/bu/mode`)
+		try {
+			await waitFor(() => mode('D4/3') === 'MIDICCP' && mode('D4/4') === 'MIDICCP')
+			expect(mode('D1/1')).toBe('MUTE')
+		} finally {
+			await cleanup()
+		}
+	})
+
 	it('jumps when a page button is held for 0.6 s, from the page the press started on, instead of stepping', async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true })
 		const raw = {

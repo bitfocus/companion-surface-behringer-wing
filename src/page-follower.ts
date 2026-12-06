@@ -150,16 +150,15 @@ export class PageFollower {
 		return shown === WING_PAGE ? this.#options.rangeOf(this.#view).first : shown
 	}
 
-	/** The page the active view is on: a Companion page or `WING_PAGE`. */
 	get shownPage(): number | undefined {
-		return this.#view === null ? undefined : this.#positionOf(this.#view)
+		return this.#view === null ? undefined : this.pageOf(this.#view)
 	}
 
 	isOnWingPage(view: number): boolean {
-		return this.#positionOf(view) === WING_PAGE
+		return this.pageOf(view) === WING_PAGE
 	}
 
-	#positionOf(view: number): number {
+	pageOf(view: number): number {
 		const range = this.#options.rangeOf(view)
 		const used = this.#lastUsed.get(view)
 		if (used === undefined || used === WING_PAGE) return range.wingPage ? WING_PAGE : range.first
@@ -298,7 +297,7 @@ export class PageFollower {
 	#align(): void {
 		const target = this.targetPage
 		if (target === undefined) return
-		if (this.#view !== null) this.#lastUsed.set(this.#view, this.#positionOf(this.#view))
+		if (this.#view !== null) this.#lastUsed.set(this.#view, this.pageOf(this.#view))
 		// While a step is settling, the draws report intermediate pages: count from where we sent it
 		const from = this.#settling() ? this.#target : this.#reportedPage
 		if (from === undefined) return

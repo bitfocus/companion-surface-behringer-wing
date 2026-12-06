@@ -39,8 +39,7 @@ export class WingSurface implements SurfaceInstance {
 	readonly #drawn = new Map<number | undefined, Map<string, PartDisplay>>()
 	/** Held buttons, by console control, so a release goes to the button that was pressed even if the layer changed */
 	readonly #held = new Map<string, string>()
-	/** Held page buttons, each with the cancel of its hold timer */
-	readonly #heldPageButtons = new Map<string, () => void>()
+	readonly #heldPageButtons = new Map<string, { view: number; cancelHold: () => void }>()
 	#config: SurfaceConfig = DEFAULT_SURFACE_CONFIG
 	#wingPages: string | undefined
 	#detach: (() => void) | undefined
@@ -93,13 +92,21 @@ export class WingSurface implements SurfaceInstance {
 			onLost()
 			return
 		}
+		this.#console.setPageButtons(
+			this.#console.views.flatMap((view) =>
+				this.#grid.pageButtons.flatMap(({ bankIndex, column }) => {
+					const bank = view.banks[bankIndex]
+					return bank ? [{ bank, column }] : []
+				}),
+			),
+		)
 		this.#onViewChanged(this.#console.activeView)
 	}
 
 	async close(): Promise<void> {
 		this.#detach?.()
 		this.#detach = undefined
-		for (const cancel of this.#heldPageButtons.values()) cancel()
+		for (const { cancelHold } of this.#heldPageButtons.values()) cancelHold()
 		this.#heldPageButtons.clear()
 		this.#pages.close()
 	}
@@ -157,7 +164,9 @@ export class WingSurface implements SurfaceInstance {
 	 * the surface cannot change page, what is on the page it is stuck on).
 	 */
 	#writeKnown(): void {
-		if (this.#pages.targetPage === undefined) return
+		const index = this.#console.activeView
+		if (this.#pages.targetPage === undefined || index === null) return
+		this.#console.awaitDraws(index)
 		const known = this.#drawn.get(this.#pages.pageToShow)
 		for (const [controlId, display] of known ?? []) this.#write(controlId, display)
 		this.#writePageButtons()
@@ -168,11 +177,10 @@ export class WingSurface implements SurfaceInstance {
 	 * written whatever the surface's name and colour settings say. A view without the bank (Main/Matrix with
 	 * the bottom buttons) has none.
 	 */
-	#writePageButtons(): void {
-		const index = this.#console.activeView
-		const page = this.#pages.shownPage
+	#writePageButtons(index = this.#console.activeView): void {
 		const view = index === null ? undefined : this.#console.views[index]
-		if (index === null || !view || page === undefined) return
+		if (index === null || !view) return
+		const page = this.#pages.pageOf(index)
 		const range = pageRangeOf(this.#console.config, index)
 		for (const button of this.#grid.pageButtons) {
 			const bank = view.banks[button.bankIndex]
@@ -180,7 +188,7 @@ export class WingSurface implements SurfaceInstance {
 			const held = this.#heldPageButtons.has(`${bank.id}/${button.column}`)
 			const { text, goes, led } = pageButtonDisplay(button.forward, page, range, held)
 			const display = { text, color: goes ? PAGE_BUTTON_COLOR : PAGE_BUTTON_OFF, led }
-			this.#console.draw(bank, button.column, 'bu', display, { names: true, colors: true }, true)
+			this.#console.draw(bank, button.column, 'bu', display, { names: true, colors: true })
 		}
 	}
 
@@ -233,15 +241,15 @@ export class WingSurface implements SurfaceInstance {
 		const key = `${input.ref.bankId}/${input.ref.column}/${input.ref.part}`
 		if (input.type === 'up') {
 			const pageButtonKey = `${input.ref.bankId}/${input.ref.column}`
-			const cancelHold = this.#heldPageButtons.get(pageButtonKey)
-			if (cancelHold) {
-				cancelHold()
+			const held = this.#heldPageButtons.get(pageButtonKey)
+			if (held) {
+				held.cancelHold()
 				this.#heldPageButtons.delete(pageButtonKey)
-				this.#writePageButtons()
+				this.#writePageButtons(held.view)
 			}
-			const held = this.#held.get(key)
+			const heldId = this.#held.get(key)
 			this.#held.delete(key)
-			if (held) this.#context.keyUpById(held)
+			if (heldId) this.#context.keyUpById(heldId)
 			return
 		}
 
@@ -260,9 +268,9 @@ export class WingSurface implements SurfaceInstance {
 				const range = pageRangeOf(this.#console.config, index ?? 0)
 				if (page !== undefined && pageButtonDisplay(pageButton.forward, page, range).goes) {
 					const pageButtonKey = `${input.ref.bankId}/${input.ref.column}`
-					this.#heldPageButtons.get(pageButtonKey)?.()
+					this.#heldPageButtons.get(pageButtonKey)?.cancelHold()
 					const timer = setTimeout(() => this.#onHold(index ?? 0, page, pageButton.forward), HOLD_MS)
-					this.#heldPageButtons.set(pageButtonKey, () => clearTimeout(timer))
+					this.#heldPageButtons.set(pageButtonKey, { view: index ?? 0, cancelHold: () => clearTimeout(timer) })
 				}
 				this.#pages.step(pageButton.forward)
 				this.#followWingPages()
