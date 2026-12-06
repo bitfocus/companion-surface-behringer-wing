@@ -737,7 +737,9 @@
 				}
 				for (const e of main.querySelectorAll('[data-colour]')) {
 					const c = colour(`${e.dataset.colour}/col`, `${e.dataset.colour}/led`)
-					e.style.background = rgbCss(c.rgb, c.lit ? 1 : 0.22)
+					// LED off: show no colour at all. The plugin keeps the last `col` when Companion's colour is black,
+					// so tinting by `col` here would show a previous page's colour.
+					e.style.background = c.lit ? rgbCss(c.rgb, 1) : ''
 					if (e.classList.contains('hw-btn')) {
 						e.style.boxShadow = c.lit ? `0 0 14px ${rgbCss(c.rgb, 0.7)}, 0 3px 0 #111` : ''
 						e.title = `${c.name}, LED ${c.lit ? 'on' : 'off'}`
