@@ -1,5 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { WingOscClient } from '../wing/osc-client.js'
+import { OscSubscriptionSource } from '../events/osc-subscription.js'
+import { ControlInputDecoder, ENCODER_CENTRE } from '../events/decoder.js'
 import { FakeWing } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
@@ -9,6 +11,8 @@ async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
 		await new Promise((r) => setTimeout(r, 10))
 	}
 }
+
+const sleep = async (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 describe('WingOscClient', () => {
 	let wing: FakeWing | undefined
@@ -35,6 +39,42 @@ describe('WingOscClient', () => {
 		await waitFor(() => wing?.holder !== null)
 		return { wing, client }
 	}
+
+	it('turns an encoder once when a change overtakes the Get reply of the same path', async () => {
+		const VAL = '/$ctl/user/1/1/enc/val'
+		const { wing, client } = await connect({ [VAL]: '70' })
+		const source = new OscSubscriptionSource(client)
+		source.start()
+		const decoder = new ControlInputDecoder(() => undefined)
+		decoder.setEncoderValue(VAL, ENCODER_CENTRE)
+		const deltas: number[] = []
+		source.on('value', (path, value) => {
+			const input = decoder.decode(path, value)
+			if (input?.type === 'rotate') deltas.push(input.delta)
+		})
+		wing.beforeGetReply = (path) => wing.sendEvent(path, { type: 'i', value: 70 })
+
+		await client.get(VAL)
+		await sleep(100)
+		source.stop()
+		expect(deltas).toEqual([6])
+	})
+
+	it('does not take a doubled Get reply for an encoder turn', async () => {
+		const VAL = '/$ctl/user/1/1/enc/val'
+		const { wing, client } = await connect({ [VAL]: '70' })
+		const values: number[] = []
+		const source = new OscSubscriptionSource(client)
+		source.start()
+		source.on('value', (_path, value) => values.push(value))
+		wing.beforeGetReply = (path) =>
+			wing.sendEvent(path, { type: 's', value: '70' }, { type: 'f', value: 70 / 127 }, { type: 'i', value: 70 })
+
+		expect(await client.get(VAL)).toBe('70')
+		await sleep(100)
+		source.stop()
+		expect(values).toEqual([])
+	})
 
 	it('resolves a Get with the ascii text even when a change of the same path arrives first', async () => {
 		const SEL = '/$ctl/user/sel'

@@ -255,6 +255,8 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 			// a change ask again, without end.
 			return
 		}
+		// Changes are single-typed (`/*S`, WRP p.28), so this is a Get reply that came late or twice
+		if (args.length > 1) return
 
 		this.emit('message', msg.address, args)
 	}
