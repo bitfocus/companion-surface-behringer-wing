@@ -149,9 +149,11 @@ itself, without any setup in Companion:
   mode (see "Pages on the WING Compact"). They wrap: past the last page is the first, before the first page is
   the last. Without a last page, the previous button stops at the first page.
 - Presses on them are not passed to Companion.
-- Their WING labels are `< PAGE` and `PAGE 2/5 >` (the mode's second page of five), or `PAGE 2 >` without a last
-  page. They change on every page change, also one made in Companion. The column is lit with the lightest WING
-  colour.
+- Their WING labels show the page each button goes to, counted from the mode's first page (page 1). On the
+  mode's page 3, they show `< PAGE 2` and `PAGE 4 >`. With a last page they wrap: on page 1 of 5 the left button
+  shows `< PAGE 5`, and on page 5 the right button shows `PAGE 1 >`. Without a last page, the left button on the
+  first page goes nowhere: it shows `< PAGE` with no number and is not lit. The labels change on every page
+  change, also one made in Companion. A button that goes to a page is lit with the lightest WING colour.
 - In **MAIN** mode only the top two rows exist. With Top, MM/1 and MM/2 are the page buttons. With Bottom there
   are no page buttons in MAIN mode: all four MM buttons are Companion's, and the page changes only from
   Companion.

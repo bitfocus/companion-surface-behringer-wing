@@ -61,6 +61,11 @@ function wrap(page: number, range: PageRange): number {
 	return range.first
 }
 
+/** The page one step from `page` within the range, wrapping at its limits (as a page button goes). */
+export function stepPage(page: number, forward: boolean, range: PageRange): number {
+	return wrap(page + (forward ? 1 : -1), range)
+}
+
 /**
  * Keeps the surface on a page of the view the WING shows. Each view has a range of pages (see `PageRange`):
  * a WING or Rack layer has one page, a Compact mode may have several. Switching view goes to the view's last
@@ -164,7 +169,7 @@ export class PageFollower {
 	step(forward: boolean): void {
 		const target = this.targetPage
 		if (this.#view === null || target === undefined) return
-		this.#lastUsed.set(this.#view, wrap(target + (forward ? 1 : -1), this.#options.rangeOf(this.#view)))
+		this.#lastUsed.set(this.#view, stepPage(target, forward, this.#options.rangeOf(this.#view)))
 		this.#align()
 	}
 

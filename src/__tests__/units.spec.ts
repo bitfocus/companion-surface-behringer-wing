@@ -16,7 +16,7 @@ import {
 } from '../config.js'
 import { colorSource, isColumnWide, parsePartSetting, sameValue } from '../wing/column.js'
 import { changedParts } from '../warning.js'
-import { isUsedDisplay, pageButtonLabel, toWingName } from '../wing/display.js'
+import { isUsedDisplay, pageButtonDisplay, toWingName } from '../wing/display.js'
 import { discoveredConnection } from '../remote.js'
 
 describe('parseInfoReply', () => {
@@ -445,15 +445,35 @@ describe('isUsedDisplay', () => {
 	})
 })
 
-describe('pageButtonLabel', () => {
-	it('labels the previous button < PAGE, and the next one with the page of the range', () => {
-		expect(pageButtonLabel(false, 12, { first: 10, last: 14 })).toBe('< PAGE')
-		expect(pageButtonLabel(true, 11, { first: 10, last: 14 })).toBe('PAGE 2/5 >')
-		expect(pageButtonLabel(true, 3, { first: 3, last: null })).toBe('PAGE 1 >')
+describe('pageButtonDisplay', () => {
+	const five = { first: 10, last: 14 }
+	const unlimited = { first: 3, last: null }
+
+	it("shows the page each button goes to, counted from the mode's first page", () => {
+		expect(pageButtonDisplay(false, 12, five)).toEqual({ text: '< PAGE 2', goes: true })
+		expect(pageButtonDisplay(true, 12, five)).toEqual({ text: 'PAGE 4 >', goes: true })
 	})
 
-	it('counts a last page before the first as a range of one', () => {
-		expect(pageButtonLabel(true, 5, { first: 5, last: 2 })).toBe('PAGE 1/1 >')
+	it('wraps with a last page: before the first is the last, past the last is the first', () => {
+		expect(pageButtonDisplay(false, 10, five)).toEqual({ text: '< PAGE 5', goes: true })
+		expect(pageButtonDisplay(true, 14, five)).toEqual({ text: 'PAGE 1 >', goes: true })
+	})
+
+	it('without a limit, goes on forward, and nowhere before the first page', () => {
+		expect(pageButtonDisplay(true, 3, unlimited)).toEqual({ text: 'PAGE 2 >', goes: true })
+		expect(pageButtonDisplay(true, 101, unlimited)).toEqual({ text: 'PAGE 100 >', goes: true })
+		expect(pageButtonDisplay(false, 3, unlimited)).toEqual({ text: '< PAGE', goes: false })
+		expect(pageButtonDisplay(false, 4, unlimited)).toEqual({ text: '< PAGE 1', goes: true })
+	})
+
+	it('goes nowhere in a range of one page (a last page before the first counts as one)', () => {
+		expect(pageButtonDisplay(false, 5, { first: 5, last: 2 })).toEqual({ text: '< PAGE', goes: false })
+		expect(pageButtonDisplay(true, 5, { first: 5, last: 5 })).toEqual({ text: 'PAGE >', goes: false })
+	})
+
+	it('fits a WING label', () => {
+		expect(pageButtonDisplay(true, 1, { first: 1, last: null }).text.length).toBeLessThanOrEqual(16)
+		expect(pageButtonDisplay(false, 1, { first: 1, last: 999 }).text).toBe('< PAGE 999')
 	})
 })
 
