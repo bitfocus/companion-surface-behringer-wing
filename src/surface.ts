@@ -51,7 +51,7 @@ export class WingSurface implements SurfaceInstance {
 		this.#pages = new PageFollower({
 			rangeOf: (view) => pageRangeOf(wing.config, view),
 			// WING and Rack take a control over only once its page is drawn, so draw every layer's page at start.
-			// The Compact takes everything over at connect.
+			// The Compact takes everything over at connect, or (only used buttons) a mode once it is shown.
 			scanPages: () =>
 				wing.config.model === 'compact' ? [] : wing.views.map((_, view) => pageRangeOf(wing.config, view).first),
 			changePage: (forward) => this.#context.changePage(forward),
@@ -161,7 +161,7 @@ export class WingSurface implements SurfaceInstance {
 			if (!bank) continue
 			const { text, goes } = pageButtonDisplay(button.forward, page, range)
 			const display = { text, color: goes ? PAGE_BUTTON_COLOR : PAGE_BUTTON_OFF }
-			this.#console.draw(bank, button.column, 'bu', display, { names: true, colors: true })
+			this.#console.draw(bank, button.column, 'bu', display, { names: true, colors: true }, true)
 		}
 	}
 

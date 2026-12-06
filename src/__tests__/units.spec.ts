@@ -798,6 +798,20 @@ describe('parseConnectionConfig', () => {
 		})
 	})
 
+	it('takes over every button of a used Compact mode unless Take over only used buttons is ticked', () => {
+		expect(defaultConnectionOptions().compactOnlyUsed).toBe(false)
+		const discovered = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
+		expect(discovered.config.compactOnlyUsed).toBe(false)
+		// Stored by an earlier version, without the field: every button, as before
+		expect(parseConnectionConfig({ model: 'compact' }).compactOnlyUsed).toBe(false)
+		expect(parseConnectionConfig({ model: 'compact', compactOnlyUsed: true }).compactOnlyUsed).toBe(true)
+		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'compactOnlyUsed')).toMatchObject({
+			type: 'checkbox',
+			label: 'Take over only used buttons',
+			default: false,
+		})
+	})
+
 	it('reads the console type, WING by default', () => {
 		expect(parseConnectionConfig({}).model).toBe('full')
 		expect(parseConnectionConfig({ model: 'compact' }).model).toBe('compact')
@@ -907,6 +921,14 @@ describe('connection settings as shown', () => {
 			'compactGrid',
 			'compactPageButtons',
 			'showAdvanced',
+		])
+		expect(visibleFieldIds({ ...compact, showAdvanced: true }).slice(-6)).toEqual([
+			'showAdvanced',
+			'eventSource',
+			'midiChannel',
+			'restoreOnClose',
+			'compactOnlyUsed',
+			'oscPort',
 		])
 	})
 
