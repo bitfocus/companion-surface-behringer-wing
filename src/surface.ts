@@ -68,8 +68,7 @@ export class WingSurface implements SurfaceInstance {
 	readonly #heldPageButtons = new Map<string, { view: number; cancelHold: () => void }>()
 	readonly #setTimer: SetTimer
 	#config: SurfaceConfig = DEFAULT_SURFACE_CONFIG
-	/** The index of the current act in the Acts setting */
-	#act = 0
+	#actIndex = 0
 	#acts: string
 	#wingPages: string | undefined
 	#resumed = false
@@ -118,7 +117,7 @@ export class WingSurface implements SurfaceInstance {
 		const onView = (index: number | null) => this.#onViewChanged(index)
 		const onConfig = () => {
 			const acts = JSON.stringify(this.#console.config.acts)
-			if (acts !== this.#acts) this.#act = 0
+			if (acts !== this.#acts) this.#actIndex = 0
 			this.#acts = acts
 			// onStuck does not fire again while the surface stays stuck
 			if (this.#pages.stuck) this.#console.showPageLockWarning()
@@ -157,7 +156,7 @@ export class WingSurface implements SurfaceInstance {
 	}
 
 	async close(): Promise<void> {
-		memories.set(this.#console, { act: this.#act, acts: this.#acts, pages: this.#pages.memory })
+		memories.set(this.#console, { act: this.#actIndex, acts: this.#acts, pages: this.#pages.memory })
 		this.#detach?.()
 		this.#detach = undefined
 		for (const { cancelHold } of this.#heldPageButtons.values()) cancelHold()
@@ -205,7 +204,7 @@ export class WingSurface implements SurfaceInstance {
 	}
 
 	#rangeOf(view: number): PageRange | undefined {
-		return pageRangeOf(this.#console.config, view, this.#act)
+		return pageRangeOf(this.#console.config, view, this.#actIndex)
 	}
 
 	/** The views' pages are taken over already, so there is nothing to scan */
@@ -213,7 +212,7 @@ export class WingSurface implements SurfaceInstance {
 		const memory = memories.get(this.#console)
 		if (!memory || memory.acts !== this.#acts) return
 		this.#resumed = true
-		this.#act = memory.act
+		this.#actIndex = memory.act
 		this.#pages.remember(memory.pages)
 	}
 
@@ -247,12 +246,12 @@ export class WingSurface implements SurfaceInstance {
 		if (config.model === 'compact') {
 			const shown = this.#console.activeView
 			if (act === undefined || shown === null || config.views[shown] !== COMPACT_USER) return false
-			this.#act = act
+			this.#actIndex = act
 			return true
 		}
 		if (page === config.homePage && this.#goHome()) return true
 		if (act === undefined) return false
-		this.#act = act
+		this.#actIndex = act
 		const view = page - config.acts[act].first
 		if (view >= config.views.length) return false
 		this.#console.selectView(view)

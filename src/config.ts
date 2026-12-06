@@ -145,7 +145,6 @@ export function pageRangeOf(config: ConnectionConfig, view: number, act = 0): Pa
 /** Acts and the home page apply to the Compact's User mode only. */
 export const COMPACT_USER = 'U'
 
-/** The index of the Home layer's view, after the chosen layers; undefined without a Home layer. */
 export function homeViewOf(config: ConnectionConfig): number | undefined {
 	return config.homeLayer === null ? undefined : config.views.length
 }
@@ -555,7 +554,7 @@ export function parseLayerList(text: string): { layers: string[]; ignored: strin
 	}
 }
 
-/** A typed number from 1 to `max`. `ignored`: the text typed, when it is not empty and cannot be read. */
+/** `ignored`: the text typed, when it is not empty and cannot be read. */
 function parseNumberText(value: unknown, max: number): { number: number | null; ignored: string | null } {
 	const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : ''
 	const n = /^\d+$/.test(text) ? Number(text) : NaN

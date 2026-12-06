@@ -77,14 +77,12 @@ export class ControlInputDecoder {
 		return delta === 0 ? null : { type: 'rotate', ref, delta }
 	}
 
-	/** Forgets the presses, and returns the controls that were held. */
 	releaseAll(): ControlRef[] {
 		const held = this.heldControls()
 		this.#pressed.clear()
 		return held
 	}
 
-	/** Forgets the press, and returns the control if it was held. */
 	release(valPath: string): ControlRef | null {
 		if (!this.#pressed.delete(valPath)) return null
 		return parseValPath(valPath)
