@@ -3,7 +3,7 @@ import { WingConsole, type TakeBack } from '../console.js'
 import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import type { ControlInput } from '../events/decoder.js'
-import { banksForModel, type View } from '../wing/banks.js'
+import { banksForModel, type Bank, type View } from '../wing/banks.js'
 import { compactBankValues, fakeInitialValues, FakeWing } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
@@ -125,7 +125,8 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 		wing.values.set('/$ctl/user/U1/4/bu/mode', 'MUTE')
 		wing.values.set('/$ctl/user/U1/4/bu/name', 'Recalled')
 		await console_.verifyNow()
-		await waitFor(() => wing.values.get('/$ctl/user/U1/4/bu/name') === 'Mine')
+		// The take-back warning shows first
+		await waitFor(() => wing.values.get('/$ctl/user/U1/4/bu/name') === 'COMPANION')
 		expect(wing.values.get('/$ctl/user/U1/4/bu/mode')).toBe('MIDICCP')
 	})
 
@@ -534,7 +535,17 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 		await waitFor(() => wing.values.get('/$ctl/user/1/1/led') === '1')
 	}
 
+	/** Let the take-back warning run out */
+	async function afterWarning() {
+		await vi.advanceTimersByTimeAsync(6100)
+	}
+
+	beforeEach(() => {
+		vi.useFakeTimers({ shouldAdvanceTime: true })
+	})
+
 	afterEach(async () => {
+		vi.useRealTimers()
 		await console_.stop()
 		wing.stop()
 	})
@@ -550,11 +561,17 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 	it("writes Companion's label, colour and LED again when they change on the WING", async () => {
 		await connect()
 		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'COMPANION')
+		await afterWarning()
 		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
 		wing.consoleSet('/$ctl/user/1/1/col', '4')
 		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '9')
+		await afterWarning()
 		wing.consoleSet('/$ctl/user/1/1/led', 0)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'COMPANION')
+		await afterWarning()
 		await waitFor(() => wing.values.get('/$ctl/user/1/1/led') === '1')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
 	})
 
@@ -567,6 +584,8 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Tap tempo')
 		wing.consoleSet('/$ctl/user/1/1/col', '5')
 		wing.consoleSet('/$ctl/user/1/1/led', 1)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'COMPANION')
+		await afterWarning()
 		await waitFor(
 			() =>
 				wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP' &&
@@ -591,7 +610,9 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 		wing.values.set('/$ctl/user/1/1/col', '2')
 		wing.values.set('/$ctl/user/1/1/led', '0')
 		await console_.verifyNow()
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/led') === '1')
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'COMPANION')
+		await afterWarning()
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('9')
@@ -625,7 +646,7 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 		const gets = () => wing.received.filter((m) => m.address === '/$ctl/user/1/1/bu/name' && m.args.length === 0).length
 		const before = gets() // the takeover read the original
 		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'COMPANION')
 		await new Promise((r) => setTimeout(r, 300))
 		expect(gets() - before).toBe(1)
 	})
@@ -673,9 +694,13 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 	it('takes back one edit with one rewrite, and stops when the WING does not keep the value written', async () => {
 		await connect()
 		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'COMPANION')
+		await afterWarning()
 		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
 		await new Promise((r) => setTimeout(r, 100))
-		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual(['Go', 'Go'])
+		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual(['Go', 'COMPANION', 'Go'])
+		const takenBack: TakeBack[] = []
+		console_.on('takenBack', (t) => takenBack.push(t))
 
 		// The WING turns every label written to it into "TALK" (made up), and reports it
 		wing.onChange = (path, value, source) => {
@@ -685,6 +710,192 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 		}
 		wing.consoleSet('/$ctl/user/1/1/bu/name', 'TALK')
 		await new Promise((r) => setTimeout(r, 300))
-		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual(['Go', 'Go', 'Go'])
+		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual(['Go', 'COMPANION', 'Go', 'COMPANION'])
+		// When the warning ends, Companion's label is written once more, and also not kept: no loop
+		await afterWarning()
+		await new Promise((r) => setTimeout(r, 300))
+		await afterWarning()
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual(['Go', 'COMPANION', 'Go', 'COMPANION', 'Go'])
+		expect(takenBack).toHaveLength(1)
+	})
+})
+
+describe('WingConsole on a fake full WING: warns on the WING when it takes a control back', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	let layer1: Bank
+	const opts = { names: true, colors: true }
+	const go = { text: 'Go', color: '#00cc00' } // green: col 5, LED on
+	const empty = { text: '', color: '#000000' }
+	const NAME = '/$ctl/user/1/1/bu/name'
+	const COL = '/$ctl/user/1/1/col'
+	const LED = '/$ctl/user/1/1/led'
+
+	async function connect(options: { echo?: boolean } = {}) {
+		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		wing.echoRemoteSets = options.echo ?? false
+		await wing.start()
+		let ready: View[] | null = null
+		console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', (_info, v) => (ready = v))
+		console_.start()
+		await waitFor(() => ready !== null && wing.holder !== null)
+		layer1 = ready![0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get(COL) === '5')
+	}
+
+	beforeEach(() => {
+		vi.useFakeTimers({ shouldAdvanceTime: true })
+	})
+
+	afterEach(async () => {
+		vi.useRealTimers()
+		await console_.stop()
+		wing.stop()
+	})
+
+	it("shows COMPANION, red and a blinking LED for 6 s, then Companion's label and colour", async () => {
+		await connect()
+		wing.consoleSet(NAME, 'Talk')
+		await waitFor(() => wing.values.get(NAME) === 'COMPANION' && wing.values.get(COL) === '9')
+		const ledSets = wing.setsTo(LED).length
+		await vi.advanceTimersByTimeAsync(2000)
+		const blinks = wing.setsTo(LED).slice(ledSets)
+		expect(blinks).toContain('0')
+		expect(blinks).toContain('1')
+		// About twice a second, not a flood
+		expect(blinks.length).toBeGreaterThanOrEqual(6)
+		expect(blinks.length).toBeLessThanOrEqual(10)
+		expect(wing.values.get(NAME)).toBe('COMPANION')
+
+		await vi.advanceTimersByTimeAsync(4100)
+		await waitFor(() => wing.values.get(NAME) === 'Go')
+		expect(wing.values.get(COL)).toBe('5')
+		expect(wing.values.get(LED)).toBe('1')
+		const after = wing.setsTo(LED).length
+		await vi.advanceTimersByTimeAsync(2000)
+		expect(wing.setsTo(LED).length).toBe(after)
+	})
+
+	it('restarts the 6 s on another take-back during the warning, without flicker', async () => {
+		await connect()
+		wing.consoleSet(NAME, 'Talk')
+		await waitFor(() => wing.values.get(NAME) === 'COMPANION')
+		await vi.advanceTimersByTimeAsync(4000)
+		wing.consoleSet(NAME, 'Talk again')
+		await waitFor(() => wing.setsTo(NAME).length === 3)
+		await vi.advanceTimersByTimeAsync(4000)
+		// 8 s after the first take-back, 4 s after the second
+		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(COL)).toBe('9')
+		await vi.advanceTimersByTimeAsync(2100)
+		await waitFor(() => wing.values.get(NAME) === 'Go')
+		// Companion's label never came back in between, and the colour stayed red
+		expect(wing.setsTo(NAME)).toEqual(['Go', 'COMPANION', 'COMPANION', 'Go'])
+		expect(wing.setsTo(COL)).toEqual(['5', '9', '9', '5'])
+
+		// The engineer's latest label is the original, not the warning's
+		console_.draw(layer1, 1, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		expect(wing.values.get(NAME)).toBe('Talk again')
+		expect(wing.values.get(COL)).toBe('3')
+	})
+
+	it('stops blinking when the control is emptied during the warning: the originals come back', async () => {
+		await connect()
+		wing.consoleSet(NAME, 'Talk')
+		await waitFor(() => wing.values.get(NAME) === 'COMPANION')
+		await vi.advanceTimersByTimeAsync(1000)
+		console_.draw(layer1, 1, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		await vi.advanceTimersByTimeAsync(100)
+		const ledSets = wing.setsTo(LED).length
+		await vi.advanceTimersByTimeAsync(7000)
+		expect(wing.setsTo(LED).length).toBe(ledSets)
+		expect(wing.values.get(NAME)).toBe('Talk')
+		expect(wing.values.get(COL)).toBe('3')
+		expect(wing.values.get(LED)).toBe('0')
+	})
+
+	it("stops blinking on close: the originals come back with Restore when closed on, else Companion's", async () => {
+		await connect()
+		wing.consoleSet(NAME, 'Talk')
+		await waitFor(() => wing.values.get(NAME) === 'COMPANION')
+		await vi.advanceTimersByTimeAsync(1000)
+		await console_.stop()
+		const ledSets = wing.setsTo(LED).length
+		await vi.advanceTimersByTimeAsync(7000)
+		expect(wing.setsTo(LED).length).toBe(ledSets)
+		expect(wing.values.get(NAME)).toBe('Talk')
+		expect(wing.values.get(COL)).toBe('3')
+		expect(wing.values.get(LED)).toBe('0')
+		wing.stop()
+
+		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		await wing.start()
+		let ready: View[] | null = null
+		console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'], restoreOnClose: false },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', (_info, v) => (ready = v))
+		console_.start()
+		await waitFor(() => ready !== null && wing.holder !== null)
+		console_.draw(ready![0].banks[0], 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get(COL) === '5')
+		wing.consoleSet(NAME, 'Talk')
+		await waitFor(() => wing.values.get(NAME) === 'COMPANION')
+		// An LED off moment of the blink
+		await vi.advanceTimersByTimeAsync(250)
+		await console_.stop()
+		const after = wing.setsTo(LED).length
+		await vi.advanceTimersByTimeAsync(7000)
+		expect(wing.setsTo(LED).length).toBe(after)
+		expect(wing.values.get(NAME)).toBe('Go')
+		expect(wing.values.get(COL)).toBe('5')
+		expect(wing.values.get(LED)).toBe('1')
+	})
+
+	it('warns on every column a snapshot recall changed, and names only the controls that changed', async () => {
+		await connect()
+		console_.draw(layer1, 1, 'bd', { text: 'Stop', color: '#000000' }, opts)
+		console_.draw(layer1, 2, 'bu', go, opts)
+		await waitFor(
+			() => wing.values.get('/$ctl/user/1/2/col') === '5' && wing.values.get('/$ctl/user/1/1/bd/name') === 'Stop',
+		)
+		wing.values.set('/$ctl/user/1/1/bu/mode', 'MUTE')
+		wing.values.set('/$ctl/user/1/2/col', '2')
+		await console_.verifyNow()
+		await waitFor(() => wing.values.get('/$ctl/user/1/2/col') === '9' && wing.values.get(NAME) === 'COMPANION')
+		// Column 1: only the upper button changed. Column 2: its colour, so every control taken over
+		expect(wing.values.get('/$ctl/user/1/1/bd/name')).toBe('Stop')
+		expect(wing.values.get('/$ctl/user/1/2/bu/name')).toBe('COMPANION')
+		expect(wing.values.get(COL)).toBe('9')
+		await vi.advanceTimersByTimeAsync(6100)
+		await waitFor(() => wing.values.get('/$ctl/user/1/2/col') === '5' && wing.values.get(NAME) === 'Go')
+	})
+
+	it('does not take back its own warning writes when the WING reports them', async () => {
+		await connect({ echo: true })
+		const takenBack: TakeBack[] = []
+		console_.on('takenBack', (t) => takenBack.push(t))
+		wing.consoleSet(NAME, 'Talk')
+		await waitFor(() => wing.values.get(NAME) === 'COMPANION')
+		for (let i = 0; i < 70; i++) {
+			await vi.advanceTimersByTimeAsync(100)
+			// Let the echoes and the Gets they cause go round in real time
+			await new Promise((r) => setImmediate(r))
+		}
+		await waitFor(() => wing.values.get(NAME) === 'Go')
+		await vi.advanceTimersByTimeAsync(500)
+		await new Promise((r) => setTimeout(r, 100))
+		expect(takenBack).toHaveLength(1)
+		expect(wing.setsTo(NAME)).toEqual(['Go', 'COMPANION', 'Go'])
+		expect(wing.setsTo('/$ctl/user/1/1/bu/mode')).toEqual(['MIDICCP'])
 	})
 })

@@ -18,6 +18,7 @@ import { ControlClaims, modeFor, type ClaimedControl, type WingEdit } from './cl
 import { ControlInputDecoder, ENCODER_CENTRE, type ControlInput } from './events/decoder.js'
 import type { ControlEventSource } from './events/source.js'
 import type { ConnectionConfig } from './config.js'
+import { changedParts, TakeBackLog, TakeBackWarnings, WARNING_COLOR, WARNING_NAME } from './warning.js'
 
 /** How often to check that the claimed controls are still ours (a snapshot recall can undo the claim). */
 const VERIFY_INTERVAL = 10000
@@ -50,8 +51,8 @@ export type ColumnSetting = `${ControlPart}/mode` | `${ControlPart}/name` | 'col
 
 /**
  * Companion took a column's controls back after they were changed on the WING (an engineer's edit or a snapshot
- * recall). The new values are kept as the originals, the modes are ours again, and Companion's label and colour
- * have been written again.
+ * recall). The new values are kept as the originals, the modes are ours again, and the column shows the warning
+ * (COMPANION, red, a blinking LED) for 6 s before Companion's label and colour come back (see warning.ts).
  */
 export interface TakeBack {
 	bank: Bank
@@ -82,6 +83,8 @@ interface ColumnWritten {
 	names: Partial<Record<ControlPart, string>>
 	col?: number
 	led?: number
+	/** Companion's colour index, kept while a warning shows red: black keeps it */
+	color?: number
 }
 
 /**
@@ -114,6 +117,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	readonly #checks = new Map<string, { again: boolean }>()
 	/** The latest take-back of each setting path, to stop when the WING does not keep what is written */
 	readonly #recentTakeBacks = new Map<string, { value: string; at: number }>()
+	/** Columns showing that Companion took them back */
+	readonly #warnings = new TakeBackWarnings({
+		led: (bank, column, on) => this.#client.set(`${columnPath(bank, column)}/led`, on ? 1 : 0),
+		ended: (bank, column) => this.#endWarning(bank, column),
+	})
+	/** One line per control taken back, or one for a burst */
+	readonly #takeBackLog = new TakeBackLog((line) => this.#logger.info(line))
 	#views: View[] = []
 	#activeView: number | null = null
 	#verifyTimer: NodeJS.Timeout | undefined
@@ -171,14 +181,18 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		if (this.#stopped) return
 		this.#stopped = true
 		this.#clearTimers()
+		this.#takeBackLog.stop()
 		// Close the surface now: Companion may open the next connection's surface before this one finishes
 		if (this.#client.isConnected) this.emit('lost')
 		this.#stopSource()
+		// A warning ends with Companion's label, colour and LED, which the restore may then replace
+		let written = this.#warnings.endAll() && this.#client.isConnected
 		if (this.#claims && this.config.restoreOnClose && this.#client.isConnected) {
 			await this.#claims.settled()
 			this.#claims.restore()
-			await new Promise((resolve) => setTimeout(resolve, 250))
+			written = true
 		}
+		if (written) await new Promise((resolve) => setTimeout(resolve, 250))
 		this.#client.stop()
 		this.removeAllListeners()
 	}
@@ -204,7 +218,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#display.set(partPath(bank, column, part), display)
 		const control = this.#takeOnUse ? this.#claims?.control(bank, column, part) : undefined
 		if (control) {
-			this.#use(control, isUsedDisplay(display), options)
+			const used = isUsedDisplay(display)
+			// A control given back ends its column's warning; the rest of the column shows Companion's again
+			const force = !used && this.#warnings.stop(bank, column)
+			this.#use(control, used, { ...options, force })
 			return
 		}
 		this.#writeColumn(bank, column, options)
@@ -283,6 +300,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#views = views
 		this.#activeView = null
 		this.#decoder.reset()
+		this.#warnings.stopAll()
 		this.#written.clear()
 		this.#claimedValPaths = new Set()
 		this.#settingPaths = new Map()
@@ -317,6 +335,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#views = []
 		this.#activeView = null
 		this.#decoder.reset()
+		this.#warnings.stopAll()
 		this.#written.clear()
 	}
 
@@ -338,6 +357,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#onLost(): void {
 		if (this.#stopped) return // stop() already closed the surface
 		this.#clearTimers()
+		this.#warnings.stopAll()
+		this.#takeBackLog.stop()
 		// Release anything held, so Companion does not keep a button pressed forever
 		for (const ref of this.#decoder.heldControls()) this.#listener?.onInput({ type: 'up', ref })
 		this.#decoder.reset()
@@ -352,7 +373,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	}
 
 	/** Take a control over or give it back, then write its column when that is done. */
-	#use(control: ClaimedControl, used: boolean, options: { names: boolean; colors: boolean }): void {
+	#use(control: ClaimedControl, used: boolean, options: { names: boolean; colors: boolean; force?: boolean }): void {
 		const claims = this.#claims
 		if (!claims) return
 		claims
@@ -432,7 +453,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			if (name !== undefined) expected.set(`${part}/name`, name)
 		}
 		if (expected.size > 0 && written?.col !== undefined) expected.set('col', String(written.col))
-		if (expected.size > 0 && written?.led !== undefined) expected.set('led', String(written.led))
+		// The LED of a warning column blinks: its Sets are ours, and it is written again when the warning ends
+		const warning = this.#warnings.parts(bank, column)
+		if (expected.size > 0 && written?.led !== undefined && !warning) expected.set('led', String(written.led))
 		return expected
 	}
 
@@ -480,7 +503,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const edit: WingEdit = { parts: {} }
 		const changed: ColumnSetting[] = []
 		for (const [setting, value] of found) {
-			if (this.#isRepeat(`${path}/${setting}`, value)) continue
+			if (this.#isRepeat(`${path}/${setting}`, value)) {
+				this.#leave(bank, column, setting, value)
+				continue
+			}
 			changed.push(setting)
 			if (setting === 'col') edit.col = value
 			else if (setting === 'led') edit.led = value
@@ -493,17 +519,29 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 		if (!(await claims.takeBack(bank, column, edit))) return
 		if (this.#stopped || claims !== this.#claims) return
+		const parts = bank.parts.filter((part) => {
+			const control = claims.control(bank, column, part)
+			return control !== undefined && claims.isTaken(control)
+		})
+		// The warning's label and colour are written here, never through the claims, so they are not originals
+		this.#warnings.start(bank, column, changedParts(parts, changed))
 		this.#writeColumn(bank, column, { names: true, colors: true, force: true })
 		if (changed.some((s) => s.endsWith('/mode'))) {
 			if (edit.parts.enc?.mode !== undefined) this.#decoder.setEncoderValue(`${path}/enc/val`, ENCODER_CENTRE)
 			// A recall recreates the `val` nodes: let the native source resolve their ids again
 			this.#source?.setWatchedPaths(this.#watchedPaths())
 		}
-		const parts = bank.parts.filter((part) => {
-			const control = claims.control(bank, column, part)
-			return control !== undefined && claims.isTaken(control)
-		})
+		this.#takeBackLog.add({ bank, column, parts, settings: changed })
 		this.emit('takenBack', { bank, column, parts, settings: changed, foundBy })
+	}
+
+	/** A warning ran out: write Companion's label, colour and LED again. */
+	#endWarning(bank: Bank, column: number): void {
+		// This writes what was taken back once more: a WING that does not keep it reports the same value again
+		const now = Date.now()
+		const path = `${columnPath(bank, column)}/`
+		for (const [settingPath, recent] of this.#recentTakeBacks) if (settingPath.startsWith(path)) recent.at = now
+		this.#writeColumn(bank, column, { names: true, colors: true, force: true })
 	}
 
 	/**
@@ -521,6 +559,22 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		return false
 	}
 
+	/**
+	 * Count a label, colour or LED the WING does not keep as what the column shows, so the 10 s check does not take
+	 * it back again. The next change Companion draws is written as usual.
+	 */
+	#leave(bank: Bank, column: number, setting: ColumnSetting, value: string): void {
+		const written = this.#written.get(columnPath(bank, column))
+		if (!written) return
+		if (setting === 'col' || setting === 'led') {
+			const number = Number(value)
+			if (Number.isFinite(number)) written[setting] = number
+		} else {
+			const [part, key] = setting.split('/') as [ControlPart, 'mode' | 'name']
+			if (key === 'name') written.names[part] = value
+		}
+	}
+
 	#onValue(path: string, value: number): void {
 		if (path === LAYER_SELECT_PATH || path === COMPACT_MODE_PATH) {
 			// The event's own value may be 0- or 1-based (WRP p.72 fn 66), so read the ascii form instead
@@ -528,6 +582,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			return
 		}
 		const setting = this.#settingPaths.get(path)
+		// The warning's own blink
+		if (setting && path.endsWith('/led') && this.#warnings.parts(setting.bank, setting.column)) return
 		if (setting) {
 			// Mode and name are text, so the value only says that something changed
 			this.#onSettingChanged(setting.bank, setting.column)
@@ -543,7 +599,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#listener.onInput(input)
 	}
 
-	/** `force`: write even what was written before, because the WING changed it. */
+	/**
+	 * `force`: write even what was written before, because the WING changed it. A column showing the take-back
+	 * warning gets the warning's label and red instead, and its LED is left to the blink.
+	 */
 	#writeColumn(bank: Bank, column: number, options: { names: boolean; colors: boolean; force?: boolean }): void {
 		if (!this.#client.isConnected) return
 		const claims = this.#claims
@@ -557,9 +616,12 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const written = this.#written.get(path) ?? { names: {} }
 		this.#written.set(path, written)
 
+		const warning = this.#warnings.parts(bank, column)
 		if (options.names) {
 			for (const part of taken) {
-				const name = toWingName(this.#display.get(partPath(bank, column, part))?.text)
+				const name = warning?.has(part)
+					? WARNING_NAME
+					: toWingName(this.#display.get(partPath(bank, column, part))?.text)
 				if (options.force || written.names[part] !== name) {
 					written.names[part] = name
 					this.#client.set(`${path}/${part}/name`, name)
@@ -572,14 +634,16 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			// button and encoder drives it
 			const source = COLOR_ORDER.find((part) => taken.includes(part))
 			const display = source && this.#display.get(partPath(bank, column, source))
-			const color = toWingColor(display?.color, written.col ?? 1)
+			const color = toWingColor(display?.color, written.color ?? written.col ?? 1)
+			written.color = color.index
+			const col = warning ? WARNING_COLOR : color.index
 			const led = color.on ? 1 : 0
-			if (options.force || written.col !== color.index) {
-				written.col = color.index
+			if (options.force || written.col !== col) {
+				written.col = col
 				// As ascii text, which avoids the unverified int offset (research §2.4)
-				this.#client.set(`${path}/col`, String(color.index))
+				this.#client.set(`${path}/col`, String(col))
 			}
-			if (options.force || written.led !== led) {
+			if (!warning && (options.force || written.led !== led)) {
 				written.led = led
 				this.#client.set(`${path}/led`, led)
 			}
