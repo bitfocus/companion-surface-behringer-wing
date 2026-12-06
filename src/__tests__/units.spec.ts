@@ -2,11 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { banksForModel, compactViewForMode, parseControlId, parseValPath, viewsForModel } from '../wing/banks.js'
 import { createGrid } from '../grid.js'
 import { compactBankColumn, compactPhysicalPosition, type CompactPhysicalPosition } from '../wing/compact.js'
-import { PageFollower } from '../page-follower.js'
+import { PageFollower, type PageRange } from '../page-follower.js'
 import { parseInfoReply } from '../wing/info.js'
 import { toWingColor } from '../wing/palette.js'
 import { ControlInputDecoder } from '../events/decoder.js'
-import { CONNECTION_CONFIG_FIELDS, parseConnectionConfig } from '../config.js'
+import { CONNECTION_CONFIG_FIELDS, pageRangeOf, parseConnectionConfig } from '../config.js'
 import { toWingName } from '../console.js'
 import { discoveredConnection } from '../remote.js'
 
@@ -86,17 +86,24 @@ describe('banks', () => {
 })
 
 describe('PageFollower', () => {
+	/** WING and Rack: view n is locked to page (startPage + n) */
 	function setup(startPage = 10) {
+		return setupRanges((view) => ({ first: startPage + view, last: startPage + view }))
+	}
+
+	function setupRanges(rangeOf: (view: number) => PageRange) {
 		let now = 0
 		const steps: boolean[] = []
 		let stuck = 0
 		const follower = new PageFollower({
-			startPage: () => startPage,
+			rangeOf,
 			changePage: (forward) => steps.push(forward),
 			onStuck: () => stuck++,
 			now: () => now,
 		})
-		return { follower, steps, stuck: () => stuck, advance: (ms: number) => (now += ms) }
+		/** Where the surface is after the steps so far, starting from `from` */
+		const landed = (from: number) => steps.reduce((page, forward) => page + (forward ? 1 : -1), from)
+		return { follower, steps, landed, stuck: () => stuck, advance: (ms: number) => (now += ms) }
 	}
 
 	it('steps from the first reported page to the start page plus the view index', () => {
@@ -142,6 +149,116 @@ describe('PageFollower', () => {
 		advance(2000)
 		follower.onDraw(10)
 		expect(follower.pageToShow).toBe(10)
+	})
+
+	it('pulls a locked WING layer back when Companion moves the surface', () => {
+		const { follower, steps, advance } = setup(10)
+		follower.onDraw(10)
+		follower.onViewChanged(0)
+		advance(6000)
+		follower.onDraw(11) // Companion paged forward
+		expect(steps).toEqual([false])
+		expect(follower.targetPage).toBe(10)
+	})
+
+	describe('Compact modes with their own page ranges', () => {
+		// User: pages 1-3, DCA: pages 10 onwards (no limit), Main/Matrix: page 5 only
+		const ranges: PageRange[] = [
+			{ first: 1, last: 3 },
+			{ first: 10, last: null },
+			{ first: 5, last: 5 },
+		]
+
+		it("goes to a mode's first page after a start, and to its last used page after that", () => {
+			const { follower, steps, landed, advance } = setupRanges((v) => ranges[v])
+			follower.onDraw(7) // the surface starts on page 7
+			follower.onViewChanged(0)
+			expect(landed(7)).toBe(1)
+			advance(2000)
+			follower.onDraw(1)
+			follower.onDraw(2) // Companion pages forward inside the User range: it sticks
+			expect(landed(7)).toBe(1)
+			expect(follower.targetPage).toBe(2)
+			expect(follower.isCurrent(2)).toBe(true)
+
+			steps.length = 0
+			follower.onViewChanged(1) // DCA: its first page
+			expect(landed(2)).toBe(10)
+			advance(2000)
+			follower.onDraw(10)
+			follower.onDraw(14) // a jump, still inside the open DCA range
+			expect(follower.targetPage).toBe(14)
+
+			steps.length = 0
+			follower.onViewChanged(0) // back to User: page 2, where it was left
+			expect(landed(14)).toBe(2)
+			advance(2000)
+			follower.onDraw(2)
+			steps.length = 0
+			follower.onViewChanged(1) // and DCA: page 14
+			expect(landed(2)).toBe(14)
+		})
+
+		it('wraps past the last page to the first, and before the first to the last', () => {
+			const { follower, steps, landed, advance } = setupRanges((v) => ranges[v])
+			follower.onDraw(1)
+			follower.onViewChanged(0)
+			follower.onDraw(2)
+			follower.onDraw(3)
+			follower.onDraw(4) // past the last page
+			expect(landed(4)).toBe(1)
+			expect(follower.targetPage).toBe(1)
+			advance(2000)
+			follower.onDraw(1)
+			steps.length = 0
+			follower.onDraw(0) // before the first page
+			expect(landed(0)).toBe(3)
+			expect(follower.targetPage).toBe(3)
+		})
+
+		it('pages freely without a limit, but not before the first page', () => {
+			const { follower, steps, landed } = setupRanges((v) => ranges[v])
+			follower.onDraw(10)
+			follower.onViewChanged(1)
+			follower.onDraw(11)
+			follower.onDraw(60)
+			expect(steps).toEqual([])
+			expect(follower.targetPage).toBe(60)
+			follower.onDraw(9)
+			expect(landed(9)).toBe(10)
+		})
+
+		it('steps to the next and previous page within the range, wrapping at the limits', () => {
+			const { follower, landed } = setupRanges((v) => ranges[v])
+			follower.onDraw(1)
+			follower.onViewChanged(0)
+			follower.step(false) // 1 -> 3
+			expect(follower.targetPage).toBe(3)
+			follower.step(true) // 3 -> 1
+			follower.step(true) // 1 -> 2
+			expect(follower.targetPage).toBe(2)
+			expect(landed(1)).toBe(2)
+
+			follower.onViewChanged(1) // no limit: 10 -> 11, and never before 10
+			follower.step(true)
+			expect(follower.targetPage).toBe(11)
+			follower.step(false)
+			follower.step(false)
+			expect(follower.targetPage).toBe(10)
+			expect(landed(1)).toBe(10)
+		})
+
+		it('moves to the first page when the range changes and the page is no longer in it', () => {
+			let range: PageRange = { first: 1, last: 3 }
+			const { follower, landed, advance } = setupRanges(() => range)
+			follower.onDraw(1)
+			follower.onViewChanged(0)
+			follower.onDraw(3)
+			advance(2000)
+			range = { first: 1, last: 2 }
+			follower.realign()
+			expect(landed(3)).toBe(1)
+		})
 	})
 })
 
@@ -242,10 +359,44 @@ describe('parseConnectionConfig', () => {
 		expect(parseConnectionConfig({ ...raw, compactDca: true }).views).toEqual(['U', 'D', 'MM'])
 	})
 
-	it('uses nothing on a Compact when nothing is ticked, and ignores a typed layer list there', () => {
-		expect(parseConnectionConfig({ model: 'compact' }).views).toEqual([])
-		expect(parseConnectionConfig({ model: 'compact', layers: '1-4' }).views).toEqual([])
+	it('uses User mode on a Compact unless it is unticked, and ignores a typed layer list there', () => {
+		expect(parseConnectionConfig({ model: 'compact' }).views).toEqual(['U'])
+		expect(parseConnectionConfig({ model: 'compact', compactUser: false }).views).toEqual([])
+		expect(parseConnectionConfig({ model: 'compact', compactUser: false, layers: '1-4' }).views).toEqual([])
 		expect(parseConnectionConfig({ model: 'compact', layers: '1-4, abc' }).ignoredLayers).toEqual([])
+	})
+
+	it('locks each WING and Rack layer to one page, from the first page on', () => {
+		const config = parseConnectionConfig({ model: 'rack', layers: '3, 7', startPage: 20, compactUserLastPage: 30 })
+		expect([0, 1].map((i) => pageRangeOf(config, i))).toEqual([
+			{ first: 20, last: 20 },
+			{ first: 21, last: 21 },
+		])
+	})
+
+	it('gives each used Compact mode its own first and last page, 0 meaning no limit', () => {
+		const config = parseConnectionConfig({
+			model: 'compact',
+			compactUser: true,
+			compactUserFirstPage: 4,
+			compactUserLastPage: 6,
+			compactMain: true,
+			compactMainFirstPage: 5,
+			compactMainLastPage: 0,
+			startPage: 50,
+		})
+		expect(config.views).toEqual(['U', 'MM'])
+		expect([0, 1].map((i) => pageRangeOf(config, i))).toEqual([
+			{ first: 4, last: 6 },
+			{ first: 5, last: null },
+		])
+		// Defaults: User from page 1, DCA from page 2, Main/Matrix from page 3, all without a limit
+		const defaults = parseConnectionConfig({ model: 'compact', compactDca: true, compactMain: true })
+		expect([0, 1, 2].map((i) => pageRangeOf(defaults, i))).toEqual([
+			{ first: 1, last: null },
+			{ first: 2, last: null },
+			{ first: 3, last: null },
+		])
 	})
 
 	it('reads the console type, WING by default', () => {
@@ -270,14 +421,26 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 		})
 	})
 
-	it('has no layer checkboxes, and keeps 3 view checkboxes for WING Compact only', () => {
+	it('has no layer checkboxes, and keeps 3 mode checkboxes for WING Compact only, User on by default', () => {
 		expect(CONNECTION_CONFIG_FIELDS.some((f) => /^layer\d+$/.test(f.id))).toBe(false)
 		expect(checkboxes(`$(options:model) != 'compact'`)).toEqual([])
-		expect(checkboxes(`$(options:model) == 'compact'`).map((f) => [f.id, f.label])).toEqual([
-			['compactUser', 'User (U1–U4)'],
-			['compactDca', 'DCA (D1–D4)'],
-			['compactMain', 'Main/Matrix (MM)'],
+		expect(
+			checkboxes(`$(options:model) == 'compact'`).map((f) => [f.id, f.label, 'default' in f && f.default]),
+		).toEqual([
+			['compactUser', 'Use User mode', true],
+			['compactDca', 'Use DCA mode', false],
+			['compactMain', 'Use Main/Matrix mode', false],
 		])
+	})
+
+	it('has a first and a last page for each Compact mode, last page 0 by default', () => {
+		const field = (id: string) => CONNECTION_CONFIG_FIELDS.find((f) => f.id === id)
+		expect(field('compactUserFirstPage')).toMatchObject({ type: 'number', label: 'First page', default: 1, min: 1 })
+		expect(field('compactDcaFirstPage')).toMatchObject({ default: 2 })
+		expect(field('compactMainFirstPage')).toMatchObject({ default: 3 })
+		for (const mode of ['User', 'Dca', 'Main']) {
+			expect(field(`compact${mode}LastPage`)).toMatchObject({ type: 'number', label: 'Last page', default: 0, min: 0 })
+		}
 	})
 })
 
@@ -327,15 +490,19 @@ describe('connection settings as shown', () => {
 		)
 	})
 
-	it('shows the Compact views and button grid for a WING Compact', () => {
-		expect(visibleFieldIds({ model: 'compact', eventSource: 'osc-subscription', showAdvanced: false })).toEqual([
+	it('shows the Compact modes, the page range of each used mode, and the button grid for a WING Compact', () => {
+		const compact = { model: 'compact', eventSource: 'osc-subscription', showAdvanced: false }
+		expect(visibleFieldIds({ ...compact, compactUser: true, compactDca: false, compactMain: true })).toEqual([
 			'model',
 			'address',
 			'compactViewsInfo',
 			'compactUser',
+			'compactUserFirstPage',
+			'compactUserLastPage',
 			'compactDca',
 			'compactMain',
-			'startPage',
+			'compactMainFirstPage',
+			'compactMainLastPage',
 			'compactGrid',
 			'showAdvanced',
 		])

@@ -10,11 +10,11 @@ import type { PartDisplay, WingConsole } from './console.js'
 import type { ControlInput } from './events/decoder.js'
 import type { SurfaceGrid } from './grid.js'
 import { PageFollower } from './page-follower.js'
-import { DEFAULT_SURFACE_CONFIG, parseSurfaceConfig, type SurfaceConfig } from './config.js'
+import { DEFAULT_SURFACE_CONFIG, pageRangeOf, parseSurfaceConfig, type SurfaceConfig } from './config.js'
 
 /**
  * One WING as a Companion surface. The grid shows whatever the console shows (a user layer, or the Compact's
- * 16 buttons in one mode), and the surface follows the console onto that view's Companion page.
+ * 16 buttons in one mode), and the surface follows the console onto that view's Companion pages (see PageFollower).
  */
 export class WingSurface implements SurfaceInstance {
 	readonly surfaceId: string
@@ -39,7 +39,7 @@ export class WingSurface implements SurfaceInstance {
 		this.#context = context
 		this.#logger = createModuleLogger(`Surface/${surfaceId}`)
 		this.#pages = new PageFollower({
-			startPage: () => wing.config.startPage,
+			rangeOf: (view) => pageRangeOf(wing.config, view),
 			changePage: (forward) => this.#context.changePage(forward),
 			onStuck: () =>
 				this.#logger.warn(
