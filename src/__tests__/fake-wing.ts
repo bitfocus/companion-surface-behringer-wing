@@ -9,12 +9,15 @@ import osc from 'osc'
  * - a Get (no args) of a known path answers `,s <ascii>`; unknown paths get no reply
  * - a Set stores the ascii form of its argument (no validation)
  * - `/*S` makes the sender the single Subscription holder; `press`/`release`/`consoleSet` push to it
+ * - `echoRemoteSets` also pushes our own Sets to it, as a console that reports every change would
  * - `onChange` and `onSubscribe` let a tool (tools/fake-wing-web.ts) follow the state without polling
  */
 export class FakeWing {
 	readonly values = new Map<string, string>()
 	readonly received: Array<{ address: string; args: osc.MetaArgument[] }> = []
 	#socket: dgram.Socket | null = null
+	/** Also push remote Sets to the Subscription holder, as a console may report every change, ours included. */
+	echoRemoteSets = false
 	#holder: { address: string; port: number } | null = null
 	port = 0
 	/** Called after a value is stored, by a remote Set (`source` 'remote') or `consoleSet` ('console'). */
@@ -71,8 +74,11 @@ export class FakeWing {
 	consoleSet(path: string, value: number | string): void {
 		this.values.set(path, String(value))
 		this.onChange?.(path, String(value), 'console')
+		this.#push(path, typeof value === 'number' ? { type: 'i', value } : { type: 's', value })
+	}
+
+	#push(path: string, arg: osc.MetaArgument): void {
 		if (!this.#holder) return
-		const arg: osc.MetaArgument = typeof value === 'number' ? { type: 'i', value } : { type: 's', value }
 		this.#send({ address: path, args: [arg] }, this.#holder)
 		// The console also sends a `$` twin for some changes (probe item 3); the surface must ignore it
 		const twin = path.replace(/\/([^/]+)$/, '/$$$1')
@@ -108,6 +114,7 @@ export class FakeWing {
 		}
 		this.values.set(address, String(args[0].value))
 		this.onChange?.(address, String(args[0].value), 'remote')
+		if (this.echoRemoteSets) this.#push(address, args[0])
 	}
 
 	#send(msg: osc.OscMessage, to: { address: string; port: number }): void {

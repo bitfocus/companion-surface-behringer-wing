@@ -185,6 +185,18 @@ describe('NativeEventSource against a fake console', () => {
 		])
 	})
 
+	it('reports a text change (a new mode or name) as NaN, so the caller knows it changed', async () => {
+		const { values } = await setup()
+		const modePath = '/$ctl/user/U1/1/bu/mode'
+		source?.setWatchedPaths([PATH, modePath])
+		await waitFor(() => source?.resolvedIds.get(modePath) === 0x11)
+		// The mode node, then the string "TAP" (0x80 + length - 1)
+		fake.push(Buffer.concat([Buffer.from([0xd7, 0, 0, 0, 0x11, 0x82]), Buffer.from('TAP')]))
+		await waitFor(() => values.length === 1)
+		expect(values[0][0]).toBe(modePath)
+		expect(values[0][1]).toBeNaN()
+	})
+
 	it('keeps the connection alive with 0xdf 0xd1', async () => {
 		await setup()
 		await waitFor(() => source?.isConnected === true)
