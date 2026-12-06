@@ -1163,7 +1163,9 @@ describe('parseSetList', () => {
 	})
 
 	it('skips a named set it cannot read, naming the whole entry, and one whose name is only numbers', () => {
-		expect(parseSetList('Opener, Headliner 0-3, Encore 25-21, 11-15 21-25, 1-2-3, Opener 11-15, Headliner 14-18')).toEqual({
+		expect(
+			parseSetList('Opener, Headliner 0-3, Encore 25-21, 11-15 21-25, 1-2-3, Opener 11-15, Headliner 14-18'),
+		).toEqual({
 			sets: [{ name: 'Opener', first: 11, last: 15 }],
 			ignored: [
 				{ set: 'Opener', reason: 'unreadable' },
@@ -1570,16 +1572,6 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 		])
 	})
 
-	it('hints under Sets a named example, what a wrong setup is, and where its problems are listed', () => {
-		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'setsHint')).toMatchObject({
-			type: 'static-text',
-			value:
-				'For example Opener 11-15, Headliner 21-25. Sets must not overlap or contain the home page. Any text in Sets ' +
-				'hides First page, even text that is not a set, and its default is then used; problems are listed in the ' +
-				'log and shown as SETUP? on the console',
-		})
-	})
-
 	it('has a first and a last page for each Compact mode: User on 11-15, the others without a limit', () => {
 		const field = (id: string) => CONNECTION_CONFIG_FIELDS.find((f) => f.id === id)
 		expect(field('compactUserFirstPage')).toMatchObject({ type: 'number', label: 'First page', default: 11, min: 1 })
@@ -1670,9 +1662,7 @@ describe('connection settings as shown', () => {
 			'address',
 			'layers',
 			'sets',
-			'setsHint',
 			'startPage',
-			'homePage',
 			'homeLayer',
 			'showAdvanced',
 		])
@@ -1684,8 +1674,6 @@ describe('connection settings as shown', () => {
 			'address',
 			'layers',
 			'sets',
-			'setsHint',
-			'homePage',
 			'homeLayer',
 			'showAdvanced',
 		])
@@ -1693,14 +1681,12 @@ describe('connection settings as shown', () => {
 			'model',
 			'address',
 			'sets',
-			'setsHint',
 			'compactViewsInfo',
 			'compactUser',
 			'compactDca',
 			'compactDcaFirstPage',
 			'compactDcaLastPage',
 			'compactMain',
-			'homePage',
 			'compactWrap',
 			'compactHold',
 			'compactWingPage',
@@ -1708,7 +1694,8 @@ describe('connection settings as shown', () => {
 			'compactPageButtons',
 			'showAdvanced',
 		])
-		expect(visibleFieldIds({ model: 'compact' })).toContain('homePage')
+		expect(visibleFieldIds({ model: 'compact' })).not.toContain('homePage')
+		expect(visibleFieldIds({ model: 'compact', showAdvanced: true })).toContain('homePage')
 		expect(visibleFieldIds({ model: 'compact' })).not.toContain('homeLayer')
 	})
 
@@ -1718,7 +1705,6 @@ describe('connection settings as shown', () => {
 			'address',
 			'layers',
 			'sets',
-			'setsHint',
 			'startPage',
 			'homePage',
 			'homeLayer',
@@ -1740,7 +1726,6 @@ describe('connection settings as shown', () => {
 			'model',
 			'address',
 			'sets',
-			'setsHint',
 			'compactViewsInfo',
 			'compactUser',
 			'compactUserFirstPage',
@@ -1749,7 +1734,6 @@ describe('connection settings as shown', () => {
 			'compactMain',
 			'compactMainFirstPage',
 			'compactMainLastPage',
-			'homePage',
 			'compactWrap',
 			'compactHold',
 			'compactWingPage',
@@ -1916,6 +1900,16 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 
 	it('a set that overlaps another set', () => {
 		expect(full({ sets: '11-25, 21-25' })).toEqual(['Set "21-25" overlaps set 11-25, so it is ignored.'])
+	})
+
+	it('more sets than the Compact set menu has buttons for', () => {
+		const sets = (n: number) => Array.from({ length: n }, (_, i) => String(i + 21)).join(', ')
+		expect(compact({ compactUser: true, sets: sets(14) })).toEqual([])
+		expect(compact({ compactUser: true, sets: sets(16) })).toEqual([
+			'The set menu has buttons for 14 sets, so sets 15–16 are left off it; a page change in Companion still reaches them.',
+		])
+		expect(compact({ compactUser: true, sets: sets(15), compactPageButtons: 'none' })).toEqual([])
+		expect(compact({ compactUser: true, sets: sets(16), homePage: '1' })).toEqual([])
 	})
 
 	it('a set that contains the home page', () => {

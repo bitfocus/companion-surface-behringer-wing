@@ -125,7 +125,14 @@ import { createGrid, type SurfaceGrid } from '../grid.js'
 import type { WingConsole } from '../console.js'
 import { viewsForModel, type ControlPart } from '../wing/banks.js'
 import { toWingName } from '../wing/display.js'
-import { defaultConnectionOptions, parseConnectionConfig, type ConnectionConfig } from '../config.js'
+import {
+	defaultConnectionOptions,
+	hasSetMenu,
+	parseConnectionConfig,
+	setNames,
+	type ConnectionConfig,
+} from '../config.js'
+import { compactSetMenu } from '../set-menu.js'
 import { FakeWing, fakeInitialValues } from './fake-wing.js'
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -749,6 +756,8 @@ export async function run(
 					const id = grid.idFor({ bankIndex, column, part })
 					if (!id) continue
 					const want = toWingName(host.button(host.page, id).text)
+					// On the set menu, its buttons show the sets instead
+					if (name !== want && name === menuLabel(c, bank.id, bankIndex, column, part)) continue
 					if (name !== want)
 						fail(
 							`label-mismatch`,
@@ -925,6 +934,12 @@ export async function run(
 // A Get reply also starts with the ascii text, so a text event for a number could pass for one
 function consoleValue(path: string, value: string): string | number {
 	return /\/(col|led)$/.test(path) ? Number(value) : value
+}
+
+function menuLabel(c: ConnectionConfig, bankId: string, bankIndex: number, column: number, part: ControlPart) {
+	if (!hasSetMenu(c) || !bankId.startsWith('U')) return undefined
+	const set = compactSetMenu(c.compactPageButtons).setAt({ bankIndex, column, part }, c.sets.length)
+	return set === undefined ? undefined : toWingName(setNames(c)[set])
 }
 
 function pageFits(c: ConnectionConfig, console_: WingConsole, page: number): boolean {

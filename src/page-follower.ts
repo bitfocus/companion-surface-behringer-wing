@@ -33,6 +33,9 @@ export interface PageMemory {
 /** Companion numbers its pages from 1, so 0 can never be one of them. */
 export const WING_PAGE = 0
 
+/** The set menu, a home the plugin draws itself, so it is no Companion page either. */
+export const MENU_PAGE = -1
+
 /** A step past it does not land, so a range without a last page stops there. */
 export const LAST_COMPANION_PAGE = 99
 
@@ -203,7 +206,7 @@ export class PageFollower {
 	get targetPage(): number | undefined {
 		const shown = this.shownPage
 		if (this.#view === null || shown === undefined) return undefined
-		return shown === WING_PAGE ? this.#options.rangeOf(this.#view)?.first : shown
+		return shown === WING_PAGE || shown === MENU_PAGE ? this.#options.rangeOf(this.#view)?.first : shown
 	}
 
 	get shownPage(): number | undefined {
@@ -289,7 +292,9 @@ export class PageFollower {
 			return
 		}
 		if (this.#view === null || !range) return
-		if (!this.#warned) this.#use(this.#view, wrap(page, range))
+		// The menu is left only for a page of the set: any other page is pulled back to it
+		const staysOnMenu = this.shownPage === MENU_PAGE && !inRange(page, range)
+		if (!this.#warned && !staysOnMenu) this.#use(this.#view, wrap(page, range))
 		if (inRange(page, range)) return
 		if (!this.#warned || this.#now() - this.#steppedAt > RETRY_MS) this.#align()
 	}

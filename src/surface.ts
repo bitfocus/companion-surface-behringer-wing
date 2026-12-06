@@ -10,10 +10,12 @@ import type { WingConsole } from './console.js'
 import { pageButtonDisplay, type PartDisplay } from './wing/display.js'
 import type { View } from './wing/banks.js'
 import type { ControlInput } from './events/decoder.js'
-import type { PageButton, SurfaceGrid } from './grid.js'
+import type { PageButton, SurfaceGrid, ViewControl } from './grid.js'
+import { compactSetMenu, type SetMenu } from './set-menu.js'
 import {
 	defaultSetTimer,
 	holdPage,
+	MENU_PAGE,
 	PageFollower,
 	type PageMemory,
 	type PageRange,
@@ -23,9 +25,11 @@ import {
 	setOf,
 	COMPACT_USER,
 	DEFAULT_SURFACE_CONFIG,
+	hasWingPage,
 	homeViewOf,
 	pageRangeOf,
 	parseSurfaceConfig,
+	setNames,
 	type SurfaceConfig,
 } from './config.js'
 
@@ -71,6 +75,7 @@ export class WingSurface implements SurfaceInstance {
 	#setIndex = 0
 	#sets: string
 	#wingPages: string | undefined
+	#menuShown: string | undefined
 	#resumed = false
 	#detach: (() => void) | undefined
 
@@ -224,7 +229,9 @@ export class WingSurface implements SurfaceInstance {
 			return
 		}
 		const user = config.views.indexOf(COMPACT_USER)
-		if (user >= 0 && config.homePage !== null) this.#pages.goTo(config.homePage, user)
+		const home = this.#rangeOf(user)?.home
+		if (home === undefined || (home === MENU_PAGE && hasWingPage(config))) return
+		this.#pages.goTo(home, user)
 	}
 
 	/** WING and Rack: selects the Home layer, if there is one and the home page is set. */
@@ -263,13 +270,40 @@ export class WingSurface implements SurfaceInstance {
 	 * A view with no page in the current set is given back as a view on its WING page is.
 	 */
 	#followWingPages(): void {
+		this.#followMenu()
 		const views = this.#console.views.flatMap((_, index) =>
-			this.#pages.isOnWingPage(index) || !this.#rangeOf(index) ? [index] : [],
+			this.#pages.isOnWingPage(index) || this.#isOnMenu(index) || !this.#rangeOf(index) ? [index] : [],
 		)
 		if (views.join() === this.#wingPages) return
 		this.#wingPages = views.join()
 		this.#writeKnown()
 		this.#console.setWingPages(views)
+	}
+
+	#isOnMenu(view: number | null): boolean {
+		return view !== null && this.#pages.pageOf(view) === MENU_PAGE
+	}
+
+	#menuOf(): SetMenu | undefined {
+		const config = this.#console.config
+		return config.model === 'compact' ? compactSetMenu(config.compactPageButtons) : undefined
+	}
+
+	/** Its spare buttons are given back as on the WING page, by `followWingPages`. */
+	#followMenu(): void {
+		const menu = this.#menuOf()
+		const names = setNames(this.#console.config)
+		const buttons = this.#console.views.flatMap((view, index) => {
+			if (!menu || !this.#isOnMenu(index)) return []
+			return menu.buttons(names, this.#setIndex).flatMap(({ bankIndex, column, part, display }) => {
+				const bank = view.banks[bankIndex]
+				return bank ? [{ bank, column, part, display }] : []
+			})
+		})
+		const shown = JSON.stringify(buttons.map(({ bank, column, part, display }) => [bank.path, column, part, display]))
+		if (shown === this.#menuShown) return
+		this.#menuShown = shown
+		this.#console.showMenu(buttons)
 	}
 
 	/**
@@ -318,6 +352,17 @@ export class WingSurface implements SurfaceInstance {
 		this.#writePageButtons()
 	}
 
+	/** A press on the menu never reaches Companion. */
+	#enterFromMenu(view: number, control: ViewControl): void {
+		const sets = this.#console.config.sets
+		const set = this.#menuOf()?.setAt(control, sets.length)
+		if (set === undefined) return
+		this.#setIndex = set
+		this.#pages.goTo(sets[set].first, view)
+		this.#followWingPages()
+		this.#writePageButtons()
+	}
+
 	#pageButtonAt(bankIndex: number, column: number): PageButton | undefined {
 		return this.#grid.pageButtons.find((b) => b.bankIndex === bankIndex && b.column === column)
 	}
@@ -339,6 +384,7 @@ export class WingSurface implements SurfaceInstance {
 
 	#write(controlId: string, display: PartDisplay): void {
 		const index = this.#console.activeView
+		if (this.#isOnMenu(index)) return
 		const view = index === null ? undefined : this.#console.views[index]
 		this.#drawOn(view, controlId, display, { names: true, colors: this.#config.writeColors })
 	}
@@ -393,6 +439,11 @@ export class WingSurface implements SurfaceInstance {
 				this.#followWingPages()
 				this.#writePageButtons()
 			}
+			return
+		}
+		if (this.#isOnMenu(index)) {
+			const control = { bankIndex, column: input.ref.column, part: input.ref.part }
+			if (input.type === 'down') this.#enterFromMenu(index ?? 0, control)
 			return
 		}
 		const id = this.#grid.idFor({ bankIndex, column: input.ref.column, part: input.ref.part })
