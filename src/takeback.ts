@@ -315,7 +315,9 @@ export class TakeBacks {
 		const edit: WingEdit = { parts: {} }
 		const changed: ColumnSetting[] = []
 		for (const [setting, value] of found) {
-			if (this.#isRepeat(`${path}/${setting}`, value)) {
+			// A mode is never changed by the WING itself, so the same mode again is the engineer or a recall again
+			const isMode = !isColumnWide(setting) && parsePartSetting(setting).key === 'mode'
+			if (!isMode && this.#isRepeat(`${path}/${setting}`, value)) {
 				this.#acceptUnkept(bank, column, setting, value)
 				continue
 			}

@@ -122,6 +122,21 @@ describe('WingConsole on a fake full WING: takes over and gives back', () => {
 		expect(takenBack).toEqual([])
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
 	})
+
+	it('takes a control back again when the engineer repeats the same edit within 2 s', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true })
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP')
+		await new Promise((r) => setTimeout(r, 200))
+		// The engineer insists: sets TAP again a moment later
+		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
+	})
 })
 
 describe('WingConsole: takeover edge cases', () => {
@@ -201,6 +216,21 @@ describe('WingConsole: takeover edge cases', () => {
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Mine')
 		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
+	})
+
+	it('two snapshot recalls in quick succession: the button is taken back both times', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		// Both snapshots keep the engineer's SOF on the button
+		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'SOF')
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Snap A')
+		await new Promise((r) => setTimeout(r, 30))
+		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'SOF')
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Snap B')
+		await new Promise((r) => setTimeout(r, 1000))
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
 	})
 
 	it("a blank leaves the WING's colour alone when Write button colours is off", async () => {
