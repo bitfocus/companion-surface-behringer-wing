@@ -36,6 +36,10 @@ Each setting has a **?** hint that explains it. The settings you rarely need are
 settings** to see **Receive presses via**, **MIDI channel**, **Restore when closed**, **OSC port** and **Native
 port** (Native port only when presses are received via Native TCP).
 
+If **Save** does nothing, the connection was added with an earlier version of the plugin and has no value for a
+setting added since (Companion does not fill those in). Those settings stay at their defaults, and the plugin
+logs a warning that names them. Remove the connection in **Surfaces → Remote** and add it again.
+
 ## Pages
 
 ### WING and WING Rack
@@ -101,23 +105,23 @@ on.
 
 Two of the buttons can flip pages (see "Page buttons on the WING Compact" below). They are not on the Companion
 grid. Choose them with **Page buttons**, and the grid with **Button grid** (both shown when **Console** is WING
-Compact). With **Page buttons** Bottom (the default), the grid has 14 buttons:
+Compact). With **Page buttons** Top (the default), the grid has 14 buttons:
 
 ```
 On the console      2 wide × 7 high (default)    7 wide × 2 high: each set is a row
  left    right
- U1/1    U1/2        row 0: U1/1 U1/2              row 0: U1/1 U1/3 U2/1 U2/3 U3/1 U3/3 U4/1
- U1/3    U1/4        row 1: U1/3 U1/4              row 1: U1/2 U1/4 U2/2 U2/4 U3/2 U3/4 U4/2
- U2/1    U2/2        row 2: U2/1 U2/2
- U2/3    U2/4        row 3: U2/3 U2/4
- U3/1    U3/2        row 4: U3/1 U3/2
- U3/3    U3/4        row 5: U3/3 U3/4
- U4/1    U4/2        row 6: U4/1 U4/2
  < PAGE  PAGE >      (page buttons, not on the grid)
+ U1/3    U1/4        row 0: U1/3 U1/4              row 0: U1/3 U2/1 U2/3 U3/1 U3/3 U4/1 U4/3
+ U2/1    U2/2        row 1: U2/1 U2/2              row 1: U1/4 U2/2 U2/4 U3/2 U3/4 U4/2 U4/4
+ U2/3    U2/4        row 2: U2/3 U2/4
+ U3/1    U3/2        row 3: U3/1 U3/2
+ U3/3    U3/4        row 4: U3/3 U3/4
+ U4/1    U4/2        row 5: U4/1 U4/2
+ U4/3    U4/4        row 6: U4/3 U4/4
 ```
 
-With **Page buttons** Top, the top row of the console (U1/1, U1/2) holds the page buttons instead, and the grid
-starts with U1/3 U1/4 (2 wide) or U1/3 U2/1 … (7 wide). There are no gaps either way.
+With **Page buttons** Bottom, the bottom row of the console (U4/3, U4/4) holds the page buttons instead, and the
+grid starts with U1/1 U1/2 (2 wide) or U1/1 U1/3 … (7 wide) and ends with U4/1 U4/2. There are no gaps either way.
 
 With **Page buttons** None, all 16 buttons are on the grid:
 
@@ -145,12 +149,14 @@ itself, without any setup in Companion:
   mode (see "Pages on the WING Compact"). They wrap: past the last page is the first, before the first page is
   the last. Without a last page, the previous button stops at the first page.
 - Presses on them are not passed to Companion.
-- Their WING labels are `< PAGE` and `PAGE 2/5 >` (the mode's second page of five), or `PAGE 2 >` without a last
-  page. They change on every page change, also one made in Companion. The column is lit with the lightest WING
-  colour.
-- In **MAIN** mode only the top two rows exist. With Top, MM/1 and MM/2 are the page buttons. With Bottom there
-  are no page buttons in MAIN mode: all four MM buttons are Companion's, and the page changes only from
-  Companion.
+- Their WING labels show the page each button goes to, counted from the mode's first page (page 1). On the
+  mode's page 3, they show `< PAGE 2` and `PAGE 4 >`. With a last page they wrap: on page 1 of 5 the left button
+  shows `< PAGE 5`, and on page 5 the right button shows `PAGE 1 >`. Without a last page, the left button on the
+  first page goes nowhere: it shows `< PAGE` with no number and is not lit. The labels change on every page
+  change, also one made in Companion. A button that goes to a page is lit with the lightest WING colour.
+- In **MAIN** mode only the top two rows exist. With Top (the default), MM/1 and MM/2 are the page buttons too,
+  so every mode can flip its pages from the WING, and MM/3 and MM/4 are Companion's. With Bottom there are no
+  page buttons in MAIN mode: all four MM buttons are Companion's, and the page changes only from Companion.
 - Page changes must be allowed for the surface (Setup, step 5).
 
 ### Pages are not interchangeable between console types

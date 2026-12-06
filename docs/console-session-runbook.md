@@ -192,7 +192,7 @@ If the result is different:
 
 | Result                                          | What to change                                                                                                                                                                         |
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The arrows (`◀ ▶` or `← →`) show correctly      | The page-button labels from ticket 09 (`< PAGE` and `PAGE 2/5 >`) can use the arrows. This is a one-line change where those labels are made.                                           |
+| The arrows (`◀ ▶` or `← →`) show correctly      | The page-button labels from ticket 09 (`< PAGE 2` and `PAGE 4 >`) can use the arrows. This is a one-line change where those labels are made.                                           |
 | Some characters do not show, or the Get differs | `toWingName` in `src/console.ts` must replace those characters with ones that the WING can show (for example `ä` to `a`). Add the characters to "Known limits" in `companion/HELP.md`. |
 | Only plain ASCII shows                          | Keep the ASCII page-button labels. `toWingName` must replace all characters that are not ASCII.                                                                                        |
 

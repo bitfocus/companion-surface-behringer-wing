@@ -7,7 +7,7 @@ import {
 	type SurfaceInstance,
 } from '@companion-surface/base'
 import type { WingConsole } from './console.js'
-import { pageButtonLabel, type PartDisplay } from './wing/display.js'
+import { pageButtonDisplay, type PartDisplay } from './wing/display.js'
 import type { View } from './wing/banks.js'
 import type { ControlInput } from './events/decoder.js'
 import type { PageButton, SurfaceGrid } from './grid.js'
@@ -15,10 +15,15 @@ import { PageFollower } from './page-follower.js'
 import { DEFAULT_SURFACE_CONFIG, pageRangeOf, parseSurfaceConfig, type SurfaceConfig } from './config.js'
 
 /**
- * Page buttons are white: with wrapping (or no limit) there is always a page to go to. The palette as known has no
- * white, so this lights the column in the nearest entry (Gray blue) until console check C5 confirms the colours.
+ * A page button that goes to a page is white. The palette as known has no white, so this lights the column in the
+ * nearest entry (Gray blue) until console check C5 confirms the colours.
  */
 const PAGE_BUTTON_COLOR = '#ffffff'
+/**
+ * A page button that goes nowhere (the previous one on the first page without a limit, or either in a range of one
+ * page) is not lit.
+ */
+const PAGE_BUTTON_OFF = '#000000'
 
 /**
  * One WING as a Companion surface. The grid shows whatever the console shows (a user layer, or the Compact's
@@ -157,7 +162,8 @@ export class WingSurface implements SurfaceInstance {
 		for (const button of this.#grid.pageButtons) {
 			const bank = view.banks[button.bankIndex]
 			if (!bank) continue
-			const display = { text: pageButtonLabel(button.forward, page, range), color: PAGE_BUTTON_COLOR }
+			const { text, goes } = pageButtonDisplay(button.forward, page, range)
+			const display = { text, color: goes ? PAGE_BUTTON_COLOR : PAGE_BUTTON_OFF }
 			this.#console.draw(bank, button.column, 'bu', display, { names: true, colors: true })
 		}
 	}

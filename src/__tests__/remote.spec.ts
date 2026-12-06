@@ -8,6 +8,7 @@ import type {
 } from '@companion-surface/base'
 import WingPlugin from '../main.js'
 import type { WingSurfaceInfo } from '../remote.js'
+import { defaultConnectionOptions } from '../config.js'
 import { fakeInitialValues, FakeWing } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
@@ -105,6 +106,7 @@ describe('saving a remote connection', () => {
 		await wing.start()
 		companion = new FakeCompanion()
 		config = {
+			...defaultConnectionOptions(),
 			model: 'compact',
 			address: '127.0.0.1',
 			oscPort: wing.port,
@@ -143,6 +145,26 @@ describe('saving a remote connection', () => {
 		// So the next start opens the surface again
 		await WingPlugin.remote!.startConnections([{ connectionId: 'c1', config: { ...config, compactGrid: '8x2' } }])
 		await waitFor(() => companion.panels.has('wing-S0001'))
+	})
+
+	it('warns that a connection stored by an earlier version cannot be saved, and must be added again', async () => {
+		const warnings: string[] = []
+		const global_ = globalThis as { SURFACE_LOGGER?: unknown }
+		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
+			if (level === 'warn') warnings.push(message)
+		}
+		try {
+			// The connections added or discovered now have every setting
+			expect(warnings).toEqual([])
+			// As Companion 5.1 kept a connection saved before the page range and page button fields existed
+			const { compactUserFirstPage: _f, compactUserLastPage: _l, compactPageButtons: _b, ...stored } = config
+			await companion.save('c1', { ...stored, compactUser: true })
+			await waitFor(() => warnings.some((w) => w.includes('add it again')))
+			const warning = warnings.find((w) => w.includes('add it again'))!
+			expect(warning).toContain('"First page", "Last page", "Page buttons"')
+		} finally {
+			delete global_.SURFACE_LOGGER
+		}
 	})
 
 	it('keeps the controls taken over after the restart', async () => {

@@ -6,10 +6,17 @@ import { PageFollower, type PageRange } from '../page-follower.js'
 import { parseInfoReply } from '../wing/info.js'
 import { toWingColor } from '../wing/palette.js'
 import { ControlInputDecoder } from '../events/decoder.js'
-import { CONNECTION_CONFIG_FIELDS, pageRangeOf, parseConnectionConfig, parseLayerList } from '../config.js'
+import {
+	CONNECTION_CONFIG_FIELDS,
+	defaultConnectionOptions,
+	pageRangeOf,
+	parseConnectionConfig,
+	parseLayerList,
+	settingsBlockingSave,
+} from '../config.js'
 import { colorSource, isColumnWide, parsePartSetting, sameValue } from '../wing/column.js'
 import { changedParts } from '../warning.js'
-import { isUsedDisplay, pageButtonLabel, toWingName } from '../wing/display.js'
+import { isUsedDisplay, pageButtonDisplay, toWingName } from '../wing/display.js'
 import { discoveredConnection } from '../remote.js'
 
 describe('parseInfoReply', () => {
@@ -438,15 +445,35 @@ describe('isUsedDisplay', () => {
 	})
 })
 
-describe('pageButtonLabel', () => {
-	it('labels the previous button < PAGE, and the next one with the page of the range', () => {
-		expect(pageButtonLabel(false, 12, { first: 10, last: 14 })).toBe('< PAGE')
-		expect(pageButtonLabel(true, 11, { first: 10, last: 14 })).toBe('PAGE 2/5 >')
-		expect(pageButtonLabel(true, 3, { first: 3, last: null })).toBe('PAGE 1 >')
+describe('pageButtonDisplay', () => {
+	const five = { first: 10, last: 14 }
+	const unlimited = { first: 3, last: null }
+
+	it("shows the page each button goes to, counted from the mode's first page", () => {
+		expect(pageButtonDisplay(false, 12, five)).toEqual({ text: '< PAGE 2', goes: true })
+		expect(pageButtonDisplay(true, 12, five)).toEqual({ text: 'PAGE 4 >', goes: true })
 	})
 
-	it('counts a last page before the first as a range of one', () => {
-		expect(pageButtonLabel(true, 5, { first: 5, last: 2 })).toBe('PAGE 1/1 >')
+	it('wraps with a last page: before the first is the last, past the last is the first', () => {
+		expect(pageButtonDisplay(false, 10, five)).toEqual({ text: '< PAGE 5', goes: true })
+		expect(pageButtonDisplay(true, 14, five)).toEqual({ text: 'PAGE 1 >', goes: true })
+	})
+
+	it('without a limit, goes on forward, and nowhere before the first page', () => {
+		expect(pageButtonDisplay(true, 3, unlimited)).toEqual({ text: 'PAGE 2 >', goes: true })
+		expect(pageButtonDisplay(true, 101, unlimited)).toEqual({ text: 'PAGE 100 >', goes: true })
+		expect(pageButtonDisplay(false, 3, unlimited)).toEqual({ text: '< PAGE', goes: false })
+		expect(pageButtonDisplay(false, 4, unlimited)).toEqual({ text: '< PAGE 1', goes: true })
+	})
+
+	it('goes nowhere in a range of one page (a last page before the first counts as one)', () => {
+		expect(pageButtonDisplay(false, 5, { first: 5, last: 2 })).toEqual({ text: '< PAGE', goes: false })
+		expect(pageButtonDisplay(true, 5, { first: 5, last: 5 })).toEqual({ text: 'PAGE >', goes: false })
+	})
+
+	it('fits a WING label', () => {
+		expect(pageButtonDisplay(true, 1, { first: 1, last: null }).text.length).toBeLessThanOrEqual(16)
+		expect(pageButtonDisplay(false, 1, { first: 1, last: 999 }).text).toBe('< PAGE 999')
 	})
 })
 
@@ -606,14 +633,18 @@ describe('parseConnectionConfig', () => {
 		])
 	})
 
-	it('uses the bottom page buttons and the 2 wide grid on a Compact by default, and drops a saved 4 × 4', () => {
+	it('uses the top page buttons and the 2 wide grid on a Compact by default, and drops a saved 4 × 4', () => {
 		const defaults = parseConnectionConfig({ model: 'compact' })
-		expect(defaults.compactPageButtons).toBe('bottom')
+		expect(defaults.compactPageButtons).toBe('top')
+		// Added by hand, discovered, and stored without the field (an earlier version): Top in each case
+		expect(defaultConnectionOptions().compactPageButtons).toBe('top')
+		const discovered = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
+		expect(discovered.config.compactPageButtons).toBe('top')
+		expect(parseConnectionConfig({ model: 'compact', compactPageButtons: 'bottom' }).compactPageButtons).toBe('bottom')
 		expect(defaults.compactGrid).toBe('2x8')
 		expect(parseConnectionConfig({ model: 'compact', compactGrid: '4x4' }).compactGrid).toBe('2x8')
-		expect(parseConnectionConfig({ model: 'compact', compactPageButtons: 'top' }).compactPageButtons).toBe('top')
 		expect(parseConnectionConfig({ model: 'compact', compactPageButtons: 'none' }).compactPageButtons).toBe('none')
-		expect(parseConnectionConfig({ model: 'compact', compactPageButtons: 'left' }).compactPageButtons).toBe('bottom')
+		expect(parseConnectionConfig({ model: 'compact', compactPageButtons: 'left' }).compactPageButtons).toBe('top')
 		const grid = CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'compactGrid')
 		expect(grid?.type === 'dropdown' && grid.choices.map((c) => c.id)).toEqual(['2x8', '8x2'])
 	})
@@ -844,5 +875,39 @@ describe('a discovered connection can be saved in Companion', () => {
 		const { config } = discoveredConnection(parseInfoReply(`WING,10.0.0.5,FOH,${model},S1,3.1.1`)!)
 		const errors = CONNECTION_CONFIG_FIELDS.map((f) => [f.id, companionSaveError(f, config[f.id])]).filter(([, e]) => e)
 		expect(errors).toEqual([])
+	})
+})
+
+describe('settingsBlockingSave: a stored connection that Companion cannot save', () => {
+	/**
+	 * A connection stored by an earlier version of the plugin, as Companion 5.1 kept it (db `surfaces_remote`): the
+	 * fields added since (page ranges, page buttons) have no value, and Companion does not fill in their defaults.
+	 */
+	const stored = {
+		address: '127.0.0.1',
+		banks: '1-16',
+		eventSource: 'osc-subscription',
+		midiChannel: 16,
+		restoreOnClose: true,
+		oscPort: 2223,
+		nativePort: 2222,
+		compactGrid: '8x2',
+		startPage: 10,
+		model: 'compact',
+		compactUser: true,
+	}
+	const blockedInCompanion = (raw: Record<string, unknown>) =>
+		CONNECTION_CONFIG_FIELDS.filter((f) => companionSaveError(f, raw[f.id]) !== undefined).map((f) => f.id)
+
+	it("names the settings whose missing value blocks Companion's Save", () => {
+		// The symptom: Save does nothing, so a changed first or last page never reaches the plugin
+		expect(blockedInCompanion(stored)).toContain('compactUserFirstPage')
+		expect(settingsBlockingSave(stored)).toEqual(blockedInCompanion(stored))
+	})
+
+	it('names none for a connection added or discovered now', () => {
+		expect(settingsBlockingSave(defaultConnectionOptions())).toEqual([])
+		const { config } = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
+		expect(settingsBlockingSave(config)).toEqual([])
 	})
 })

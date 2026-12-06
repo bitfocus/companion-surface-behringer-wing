@@ -1,4 +1,4 @@
-import type { PageRange } from '../page-follower.js'
+import { stepPage, type PageRange } from '../page-follower.js'
 import { MAX_NAME_LENGTH } from './banks.js'
 import { parseHexColor } from './palette.js'
 
@@ -24,12 +24,13 @@ export function toWingName(text: string | undefined): string {
 }
 
 /**
- * The WING label of a page button: `< PAGE` and `PAGE 2/5 >`, or `PAGE 2 >` without a limit. The number counts
- * the mode's pages from 1. ASCII until console check C13 shows whether arrows work.
+ * A page button's WING label, and whether it goes anywhere from `page`. The label names the page the button goes
+ * to, counting the mode's pages from 1: `< PAGE 2` and `PAGE 4 >`. A button that goes nowhere (before the first
+ * page without a limit, or a range of one page) has no number. ASCII until console check C13 shows whether arrows
+ * work.
  */
-export function pageButtonLabel(forward: boolean, page: number, range: PageRange): string {
-	if (!forward) return '< PAGE'
-	const n = page - range.first + 1
-	if (range.last === null) return `PAGE ${n} >`
-	return `PAGE ${n}/${Math.max(range.first, range.last) - range.first + 1} >`
+export function pageButtonDisplay(forward: boolean, page: number, range: PageRange): { text: string; goes: boolean } {
+	const to = stepPage(page, forward, range)
+	const number = to === page ? '' : ` ${to - range.first + 1}`
+	return { text: forward ? `PAGE${number} >` : `< PAGE${number}`, goes: to !== page }
 }

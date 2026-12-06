@@ -42,7 +42,7 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	compactPages: { U: { first: 1, last: null }, D: { first: 2, last: null }, MM: { first: 3, last: null } },
 	// 2 wide, as on the console: a Companion page then looks like the buttons in front of the engineer
 	compactGrid: '2x8',
-	compactPageButtons: 'bottom',
+	compactPageButtons: 'top',
 	eventSource: 'osc-subscription',
 	midiChannel: 16,
 	restoreOnClose: true,
@@ -268,6 +268,21 @@ export function defaultConnectionOptions(): OptionsObject {
 		if ('default' in field && field.default !== undefined) options[field.id] = field.default
 	}
 	return options
+}
+
+/**
+ * The settings of a stored connection that have no valid value, by field id. Companion's Save checks every field,
+ * hidden ones too, and does nothing (with no visible message) while a number or dropdown has none. A connection
+ * stored by an earlier version of the plugin lacks the fields added since, and Companion does not fill in their
+ * defaults, so it cannot be saved: its new settings stay at their defaults until it is removed and added again.
+ */
+export function settingsBlockingSave(raw: OptionsObject): string[] {
+	return CONNECTION_CONFIG_FIELDS.filter((field) => {
+		const value = raw[field.id]
+		if (field.type === 'number') return value === undefined || value === null || value === '' || isNaN(Number(value))
+		if (field.type === 'dropdown') return !field.choices.some((c) => c.id === value)
+		return false
+	}).map((field) => field.id)
 }
 
 const LAYER_COUNT = 16
