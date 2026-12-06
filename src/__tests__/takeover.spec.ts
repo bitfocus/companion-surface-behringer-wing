@@ -219,6 +219,34 @@ describe('WingConsole: takeover edge cases', () => {
 		wing.stop()
 	})
 
+	it('starts no timers once stopped during the start', async () => {
+		const initial = fakeInitialValues('ngc-full')
+		// The layer read at the end of the start takes its full timeout
+		delete initial['/$ctl/user/sel']
+		wing = new FakeWing('ngc-full', initial)
+		await wing.start()
+		console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		const intervals: unknown[] = []
+		const realSetInterval = globalThis.setInterval
+		const spy = vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms: number) => {
+			const t = realSetInterval(fn, ms)
+			intervals.push(t)
+			return t
+		}) as typeof setInterval)
+		console_.start()
+		await waitFor(() => wing.holder !== null)
+		const before = intervals.length
+		await console_.stop()
+		await new Promise((r) => setTimeout(r, 1500))
+		spy.mockRestore()
+		const leaked = intervals.slice(before)
+		for (const t of leaked) clearInterval(t as NodeJS.Timeout)
+		expect(leaked).toHaveLength(0)
+	})
+
 	it("with labels and colours off, giving back keeps the engineer's later label and colour", async () => {
 		await connect()
 		const layer1 = views[0].banks[0]
@@ -283,6 +311,35 @@ describe('WingConsole: takeover edge cases', () => {
 		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Snap B')
 		await new Promise((r) => setTimeout(r, 1000))
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
+	})
+
+	it('takes nothing over once it is stopping: leaving the WING page during the restore', async () => {
+		await connect(
+			{ ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' },
+			{ model: 'compact', views: ['U'], compactWingPage: true },
+		)
+		await new Promise((r) => setTimeout(r, 100))
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+		const stopping = console_.stop()
+		// A late draw moves the surface off the WING page while the connection closes
+		console_.setWingPages([])
+		await stopping
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+	})
+
+	it('takes nothing over once it is stopping: a live setting change during the restore', async () => {
+		await connect(
+			{ ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' },
+			{ model: 'compact', views: ['U'], compactWingPage: false, compactOnlyUsed: true },
+		)
+		await new Promise((r) => setTimeout(r, 100))
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+		const stopping = console_.stop()
+		console_.updateConfig({ ...console_.config, compactOnlyUsed: false })
+		await stopping
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
 	})
 
 	it("a blank leaves the WING's colour alone when Write button colours is off", async () => {

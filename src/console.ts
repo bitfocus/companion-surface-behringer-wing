@@ -398,6 +398,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#startSource()
 		this.#onTakenChanged()
 		await this.readActiveViewNow()
+		if (this.#stopped) return
 
 		this.#clearTimers()
 		this.#verifyTimer = setInterval(() => {
@@ -453,9 +454,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#reconcileControls(filter)
 	}
 
+	/** Does nothing once stopping, so nothing is taken over again after the restore. */
 	#reconcileControls(filter: (control: ClaimedControl) => boolean): void {
 		const claims = this.#claims
-		if (!claims || !this.#client.isConnected) return
+		if (!claims || !this.#client.isConnected || this.#stopped) return
 		for (const control of claims.controls) {
 			if (!filter(control)) continue
 			const { bank, column, part } = control
