@@ -109,23 +109,6 @@ describe('WingConsole on a fake full WING: takes over and gives back', () => {
 		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual([])
 	})
 
-	it('stops defending its label once "Write button text as WING labels" is off', async () => {
-		await connect()
-		const takenBack: TakeBack[] = []
-		console_.on('takenBack', (t) => takenBack.push(t))
-		const layer1 = views[0].banks[0]
-		console_.draw(layer1, 1, 'bu', go, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
-		// The user unticks the label setting; Companion redraws the button
-		console_.draw(layer1, 1, 'bu', go, { names: false, colors: true })
-		await new Promise((r) => setTimeout(r, 50))
-		// The engineer now names the control; Companion no longer writes labels, so this is not Companion's to undo
-		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
-		await new Promise((r) => setTimeout(r, 300))
-		expect(takenBack).toEqual([])
-		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
-	})
-
 	it('stops defending its colour once "Write button colours to the WING" is off', async () => {
 		await connect()
 		const takenBack: TakeBack[] = []

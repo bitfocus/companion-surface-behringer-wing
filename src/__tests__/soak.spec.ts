@@ -481,7 +481,7 @@ class FakeHost {
 		this.opened++
 		await surface.init()
 		if (this.surface !== surface) return
-		await surface.updateConfig({ writeNames: true, writeColors: true })
+		await surface.updateConfig({ writeColors: true })
 		await surface.ready()
 		this.drawAll()
 	}

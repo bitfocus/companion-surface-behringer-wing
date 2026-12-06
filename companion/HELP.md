@@ -271,8 +271,8 @@ buttons** Top) shows **SETUP?** in red with its LED blinking, then the normal la
 shows a layer or mode Companion does not use, the warning goes to the first chosen one, where it is not seen; the
 log line still is. If Companion does not use that control (on a WING or WING Rack with an empty Companion button,
 on the WING Compact's WING page, or with **Take over only used buttons**), it is taken over for the 6 seconds and
-given back afterwards; its presses do not reach Companion. **Write button text as WING labels** and **Write
-button colours to the WING** work as for the take-back warning (see "What it changes on the console").
+given back afterwards; its presses do not reach Companion. **Write button colours to the WING** works as for the
+take-back warning (see "What it changes on the console").
 
 The check runs when the connection starts (also when a **Save** restarts it, see "Saving changes") and after
 each **Save** that changes the layers, sets or home settings, not after a network drop.
@@ -437,30 +437,29 @@ fit the other:
 - A control that is taken over is switched to **MIDI CC (push)** (buttons) or **MIDI CC** (encoders) on the
   **MIDI channel** (16 by default). This is how the WING reports a press over the network. The buttons also
   send real MIDI on that channel, so pick a channel nothing listens to.
-- The names of the controls taken over, and the colour and LED of their columns, are overwritten, unless you
-  turn off **Write button text as WING labels** or **Write button colours to the WING** in the surface settings.
-  While one is off, Companion never writes, defends or restores that field: it does not write it, does not take
-  back a change to it, and does not write the original back when a control is given back or the connection
-  closes. The WING keeps whatever it shows, so the engineer can change it freely. Turning a setting off does not
-  undo what Companion wrote before.
+- The names of the controls taken over are overwritten with Companion's button text. The colour and LED of their
+  columns are overwritten too, unless you turn off **Write button colours to the WING** in the surface settings.
+  While it is off, Companion never writes, defends or restores the colour and LED: it does not write them, does
+  not take back a change to them, and does not write the originals back when a control is given back or the
+  connection closes. The WING keeps whatever it shows, so the engineer can change them freely. Turning the setting
+  off does not undo what Companion wrote before.
 - These settings are part of the WING show. A snapshot recall can undo them; the surface takes the buttons
   back at once (see below). It also checks every 10 seconds, in case the WING did not report a change.
 - When a control taken over is changed on the WING (by an engineer or a snapshot recall), Companion takes it
   back at once and shows why on the console: for 6 seconds the control's name is **COMPANION**, its column is
   red and the column's LED blinks. The WING has no blink setting, so the plugin switches the LED on and off
-  itself, twice a second. Then Companion's label and colour come back. With **Write button text as WING labels**
-  or **Write button colours to the WING** off, a change to that field alone is not taken back. A change that is
-  taken back (such as the mode) still shows the warning, but afterwards the label or colour goes back to what the
-  WING showed before it, not to Companion's. The change is kept as the control's original, so it comes back when
-  the button is emptied or the connection closes (labels and colours only while their setting is on); the
-  warning itself is never kept. If the control is emptied or the connection closes during the warning, the
+  itself, twice a second. Then Companion's label and colour come back. With **Write button colours to the WING**
+  off, a change to the colour or LED alone is not taken back. A change that is taken back (such as the mode)
+  still shows the warning, but afterwards the colour goes back to what the WING showed before it, not to
+  Companion's. The change is kept as the control's original, so it comes back when the button is emptied or the
+  connection closes (colours only while their setting is on); the warning itself is never kept. If the control is emptied or the connection closes during the warning, the
   blinking stops at once.
 - Companion's log gets one line per control taken back, for example "Layer 3, column 1, upper button was changed
   on the WING; Companion took it back". A snapshot recall that changes many controls at once logs one summary
   line instead. Companion's own buttons show no warning.
 - With **Restore when closed** on (the default), the original modes, names and colours of the controls taken
   over are written back when the connection stops: when it is removed or disabled, when a **Save** restarts it
-  (see "Saving changes"), or when Companion shuts down cleanly. Names and colours are written back only while
+  (see "Saving changes"), or when Companion shuts down cleanly. Colours are written back only while
   their surface setting is on. After a crash nothing is written back.
 - The WING has one colour and LED per column, not per button. The colour of the upper button is used if it is
   taken over, else that of the lower button, else that of the encoder. When none of them is taken over, the

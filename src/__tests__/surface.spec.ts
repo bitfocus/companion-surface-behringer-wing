@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SurfaceContext } from '@companion-surface/base'
 import { WingConsole } from '../console.js'
-import { DEFAULT_CONNECTION_CONFIG, parseConnectionConfig } from '../config.js'
+import { DEFAULT_CONNECTION_CONFIG, parseConnectionConfig, SURFACE_CONFIG_FIELDS } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import { createGrid } from '../grid.js'
 import { WingSurface } from '../surface.js'
@@ -705,6 +705,12 @@ describe('WingSurface on a fake WING Compact, User on pages 1-3 and DCA from pag
 	})
 })
 
+describe('WingSurface surface settings', () => {
+	it('offers only the colours option', () => {
+		expect(SURFACE_CONFIG_FIELDS.map((f) => f.id)).toEqual(['writeColors'])
+	})
+})
+
 describe('WingSurface on a fake WING Compact with page buttons', () => {
 	async function setup(raw: Record<string, unknown>, holdTimer?: SetTimer) {
 		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
@@ -734,6 +740,18 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 	}
 	const signal = new AbortController().signal
 	const name = (wing: FakeWing, path: string) => wing.values.get(`/$ctl/user/${path}/bu/name`)
+
+	it('writes button text as WING labels even when a stored setting turned labels off', async () => {
+		const { wing, surface, cleanup } = await setup({ compactPageButtons: 'none' })
+		try {
+			await surface.updateConfig({ writeNames: false, writeColors: false })
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', color: '#ff0000', pressed: false })
+			await waitFor(() => name(wing, 'U1/1') === 'One')
+			expect(wing.setsTo('/$ctl/user/U1/1/col')).toEqual([])
+		} finally {
+			await cleanup()
+		}
+	})
 
 	it('flips pages with the bottom buttons, wrapping within the mode, and shows the page each goes to on its label', async () => {
 		const { wing, console_, surface, calls, cleanup } = await setup({

@@ -340,7 +340,7 @@ export class WingSurface implements SurfaceInstance {
 	#write(controlId: string, display: PartDisplay): void {
 		const index = this.#console.activeView
 		const view = index === null ? undefined : this.#console.views[index]
-		this.#drawOn(view, controlId, display, { names: this.#config.writeNames, colors: this.#config.writeColors })
+		this.#drawOn(view, controlId, display, { names: true, colors: this.#config.writeColors })
 	}
 
 	#drawOn(
