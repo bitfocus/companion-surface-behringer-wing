@@ -94,6 +94,16 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 		expect(views).toEqual([1, null])
 	})
 
+	it('reads the Compact mode once per change: the reply to its Get is not a change', async () => {
+		const gets = () => wing.received.filter((m) => m.address === '/$ctl/cfg/cscmode' && m.args.length === 0).length
+		const before = gets()
+		wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
+		await waitFor(() => views.length === 1)
+		await new Promise((r) => setTimeout(r, 300))
+		// The 1 s poll may add one
+		expect(gets() - before).toBeLessThanOrEqual(2)
+	})
+
 	it('writes labels and colours, only when they change', async () => {
 		const bank = ready![0].banks[0]
 		const opts = { names: true, colors: true }
@@ -608,6 +618,16 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
 		await waitFor(() => takenBack.length === 1)
 		expect(takenBack[0]).toMatchObject({ column: 1, parts: ['bu'], settings: ['bu/name'], foundBy: 'event' })
+	})
+
+	it('reads an edited column once: the replies to its Gets are not changes', async () => {
+		await connect()
+		const gets = () => wing.received.filter((m) => m.address === '/$ctl/user/1/1/bu/name' && m.args.length === 0).length
+		const before = gets() // the takeover read the original
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await new Promise((r) => setTimeout(r, 300))
+		expect(gets() - before).toBe(1)
 	})
 
 	it('does not take back its own writes when the WING reports them, and leaves other controls alone', async () => {
