@@ -178,23 +178,28 @@ On the WING Compact, **Acts** and **Home page** apply to **User mode** only. DCA
   act, as with **Wrap around** above. At start the first act is current.
 - **The home page** comes before the act's first page (and before its WING page). The connection starts there,
   in User mode. After a network drop it stays where it was. The home page is never pulled back.
-- **Page buttons in an act:** the page numbers count within the act: `PAGE 1` is the act's first page. Back from
-  the act's first page (or from its WING page) goes home, labelled `< HOME`, also with **Wrap around** unticked.
+- **Page buttons in an act:** the page numbers count within the act: `PAGE 1` is the act's first page. A short
+  press never goes home, so a show cannot end up there by accident. Back from the act's first page goes to its WING
+  page. Back on the WING page does nothing, or goes to the act's last page with **Wrap around** ticked.
+- **Going home from the console:** hold the left button for 0.6 s on the act's WING page. This is the only way home
+  from the console, whatever **Hold a page button** is set to. There the left button is labelled `HOLD HOME`; its
+  light comes on only while it is held. Without **Start on the WING's own buttons**, hold the left button on the
+  act's first page instead.
 - **Page buttons on the home page:** the right button goes back to the act you came from, on the page you left,
   labelled `ACT n >` (n is the act's place in **Acts**, from 1). The left button goes nowhere: no label, no
   light.
-- **Holding a page button:** with a home page, holding the left button goes home instead of to the first page.
-  **Jump by N pages** counts home as the page before the first page (or before the WING page). Holding the right
-  button works as before.
-- **A home page without acts:** back from User mode's first page goes home, and the right button on the home
-  page, labelled `USER >`, goes back to the page you left.
+- **Holding a page button:** everywhere except where it goes home, holding the left button works as without a
+  home page: to the first page (or the WING page), or N pages back. Holding the right button works as before.
+- **A home page without acts:** the same, with User mode's pages as the act. On the home page the right button,
+  labelled `USER >`, goes back to the page you left.
 - **Acts without a home page:** User mode pages through the current act; switch acts with Companion buttons or
   triggers that set the surface's page.
 
 Example: **Acts** `21-23, 31-33`, **Home page** `10`, **Start on the WING's own buttons** ticked. The connection
 starts on page 10, and the page buttons show nothing and `ACT 1 >`. The right button goes to act 1's WING page
-(`< HOME`, `PAGE 1 >`), then to page 21. A Companion button on page 10 that sets the surface to page 31 goes into
-act 2; paging back from page 31 goes to act 2's WING page, then home, where the right button shows `ACT 2 >`.
+(`HOLD HOME`, `PAGE 1 >`), then to page 21. A Companion button on page 10 that sets the surface to page 31 goes
+into act 2; paging back from page 31 goes to act 2's WING page. Holding the left button there goes home, where
+the right button shows `ACT 2 >`.
 
 ### When the layers, acts or home page are set up wrong
 
