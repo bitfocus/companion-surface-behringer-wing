@@ -15,6 +15,7 @@ import {
 	parseConnectionConfig,
 	parseLayerList,
 	settingsBlockingSave,
+	setupProblems,
 } from '../config.js'
 import { colorSource, isColumnWide, parsePartSetting, sameValue } from '../wing/column.js'
 import { changedParts } from '../warning.js'
@@ -1323,6 +1324,13 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 		])
 	})
 
+	it('hints under Acts what a wrong setup is, and where its problems are listed', () => {
+		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'actsHint')).toMatchObject({
+			type: 'static-text',
+			value: 'Acts must not overlap or contain the home page; problems are listed in the log',
+		})
+	})
+
 	it('has a first and a last page for each Compact mode: User on 11-15, the others without a limit', () => {
 		const field = (id: string) => CONNECTION_CONFIG_FIELDS.find((f) => f.id === id)
 		expect(field('compactUserFirstPage')).toMatchObject({ type: 'number', label: 'First page', default: 11, min: 1 })
@@ -1357,6 +1365,7 @@ describe('connection settings as shown', () => {
 			'address',
 			'layers',
 			'acts',
+			'actsHint',
 			'startPage',
 			'homePage',
 			'homeLayer',
@@ -1370,6 +1379,7 @@ describe('connection settings as shown', () => {
 			'address',
 			'layers',
 			'acts',
+			'actsHint',
 			'homePage',
 			'homeLayer',
 			'showAdvanced',
@@ -1378,6 +1388,7 @@ describe('connection settings as shown', () => {
 			'model',
 			'address',
 			'acts',
+			'actsHint',
 			'compactViewsInfo',
 			'compactUser',
 			'compactDca',
@@ -1402,6 +1413,7 @@ describe('connection settings as shown', () => {
 			'address',
 			'layers',
 			'acts',
+			'actsHint',
 			'startPage',
 			'homePage',
 			'homeLayer',
@@ -1423,6 +1435,7 @@ describe('connection settings as shown', () => {
 			'model',
 			'address',
 			'acts',
+			'actsHint',
 			'compactViewsInfo',
 			'compactUser',
 			'compactUserFirstPage',
@@ -1577,5 +1590,65 @@ describe('settingsBlockingSave: a stored connection that Companion cannot save',
 		expect(settingsBlockingSave(defaultConnectionOptions())).toEqual([])
 		const { config } = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
 		expect(settingsBlockingSave(config)).toEqual([])
+	})
+})
+
+describe('setupProblems: what is wrong with the acts and home settings', () => {
+	const full = (raw: Record<string, unknown>) => setupProblems(parseConnectionConfig({ model: 'full', ...raw }))
+	const compact = (raw: Record<string, unknown>) => setupProblems(parseConnectionConfig({ model: 'compact', ...raw }))
+
+	it('finds nothing wrong in a good setup', () => {
+		expect(full({ layers: '1-3', acts: '21-23, 31-33', homePage: '10', homeLayer: '16' })).toEqual([])
+		expect(compact({ acts: '21-23', homePage: '10' })).toEqual([])
+		expect(full({})).toEqual([])
+	})
+
+	it('an act that overlaps another act', () => {
+		expect(full({ acts: '11-25, 21-25' })).toEqual(['Act "21-25" overlaps act 11-25, so it is ignored.'])
+	})
+
+	it('an act that contains the home page', () => {
+		expect(full({ acts: '1-15', homePage: '10', homeLayer: '16' })).toEqual([
+			'Act 1-15 contains the home page 10, so page 10 is the home page and not a page of the act.',
+		])
+	})
+
+	it('a range that cannot be read', () => {
+		expect(full({ acts: 'abc, 25-21' })).toEqual([
+			'Act "abc" is not a page or a range such as 11-15, so it is ignored.',
+			'Act "25-21" is not a page or a range such as 11-15, so it is ignored.',
+		])
+	})
+
+	it('a Home layer that is also in Layers', () => {
+		expect(full({ layers: '1-4', homePage: '10', homeLayer: '4' })).toEqual([
+			'Layer 4 is the Home layer and is also in "Layers", so it is used as the Home layer only.',
+		])
+	})
+
+	it('a Home layer without a home page', () => {
+		expect(full({ homeLayer: '16' })).toEqual([
+			'Layer 16 is the Home layer, but "Home page" is empty, so layer 16 keeps its own controls.',
+		])
+	})
+
+	it('a home page without a Home layer on a WING or WING Rack', () => {
+		const problem =
+			'Home page 10 has no Home layer to show it on the WING, so the surface leaves it like any page outside the acts.'
+		expect(full({ homePage: '10' })).toEqual([problem])
+		expect(setupProblems(parseConnectionConfig({ model: 'rack', homePage: '10' }))).toEqual([problem])
+	})
+
+	it('acts set on the Compact while Use User mode is off', () => {
+		expect(compact({ compactUser: false, compactDca: true, acts: '21-23' })).toEqual([
+			'"Acts" apply to User mode only, and "Use User mode" is off, so the acts are ignored.',
+		])
+	})
+
+	it('layer entries that are ignored', () => {
+		expect(full({ layers: '1000, 2, 17' })).toEqual([
+			'"1000" in "Layers" is not a layer 1–16 or a range such as 1-4, so it is skipped.',
+			'"17" in "Layers" is not a layer 1–16 or a range such as 1-4, so it is skipped.',
+		])
 	})
 })

@@ -165,7 +165,7 @@ describe('saving a remote connection', () => {
 		}
 	})
 
-	it('logs each act it skips, on start and on a live change of Acts', async () => {
+	it('logs each setup problem, on start and on a live change of Acts, not on a Save that changes nothing of it', async () => {
 		const warnings: string[] = []
 		const global_ = globalThis as { SURFACE_LOGGER?: unknown }
 		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
@@ -176,13 +176,13 @@ describe('saving a remote connection', () => {
 			await WingPlugin.remote!.startConnections([
 				{ connectionId: 'c2', config: { ...full, acts: '11-15, abc, 14-18' } },
 			])
-			expect(warnings.filter((w) => w.includes('Acts'))).toEqual([
-				'c2: skipped "abc" in "Acts": use pages and ranges such as 11-15.',
-				'c2: skipped "14-18" in "Acts": it overlaps act 11-15.',
+			expect(warnings).toEqual([
+				'c2: Act "abc" is not a page or a range such as 11-15, so it is ignored.',
+				'c2: Act "14-18" overlaps act 11-15, so it is ignored.',
 			])
 			warnings.length = 0
 			await WingPlugin.remote!.startConnections([{ connectionId: 'c2', config: { ...full, acts: '11-15, 15-16' } }])
-			expect(warnings).toEqual(['c2: skipped "15-16" in "Acts": it overlaps act 11-15.'])
+			expect(warnings).toEqual(['c2: Act "15-16" overlaps act 11-15, so it is ignored.'])
 			warnings.length = 0
 			await WingPlugin.remote!.startConnections([
 				{ connectionId: 'c2', config: { ...full, acts: '11-15, 15-16', startPage: 3 } },
@@ -204,13 +204,29 @@ describe('saving a remote connection', () => {
 		try {
 			await WingPlugin.remote!.startConnections([{ connectionId: 'c3', config: { ...full, homeLayer: '4' } }])
 			expect(warnings).toEqual([
-				'c3: layer 4 is the Home layer, so it is not used as one of the Layers. Remove it from "Layers".',
+				'c3: Layer 4 is the Home layer and is also in "Layers", so it is used as the Home layer only.',
 			])
 			warnings.length = 0
 			await WingPlugin.remote!.startConnections([{ connectionId: 'c3', config: { ...full, homeLayer: '5' } }])
 			expect(warnings).toEqual([])
 		} finally {
 			await WingPlugin.remote!.stopConnections(['c3'])
+			delete global_.SURFACE_LOGGER
+		}
+	})
+
+	it('logs Layers that are all skipped, as typed on a full WING with a Home layer', async () => {
+		const warnings: string[] = []
+		const global_ = globalThis as { SURFACE_LOGGER?: unknown }
+		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
+			if (level === 'warn') warnings.push(message)
+		}
+		const full = { ...defaultConnectionOptions(), model: 'full', address: '127.0.0.9', homePage: '1', homeLayer: '16' }
+		try {
+			await WingPlugin.remote!.startConnections([{ connectionId: 'c4', config: { ...full, layers: '1000' } }])
+			expect(warnings).toEqual(['c4: "1000" in "Layers" is not a layer 1–16 or a range such as 1-4, so it is skipped.'])
+		} finally {
+			await WingPlugin.remote!.stopConnections(['c4'])
 			delete global_.SURFACE_LOGGER
 		}
 	})

@@ -130,6 +130,7 @@ export class WingSurface implements SurfaceInstance {
 		// Not after a network drop: the show goes on where it was
 		if (!this.#console.reconnected) this.#startAtHome()
 		this.#onViewChanged(this.#console.activeView)
+		if (!this.#console.reconnected) this.#console.showSetupWarning()
 	}
 
 	async close(): Promise<void> {

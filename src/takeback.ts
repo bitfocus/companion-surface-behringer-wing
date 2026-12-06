@@ -11,7 +11,7 @@ import {
 } from './wing/column.js'
 import type { WingOscClient } from './wing/osc-client.js'
 import { modeFor, type ClaimedControl, type ControlClaims, type WingEdit } from './claims.js'
-import { changedParts, TakeBackLog, TakeBackWarnings, WARNING_COLOR, WARNING_NAME } from './warning.js'
+import { changedParts, SETUP_WARNING_NAME, TakeBackLog, TakeBackWarnings, WARNING_COLOR } from './warning.js'
 
 /**
  * Companion took a column's controls back after they were changed on the WING (an engineer's edit or a snapshot
@@ -55,6 +55,8 @@ export interface TakeBackHost {
 	writeCompanion(bank: Bank, column: number, what: { parts: readonly ControlPart[]; colors: boolean }): void
 	/** `edit` is what was changed on the WING */
 	tookBack(takeBack: TakeBack, edit: WingEdit): void
+	/** A warning's time ran out, after its end writes */
+	warningEnded(bank: Bank, column: number): void
 }
 
 /** ms. How long to wait before reading again a value that may be a late report of our own Set. */
@@ -97,7 +99,10 @@ export class TakeBacks {
 		this.#host = host
 		this.#warnings = new TakeBackWarnings({
 			led: (bank, column, on) => host.client.set(`${columnPath(bank, column)}/led`, on ? 1 : 0),
-			ended: (bank, column) => this.endWarning(bank, column),
+			ended: (bank, column) => {
+				this.endWarning(bank, column)
+				host.warningEnded(bank, column)
+			},
 		})
 		this.#log = new TakeBackLog((line) => host.logger.info(line))
 	}
@@ -137,6 +142,28 @@ export class TakeBacks {
 
 	warningParts(bank: Bank, column: number): ReadonlySet<ControlPart> | undefined {
 		return this.#warnings.parts(bank, column)
+	}
+
+	warningName(bank: Bank, column: number): string | undefined {
+		return this.#warnings.name(bank, column)
+	}
+
+	/**
+	 * Show the setup warning on every control of the column taken over. Afterwards the column shows what it would
+	 * after a take-back warning.
+	 */
+	async warnSetup(bank: Bank, column: number): Promise<void> {
+		const host = this.#host
+		const claims = host.claims()
+		if (!claims || !host.client.isConnected) return
+		const taken = claims.takenParts(bank, column)
+		if (taken.length === 0) return
+		// Nothing was changed on the WING, so what the restore reads is not kept as an original
+		const restore = await this.#warningRestore(bank, column, taken, taken, new Map(), { parts: {} })
+		if (host.stopped() || claims !== host.claims()) return
+		this.#restores.set(columnPath(bank, column), restore)
+		this.#warnings.start(bank, column, taken, SETUP_WARNING_NAME)
+		this.#writeWarning(bank, column)
 	}
 
 	/**
@@ -371,13 +398,14 @@ export class TakeBacks {
 	#writeWarning(bank: Bank, column: number): void {
 		const host = this.#host
 		const parts = this.#warnings.parts(bank, column)
-		if (!parts || !host.client.isConnected) return
+		const name = this.#warnings.name(bank, column)
+		if (!parts || name === undefined || !host.client.isConnected) return
 		const path = columnPath(bank, column)
 		const written = host.written.get(path) ?? { names: {} }
 		host.written.set(path, written)
 		for (const part of parts) {
-			written.names[part] = WARNING_NAME
-			host.client.set(`${partPath(bank, column, part)}/name`, WARNING_NAME)
+			written.names[part] = name
+			host.client.set(`${partPath(bank, column, part)}/name`, name)
 		}
 		written.col = WARNING_COLOR
 		host.client.set(`${path}/col`, String(WARNING_COLOR))

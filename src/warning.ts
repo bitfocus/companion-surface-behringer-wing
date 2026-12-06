@@ -3,6 +3,7 @@ import { isColumnWide, parsePartSetting, type ColumnSetting } from './wing/colum
 import type { TakeBack } from './takeback.js'
 
 export const WARNING_NAME = 'COMPANION'
+export const SETUP_WARNING_NAME = 'SETUP?'
 /** Red (`col` 9, see PALETTE). */
 export const WARNING_COLOR = 9
 /** ms */
@@ -16,6 +17,7 @@ export const BLINK_INTERVAL = 250
 interface Warning {
 	bank: Bank
 	column: number
+	name: string
 	parts: Set<ControlPart>
 	timer: NodeJS.Timeout
 }
@@ -28,8 +30,9 @@ export interface WarningOutput {
 }
 
 /**
- * The warnings shown on columns that Companion took back: for {@link WARNING_DURATION} the controls show
- * {@link WARNING_NAME}, the column is red and its LED blinks. This keeps the timers and the blink; the console
+ * The warnings shown on columns that Companion took back, or on the first column shown when the setup is wrong: for
+ * {@link WARNING_DURATION} the controls show {@link WARNING_NAME} (or {@link SETUP_WARNING_NAME}), the column is red
+ * and its LED blinks. This keeps the timers and the blink; the console
  * writes the label and colour.
  */
 export class TakeBackWarnings {
@@ -43,7 +46,7 @@ export class TakeBackWarnings {
 	}
 
 	/** Start a column's warning, or restart its time and add controls to it. The blink goes on unbroken. */
-	start(bank: Bank, column: number, parts: readonly ControlPart[]): void {
+	start(bank: Bank, column: number, parts: readonly ControlPart[], name = WARNING_NAME): void {
 		const key = keyOf(bank, column)
 		const running = this.#warnings.get(key)
 		if (running) clearTimeout(running.timer)
@@ -51,7 +54,7 @@ export class TakeBackWarnings {
 			this.#remove(key)
 			this.#output.ended(bank, column)
 		}, WARNING_DURATION)
-		this.#warnings.set(key, { bank, column, parts: new Set([...(running?.parts ?? []), ...parts]), timer })
+		this.#warnings.set(key, { bank, column, name, parts: new Set([...(running?.parts ?? []), ...parts]), timer })
 		if (running) return
 
 		if (!this.#blinkTimer) {
@@ -63,6 +66,10 @@ export class TakeBackWarnings {
 
 	parts(bank: Bank, column: number): ReadonlySet<ControlPart> | undefined {
 		return this.#warnings.get(keyOf(bank, column))?.parts
+	}
+
+	name(bank: Bank, column: number): string | undefined {
+		return this.#warnings.get(keyOf(bank, column))?.name
 	}
 
 	/**
