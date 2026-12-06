@@ -133,6 +133,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 				restoreOnClose: false,
 				compactOnlyUsed: false,
 				compactWingPage: false,
+				compactHold: 'ends',
+				compactHoldPages: 0,
 			})
 		if (reconnectKey(config) !== reconnectKey(this.#config)) return false
 		this.#config = config

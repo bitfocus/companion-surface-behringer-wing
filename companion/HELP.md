@@ -51,13 +51,13 @@ The surface is locked to that page: if the page is changed in Companion, the sur
 ### Pages on the WING Compact
 
 Each used mode has a range of Companion pages, from its **First page** to its **Last page**. The defaults are
-User from page 1, DCA from page 2 and Main/Matrix from page 3, all without a limit.
+User on pages 11–15, DCA from page 2 and Main/Matrix from page 3, these two without a limit.
 
 - When the mode is switched on the WING, the surface goes to the page last used in that mode. After a start,
   that is the mode's first page.
 - A page change made in Companion (an action, a trigger or a click) stays while it is inside the range. Past
-  the last page, the surface goes to the first page; before the first page, it goes to the last page. With
-  **Wrap around** unticked, it goes back to the last or the first page instead.
+  the last page, the surface goes back to the last page; before the first page, to the first page. With
+  **Wrap around** ticked, it goes round instead: past the last page to the first, before the first to the last.
 - With **Last page** `0` there is no limit: you can page forward freely, but not before the first page.
 - Ranges may overlap. The page decides what is drawn; the WING's mode decides which banks (U, D or MM) the
   buttons drive.
@@ -65,9 +65,26 @@ User from page 1, DCA from page 2 and Main/Matrix from page 3, all without a lim
 Example: User on pages 1–3, DCA from page 10 with no limit. Switch to USER: page 1. Go to the next page in
 Companion: page 2. Switch to DCA: page 10. Switch back to USER: page 2.
 
+### Holding a page button on the WING Compact
+
+**Hold a page button** (next to **Wrap around**) sets what happens when a page button is held for 0.6 s:
+
+- **Jump to the first / last page** (default): holding the left button goes to the mode's first page, or to the
+  WING page if **Start on the WING's own buttons** is ticked. Holding the right button goes to the last page;
+  without a **Last page** it does nothing.
+- **Jump by N pages**: goes **Pages per jump** pages back or forward (5 by default). It stops at the first page
+  (or the WING page) and at the last page, even with **Wrap around**. Without a last page, it goes the full N
+  pages forward.
+- **Nothing**: a held button steps one page, as a short press does.
+
+A short press steps one page at once. A hold replaces that step when 0.6 s is reached, without waiting for the
+release, and counts from the page the press started on. The label does not change during the hold, and the
+button's light is on while it is held. A page button with no label ignores holds too. A change to the setting
+applies at once, without a reconnect.
+
 ### The WING page on the WING Compact
 
-Tick **Start on the WING's own buttons** (shown when **Console** is WING Compact, off by default) to give each
+Tick **Start on the WING's own buttons** (shown when **Console** is WING Compact, on by default) to give each
 used mode a **WING page** before its first Companion page. On the WING page every button keeps the engineer's
 own function. Only the two page buttons are taken over, so you can go on to the Companion pages.
 
@@ -173,12 +190,12 @@ With **Page buttons** Top or Bottom, the plugin uses the top or the bottom butto
 itself, without any setup in Companion:
 
 - The left button goes to the previous page, the right button to the next page, within the pages of the shown
-  mode (see "Pages on the WING Compact"). They wrap: past the last page is the first, before the first page is
-  the last. Without a last page, the previous button stops at the first page.
-- To stop at the first and last page instead, untick **Wrap around** (shown when **Console** is WING Compact, on
-  by default). Then on the mode's first page the previous button goes nowhere, and on its last page (if one is
-  set) the next button goes nowhere. A page change made in Companion past the first or last page is not wrapped
-  either: the surface goes back to that page. The setting applies at once, without a reconnect.
+  mode (see "Pages on the WING Compact"). They stop at the first and last page: on the mode's first page the
+  previous button goes nowhere, and on its last page (if one is set) the next button goes nowhere. A page change
+  made in Companion past the first or last page is not wrapped either: the surface goes back to that page.
+- To go round instead, tick **Wrap around** (shown when **Console** is WING Compact, off by default): past the
+  last page is the first, before the first page is the last. Without a last page, the previous button still
+  stops at the first page. The setting applies at once, without a reconnect.
 - Presses on them are not passed to Companion.
 - Their WING labels show the page each button goes to, counted from the mode's first page (page 1). On the
   mode's page 3, they show `< PAGE 2` and `PAGE 4 >`. With a last page they wrap: on page 1 of 5 the left button

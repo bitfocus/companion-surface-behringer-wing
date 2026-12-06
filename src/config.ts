@@ -3,7 +3,9 @@ import { modelDisplayName, WING_MODELS, WING_NATIVE_PORT, WING_OSC_PORT, type Wi
 import type { ControlEventSourceKind } from './events/source.js'
 import { COMPACT_GRIDS, COMPACT_PAGE_BUTTONS, type CompactGrid, type CompactPageButtons } from './wing/compact.js'
 import { viewsForModel } from './wing/banks.js'
-import type { PageRange } from './page-follower.js'
+import type { PageHold, PageRange } from './page-follower.js'
+
+export type CompactHold = 'ends' | 'jump' | 'none'
 
 /** Settings of one remote connection to a console. */
 export interface ConnectionConfig {
@@ -25,6 +27,8 @@ export interface ConnectionConfig {
 	compactPages: Record<string, PageRange>
 	/** Compact: whether the page buttons go round from the last page to the first and back; else they stop there */
 	compactWrap: boolean
+	compactHold: CompactHold
+	compactHoldPages: number
 	compactGrid: CompactGrid
 	/** Compact: the two buttons that flip pages (left = previous, right = next); they are not on the grid */
 	compactPageButtons: CompactPageButtons
@@ -47,13 +51,15 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	views: ['1'],
 	ignoredLayers: [],
 	startPage: 1,
-	compactPages: { U: { first: 1, last: null }, D: { first: 2, last: null }, MM: { first: 3, last: null } },
-	compactWrap: true,
+	compactPages: { U: { first: 11, last: 15 }, D: { first: 2, last: null }, MM: { first: 3, last: null } },
+	compactWrap: false,
+	compactHold: 'ends',
+	compactHoldPages: 5,
 	// 2 wide, as on the console: a Companion page then looks like the buttons in front of the engineer
 	compactGrid: '2x8',
 	compactPageButtons: 'top',
 	compactOnlyUsed: false,
-	compactWingPage: false,
+	compactWingPage: true,
 	eventSource: 'osc-subscription',
 	midiChannel: 16,
 	restoreOnClose: true,
@@ -96,7 +102,8 @@ export function firstViewChosen(model: WingModel): OptionsObject {
 export function pageRangeOf(config: ConnectionConfig, view: number): PageRange {
 	if (config.model === 'compact') {
 		const pages = config.compactPages[config.views[view]] ?? { first: 1, last: null }
-		return { ...pages, wrap: config.compactWrap, ...(hasWingPage(config) ? { wingPage: true } : {}) }
+		const hold: PageHold = config.compactHold === 'jump' ? { jump: config.compactHoldPages } : config.compactHold
+		return { ...pages, wrap: config.compactWrap, hold, ...(hasWingPage(config) ? { wingPage: true } : {}) }
 	}
 	return { first: config.startPage + view, last: config.startPage + view }
 }
@@ -173,8 +180,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 				type: 'number',
 				label: 'Last page',
 				tooltip:
-					`The last Companion page of ${c.name} mode. Paging past it goes back to the first page, and before the first page to this one ` +
-					'(unless Wrap around is unticked). ' +
+					`The last Companion page of ${c.name} mode. Paging stops here, or goes round to the first page with Wrap around. ` +
 					'0: no limit.',
 				default: pages.last ?? 0,
 				min: 0,
@@ -201,10 +207,35 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		label: 'Wrap around',
 		tooltip:
 			"Page buttons go from a mode's last page to its first, and from its first page to its last (with a last page set). " +
-			'Untick to stop at the first and last page: there the button has no label and no light. ' +
+			'Unticked, they stop at the first and last page: there the button has no label and no light. ' +
 			'A page change made in Companion is kept within the same limits.',
 		default: DEFAULT_CONNECTION_CONFIG.compactWrap,
 		isVisibleExpression: IS_COMPACT,
+	},
+	{
+		id: 'compactHold',
+		type: 'dropdown',
+		label: 'Hold a page button',
+		tooltip:
+			'Holding a page button for 0.6 s jumps instead of stepping one page, counted from the page the press started on. ' +
+			'Back goes to the first page (or the WING page), forward to the last page; with no last page set, holding ' +
+			'forward does nothing. A jump by N pages stops at the first and the last page, even with Wrap around.',
+		default: DEFAULT_CONNECTION_CONFIG.compactHold,
+		choices: [
+			{ id: 'ends', label: 'Jump to the first / last page' },
+			{ id: 'jump', label: 'Jump by N pages' },
+			{ id: 'none', label: 'Nothing' },
+		],
+		isVisibleExpression: IS_COMPACT,
+	},
+	{
+		id: 'compactHoldPages',
+		type: 'number',
+		label: 'Pages per jump',
+		default: DEFAULT_CONNECTION_CONFIG.compactHoldPages,
+		min: 1,
+		max: 999,
+		isVisibleExpression: `${IS_COMPACT} && $(options:compactHold) == 'jump'`,
 	},
 	{
 		id: 'compactWingPage',
@@ -404,6 +435,10 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 			}),
 		),
 		compactWrap: typeof raw.compactWrap === 'boolean' ? raw.compactWrap : d.compactWrap,
+		compactHold: ['ends', 'jump', 'none'].includes(raw.compactHold as string)
+			? (raw.compactHold as CompactHold)
+			: d.compactHold,
+		compactHoldPages: int(raw.compactHoldPages, d.compactHoldPages, 1, 999),
 		compactGrid: COMPACT_GRIDS.some((g) => g.id === raw.compactGrid) ? (raw.compactGrid as CompactGrid) : d.compactGrid,
 		compactPageButtons: COMPACT_PAGE_BUTTONS.some((b) => b.id === raw.compactPageButtons)
 			? (raw.compactPageButtons as CompactPageButtons)

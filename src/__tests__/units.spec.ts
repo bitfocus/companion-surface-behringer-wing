@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { banksForModel, compactViewForMode, parseControlId, parseValPath, viewsForModel } from '../wing/banks.js'
 import { createGrid } from '../grid.js'
 import { compactBankColumn, compactPhysicalPosition, type CompactPhysicalPosition } from '../wing/compact.js'
-import { PageFollower, stepPage, WING_PAGE, type PageRange } from '../page-follower.js'
+import { holdPage, PageFollower, stepPage, WING_PAGE, type PageRange } from '../page-follower.js'
 import { parseInfoReply } from '../wing/info.js'
 import { toWingColor } from '../wing/palette.js'
 import { ControlInputDecoder } from '../events/decoder.js'
@@ -512,6 +512,46 @@ describe('PageFollower', () => {
 	})
 })
 
+describe('holdPage: where holding a page button goes, from the page the press started on', () => {
+	const range: PageRange = { first: 10, last: 20 }
+
+	it('goes nowhere with Nothing, or without a hold setting', () => {
+		expect(holdPage(12, true, range)).toBeNull()
+		expect(holdPage(12, false, { ...range, hold: 'none' })).toBeNull()
+	})
+
+	it('jumps to the first or the last page, whatever Wrap around says', () => {
+		for (const wrap of [true, false]) {
+			const ends: PageRange = { ...range, wrap, hold: 'ends' }
+			expect(holdPage(15, false, ends)).toBe(10)
+			expect(holdPage(15, true, ends)).toBe(20)
+			expect(holdPage(20, true, ends)).toBe(20)
+		}
+	})
+
+	it('goes back to the WING page if there is one, and forward nowhere without a last page', () => {
+		expect(holdPage(15, false, { ...range, wingPage: true, hold: 'ends' })).toBe(WING_PAGE)
+		expect(holdPage(15, true, { first: 10, last: null, hold: 'ends' })).toBeNull()
+	})
+
+	it('jumps by N pages, stopping at the first and last page even with Wrap around', () => {
+		const jump: PageRange = { ...range, wrap: true, hold: { jump: 5 } }
+		expect(holdPage(12, true, jump)).toBe(17)
+		expect(holdPage(17, true, jump)).toBe(20)
+		expect(holdPage(20, true, jump)).toBe(20)
+		expect(holdPage(17, false, jump)).toBe(12)
+		expect(holdPage(12, false, jump)).toBe(10)
+	})
+
+	it('jumps the full N pages forward without a last page, and stops at the WING page going back', () => {
+		expect(holdPage(12, true, { first: 10, last: null, hold: { jump: 5 } })).toBe(17)
+		const wing: PageRange = { ...range, wingPage: true, hold: { jump: 5 } }
+		expect(holdPage(12, false, wing)).toBe(WING_PAGE)
+		expect(holdPage(WING_PAGE, false, wing)).toBe(WING_PAGE)
+		expect(holdPage(WING_PAGE, true, wing)).toBe(14)
+	})
+})
+
 describe('toWingColor', () => {
 	const PICKER: Array<[number, string]> = [
 		[1, '#F2B84A'],
@@ -885,44 +925,45 @@ describe('parseConnectionConfig', () => {
 			compactMain: true,
 			compactMainFirstPage: 5,
 			compactMainLastPage: 0,
+			compactWrap: true,
+			compactWingPage: false,
 			startPage: 50,
 		})
 		expect(config.views).toEqual(['U', 'MM'])
 		expect([0, 1].map((i) => pageRangeOf(config, i))).toEqual([
-			{ first: 4, last: 6, wrap: true },
-			{ first: 5, last: null, wrap: true },
+			{ first: 4, last: 6, wrap: true, hold: 'ends' },
+			{ first: 5, last: null, wrap: true, hold: 'ends' },
 		])
-		// Defaults: User from page 1, DCA from page 2, Main/Matrix from page 3, all without a limit
 		const defaults = parseConnectionConfig({ model: 'compact', compactDca: true, compactMain: true })
 		expect([0, 1, 2].map((i) => pageRangeOf(defaults, i))).toEqual([
-			{ first: 1, last: null, wrap: true },
-			{ first: 2, last: null, wrap: true },
-			{ first: 3, last: null, wrap: true },
+			{ first: 11, last: 15, wrap: false, hold: 'ends', wingPage: true },
+			{ first: 2, last: null, wrap: false, hold: 'ends', wingPage: true },
+			{ first: 3, last: null, wrap: false, hold: 'ends', wingPage: true },
 		])
 	})
 
-	it('wraps the Compact page buttons unless Wrap around is unticked, and gives that to every mode', () => {
-		expect(defaultConnectionOptions().compactWrap).toBe(true)
+	it('stops the Compact page buttons at the first and last page unless Wrap around is ticked, for every mode', () => {
+		expect(defaultConnectionOptions().compactWrap).toBe(false)
 		const discovered = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
-		expect(discovered.config.compactWrap).toBe(true)
-		// Stored by an earlier version, without the field: wraps, as it did
-		expect(parseConnectionConfig({ model: 'compact' }).compactWrap).toBe(true)
+		expect(discovered.config.compactWrap).toBe(false)
+		expect(parseConnectionConfig({ model: 'compact' }).compactWrap).toBe(false)
 		const config = parseConnectionConfig({
 			model: 'compact',
+			compactUserFirstPage: 1,
 			compactUserLastPage: 4,
 			compactDca: true,
-			compactWrap: false,
+			compactWrap: true,
+			compactWingPage: false,
 		})
-		expect(config.compactWrap).toBe(false)
+		expect(config.compactWrap).toBe(true)
 		expect([0, 1].map((i) => pageRangeOf(config, i))).toEqual([
-			{ first: 1, last: 4, wrap: false },
-			{ first: 2, last: null, wrap: false },
+			{ first: 1, last: 4, wrap: true, hold: 'ends' },
+			{ first: 2, last: null, wrap: true, hold: 'ends' },
 		])
-		expect(pageRangeOf(parseConnectionConfig({ model: 'compact' }), 0)).toEqual({ first: 1, last: null, wrap: true })
 		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'compactWrap')).toMatchObject({
 			type: 'checkbox',
 			label: 'Wrap around',
-			default: true,
+			default: false,
 		})
 	})
 
@@ -941,19 +982,50 @@ describe('parseConnectionConfig', () => {
 	})
 
 	it("starts each used Compact mode on a WING page with Start on the WING's own buttons, if there are page buttons", () => {
-		expect(defaultConnectionOptions().compactWingPage).toBe(false)
-		expect(parseConnectionConfig({ model: 'compact' }).compactWingPage).toBe(false)
-		expect(pageRangeOf(parseConnectionConfig({ model: 'compact' }), 0).wingPage).toBeFalsy()
-		const config = parseConnectionConfig({ model: 'compact', compactWingPage: true, compactDca: true })
+		expect(defaultConnectionOptions().compactWingPage).toBe(true)
+		const discovered = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
+		expect(discovered.config.compactWingPage).toBe(true)
+		const config = parseConnectionConfig({ model: 'compact', compactDca: true })
 		expect(config.compactWingPage).toBe(true)
 		expect([0, 1].map((i) => pageRangeOf(config, i).wingPage)).toEqual([true, true])
+		const off = parseConnectionConfig({ model: 'compact', compactWingPage: false })
+		expect(pageRangeOf(off, 0).wingPage).toBeFalsy()
 		const none = parseConnectionConfig({ model: 'compact', compactWingPage: true, compactPageButtons: 'none' })
 		expect(pageRangeOf(none, 0).wingPage).toBeFalsy()
 		expect(pageRangeOf(parseConnectionConfig({ model: 'full', compactWingPage: true }), 0).wingPage).toBeFalsy()
 		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'compactWingPage')).toMatchObject({
 			type: 'checkbox',
 			label: "Start on the WING's own buttons",
-			default: false,
+			default: true,
+		})
+	})
+
+	it('reads Hold a page button for a Compact: jump to the first / last page by default, 5 pages per jump', () => {
+		expect(defaultConnectionOptions()).toMatchObject({ compactHold: 'ends', compactHoldPages: 5 })
+		expect(pageRangeOf(parseConnectionConfig({ model: 'compact' }), 0).hold).toBe('ends')
+		const jump = parseConnectionConfig({ model: 'compact', compactHold: 'jump', compactHoldPages: 3 })
+		expect(pageRangeOf(jump, 0).hold).toEqual({ jump: 3 })
+		expect(pageRangeOf(parseConnectionConfig({ model: 'compact', compactHold: 'none' }), 0).hold).toBe('none')
+		expect(parseConnectionConfig({ model: 'compact', compactHold: 'x', compactHoldPages: 0 })).toMatchObject({
+			compactHold: 'ends',
+			compactHoldPages: 5,
+		})
+		expect(pageRangeOf(parseConnectionConfig({ model: 'full' }), 0).hold).toBeUndefined()
+		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'compactHold')).toMatchObject({
+			type: 'dropdown',
+			label: 'Hold a page button',
+			default: 'ends',
+			choices: [
+				{ id: 'ends', label: 'Jump to the first / last page' },
+				{ id: 'jump', label: 'Jump by N pages' },
+				{ id: 'none', label: 'Nothing' },
+			],
+		})
+		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'compactHoldPages')).toMatchObject({
+			type: 'number',
+			label: 'Pages per jump',
+			default: 5,
+			min: 1,
 		})
 	})
 
@@ -988,17 +1060,18 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 			['compactUser', 'Use User mode', true],
 			['compactDca', 'Use DCA mode', false],
 			['compactMain', 'Use Main/Matrix mode', false],
-			['compactWrap', 'Wrap around', true],
-			['compactWingPage', "Start on the WING's own buttons", false],
+			['compactWrap', 'Wrap around', false],
+			['compactWingPage', "Start on the WING's own buttons", true],
 		])
 	})
 
-	it('has a first and a last page for each Compact mode, last page 0 by default', () => {
+	it('has a first and a last page for each Compact mode: User on 11-15, the others without a limit', () => {
 		const field = (id: string) => CONNECTION_CONFIG_FIELDS.find((f) => f.id === id)
-		expect(field('compactUserFirstPage')).toMatchObject({ type: 'number', label: 'First page', default: 1, min: 1 })
+		expect(field('compactUserFirstPage')).toMatchObject({ type: 'number', label: 'First page', default: 11, min: 1 })
+		expect(field('compactUserLastPage')).toMatchObject({ type: 'number', label: 'Last page', default: 15, min: 0 })
 		expect(field('compactDcaFirstPage')).toMatchObject({ default: 2 })
 		expect(field('compactMainFirstPage')).toMatchObject({ default: 3 })
-		for (const mode of ['User', 'Dca', 'Main']) {
+		for (const mode of ['Dca', 'Main']) {
 			expect(field(`compact${mode}LastPage`)).toMatchObject({ type: 'number', label: 'Last page', default: 0, min: 0 })
 		}
 	})
@@ -1064,11 +1137,15 @@ describe('connection settings as shown', () => {
 			'compactMainFirstPage',
 			'compactMainLastPage',
 			'compactWrap',
+			'compactHold',
 			'compactWingPage',
 			'compactGrid',
 			'compactPageButtons',
 			'showAdvanced',
 		])
+		expect(visibleFieldIds({ ...compact, compactHold: 'jump' })).toContain('compactHoldPages')
+		expect(visibleFieldIds({ ...compact, compactHold: 'ends' })).not.toContain('compactHoldPages')
+		expect(visibleFieldIds({ model: 'full', compactHold: 'jump' })).not.toContain('compactHold')
 		expect(visibleFieldIds({ ...compact, showAdvanced: true }).slice(-6)).toEqual([
 			'showAdvanced',
 			'eventSource',

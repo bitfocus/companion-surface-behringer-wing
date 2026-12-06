@@ -42,6 +42,7 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 				address: '127.0.0.1',
 				oscPort: wing.port,
 				views: ['U', 'D'],
+				compactWingPage: false,
 			},
 			(_config, client) => new OscSubscriptionSource(client),
 		)
