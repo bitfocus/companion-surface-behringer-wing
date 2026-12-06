@@ -83,6 +83,11 @@ Also write down any other path in the log for that button.
 Expected: each press gives `down /$ctl/user/U1/1/bu/val` and then `up /$ctl/user/U1/1/bu/val`, and `val` stays at
 `127`.
 
+Also record what the `val` event carries on press and on release. Holding a Compact page button (ticket 16)
+assumes that press is `val` 127 and release is `val` 0, as the fake WING sends them; the 0.6 s hold is timed
+from the press to the release. If the release does not come as its own event, a hold cannot be told from a
+press: change `#onInput` in `src/surface.ts` and the decoder in `src/events/decoder.ts`.
+
 If the result is different:
 
 | Result                                                         | What to change                                                                                                                                                                             |

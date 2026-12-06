@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SurfaceContext } from '@companion-surface/base'
 import { WingConsole } from '../console.js'
 import { DEFAULT_CONNECTION_CONFIG, parseConnectionConfig } from '../config.js'
@@ -597,6 +597,88 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			wing.release('/$ctl/user/U4/4/bu')
 		} finally {
 			await cleanup()
+		}
+	})
+
+	it('jumps when a page button is held for 0.6 s, from the page the press started on, instead of stepping', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true })
+		const raw = {
+			model: 'compact',
+			address: '127.0.0.1',
+			compactPageButtons: 'bottom',
+			compactUserFirstPage: 1,
+			compactUserLastPage: 8,
+			compactWrap: true,
+			compactWingPage: false,
+		}
+		const { wing, console_, surface, calls, cleanup } = await setup(raw)
+		const pageCalls = () => calls.filter((c) => c.startsWith('page'))
+		const led = (path: string) => Number(wing.values.get(`/$ctl/user/${path}/led`))
+		const configure = (extra: Record<string, unknown>) =>
+			expect(console_.updateConfig(parseConnectionConfig({ ...raw, oscPort: wing.port, ...extra }))).toBe(true)
+		try {
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
+			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2 >')
+
+			// A short press steps at once, and nothing more happens after it
+			wing.press('/$ctl/user/U4/4/bu')
+			await waitFor(() => name(wing, 'U4/4') === 'PAGE 3 >')
+			wing.release('/$ctl/user/U4/4/bu')
+			await waitFor(() => led('U4/4') === 0)
+			await vi.advanceTimersByTimeAsync(1000)
+			expect(pageCalls()).toEqual(['page+'])
+
+			// Held: the step comes at once, then the jump to the last page at 0.6 s, before the release
+			wing.press('/$ctl/user/U4/4/bu')
+			await waitFor(() => name(wing, 'U4/4') === 'PAGE 4 >')
+			expect(led('U4/4')).toBe(1)
+			await vi.advanceTimersByTimeAsync(600)
+			await waitFor(() => name(wing, 'U4/3') === '< PAGE 7')
+			expect(name(wing, 'U4/4')).toBe('PAGE 1 >')
+			expect(pageCalls()).toEqual(['page+', 'page+', 'page+', 'page+', 'page+', 'page+', 'page+'])
+			expect(led('U4/4')).toBe(1)
+			wing.release('/$ctl/user/U4/4/bu')
+			await waitFor(() => led('U4/4') === 0)
+
+			// Jump by N, applied without a reconnect: back 3 from page 8 is page 5, not 7 - 3
+			configure({ compactHold: 'jump', compactHoldPages: 3 })
+			await vi.advanceTimersByTimeAsync(2000)
+			wing.press('/$ctl/user/U4/3/bu')
+			await waitFor(() => name(wing, 'U4/3') === '< PAGE 6')
+			await vi.advanceTimersByTimeAsync(600)
+			await waitFor(() => name(wing, 'U4/3') === '< PAGE 4')
+			wing.release('/$ctl/user/U4/3/bu')
+
+			// Nothing: a hold is a step
+			configure({ compactHold: 'none' })
+			await vi.advanceTimersByTimeAsync(2000)
+			wing.press('/$ctl/user/U4/3/bu')
+			await waitFor(() => name(wing, 'U4/3') === '< PAGE 3')
+			await vi.advanceTimersByTimeAsync(1000)
+			wing.release('/$ctl/user/U4/3/bu')
+			await vi.advanceTimersByTimeAsync(100)
+			expect(name(wing, 'U4/3')).toBe('< PAGE 3')
+
+			// Without wrapping, back from the first page goes nowhere, and a hold there does not jump to the last
+			configure({ compactWrap: false })
+			wing.press('/$ctl/user/U4/3/bu')
+			wing.release('/$ctl/user/U4/3/bu')
+			wing.press('/$ctl/user/U4/3/bu')
+			wing.release('/$ctl/user/U4/3/bu')
+			wing.press('/$ctl/user/U4/3/bu')
+			wing.release('/$ctl/user/U4/3/bu')
+			await waitFor(() => name(wing, 'U4/3') === '')
+			configure({ compactWrap: false, compactHold: 'ends' })
+			const before = pageCalls().length
+			wing.press('/$ctl/user/U4/3/bu')
+			await vi.advanceTimersByTimeAsync(1000)
+			wing.release('/$ctl/user/U4/3/bu')
+			await vi.advanceTimersByTimeAsync(100)
+			expect(pageCalls()).toHaveLength(before)
+			expect(name(wing, 'U4/4')).toBe('PAGE 2 >')
+		} finally {
+			await cleanup()
+			vi.useRealTimers()
 		}
 	})
 

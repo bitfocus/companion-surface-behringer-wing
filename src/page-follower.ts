@@ -15,7 +15,11 @@ export interface PageRange {
 	/** false: stop at the first and last page instead of going round. Default true */
 	wrap?: boolean
 	wingPage?: boolean
+	/** Default 'none' */
+	hold?: PageHold
 }
+
+export type PageHold = 'ends' | 'none' | { jump: number }
 
 /** Companion numbers its pages from 1, so 0 can never be one of them. */
 export const WING_PAGE = 0
@@ -80,6 +84,23 @@ export function stepPage(page: number, forward: boolean, range: PageRange): numb
 	if (!forward && page === range.first) return WING_PAGE
 	if (forward && wraps && page >= last) return WING_PAGE
 	return wrap(page + (forward ? 1 : -1), range)
+}
+
+/**
+ * Where holding a page button goes from `page`, the page the press started on, or null if the hold does nothing.
+ * Never wraps: back stops at the WING page (if there is one) or the first page, forward at the last page.
+ */
+export function holdPage(page: number, forward: boolean, range: PageRange): number | null {
+	const hold = range.hold ?? 'none'
+	if (hold === 'none') return null
+	const last = range.last === null ? null : Math.max(range.first, range.last)
+	const firstEdge = range.wingPage ? WING_PAGE : range.first
+	if (hold === 'ends') return forward ? last : firstEdge
+	// The WING page counts as the page before the first
+	const from = page === WING_PAGE ? range.first - 1 : page
+	const to = from + (forward ? hold.jump : -hold.jump)
+	if (to < range.first) return firstEdge
+	return last === null ? to : Math.min(to, last)
 }
 
 /**
@@ -204,6 +225,13 @@ export class PageFollower {
 		const shown = this.shownPage
 		if (this.#view === null || shown === undefined) return
 		this.#lastUsed.set(this.#view, stepPage(shown, forward, this.#options.rangeOf(this.#view)))
+		this.#align()
+	}
+
+	/** Go to `page` of the active view's range: a Companion page or `WING_PAGE`. */
+	goTo(page: number): void {
+		if (this.#view === null) return
+		this.#lastUsed.set(this.#view, page)
 		this.#align()
 	}
 

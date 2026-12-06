@@ -65,6 +65,23 @@ User from page 1, DCA from page 2 and Main/Matrix from page 3, all without a lim
 Example: User on pages 1–3, DCA from page 10 with no limit. Switch to USER: page 1. Go to the next page in
 Companion: page 2. Switch to DCA: page 10. Switch back to USER: page 2.
 
+### Holding a page button on the WING Compact
+
+**Hold a page button** (next to **Wrap around**) sets what happens when a page button is held for 0.6 s:
+
+- **Jump to the first / last page** (default): holding the left button goes to the mode's first page, or to the
+  WING page if **Start on the WING's own buttons** is ticked. Holding the right button goes to the last page;
+  without a **Last page** it does nothing.
+- **Jump by N pages**: goes **Pages per jump** pages back or forward (5 by default). It stops at the first page
+  (or the WING page) and at the last page, even with **Wrap around**. Without a last page, it goes the full N
+  pages forward.
+- **Nothing**: a held button steps one page, as a short press does.
+
+A short press steps one page at once. A hold replaces that step when 0.6 s is reached, without waiting for the
+release, and counts from the page the press started on. The label does not change during the hold, and the
+button's light is on while it is held. A page button with no label ignores holds too. A change to the setting
+applies at once, without a reconnect.
+
 ### The WING page on the WING Compact
 
 Tick **Start on the WING's own buttons** (shown when **Console** is WING Compact, off by default) to give each
