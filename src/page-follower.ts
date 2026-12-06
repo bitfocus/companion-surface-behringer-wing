@@ -12,6 +12,8 @@ export interface PageRange {
 	first: number
 	/** null: no limit */
 	last: number | null
+	/** false: stop at the first and last page instead of going round. Default true */
+	wrap?: boolean
 }
 
 export interface PageFollowerOptions {
@@ -54,14 +56,18 @@ function inRange(page: number, range: PageRange): boolean {
 	return page >= range.first && (range.last === null || page <= Math.max(range.first, range.last))
 }
 
-/** Past the last page is the first; before the first is the last (or the first, without a limit). */
+/**
+ * Bring a page into the range. Past the last page is the first; before the first is the last (or the first, without
+ * a limit). Without wrapping, a page outside stops at the nearest limit.
+ */
 function wrap(page: number, range: PageRange): number {
 	if (inRange(page, range)) return page
-	if (page < range.first) return range.last === null ? range.first : Math.max(range.first, range.last)
-	return range.first
+	const last = range.last === null ? null : Math.max(range.first, range.last)
+	if (page < range.first) return last === null || range.wrap === false ? range.first : last
+	return range.wrap === false && last !== null ? last : range.first
 }
 
-/** The page one step from `page` within the range, wrapping at its limits (as a page button goes). */
+/** The page one step from `page` within the range, wrapping at its limits unless it stops there (as a page button goes). */
 export function stepPage(page: number, forward: boolean, range: PageRange): number {
 	return wrap(page + (forward ? 1 : -1), range)
 }
@@ -70,7 +76,7 @@ export function stepPage(page: number, forward: boolean, range: PageRange): numb
  * Keeps the surface on a page of the view the WING shows. Each view has a range of pages (see `PageRange`):
  * a WING or Rack layer has one page, a Compact mode may have several. Switching view goes to the view's last
  * used page (its first page after a start); a page change made in Companion sticks while it is inside the range
- * and wraps at its limits.
+ * and wraps at its limits (or stops at them, if the range does not wrap).
  *
  * The surface API can only step pages (`changePage`), and the host ignores that unless the user allowed page
  * changes for the surface. The current page is learned from `pageNumber` in draw calls.

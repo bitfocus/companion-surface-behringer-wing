@@ -121,7 +121,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	/** Apply settings that need no reconnect. Returns false if the change needs a new connection. */
 	updateConfig(config: ConnectionConfig): boolean {
 		const reconnectKey = (c: ConnectionConfig) =>
-			JSON.stringify({ ...c, startPage: 0, compactPages: {}, restoreOnClose: false })
+			JSON.stringify({ ...c, startPage: 0, compactPages: {}, compactWrap: true, restoreOnClose: false })
 		if (reconnectKey(config) !== reconnectKey(this.#config)) return false
 		this.#config = config
 		this.emit('configChanged')

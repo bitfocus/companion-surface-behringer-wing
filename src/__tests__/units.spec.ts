@@ -375,6 +375,35 @@ describe('PageFollower', () => {
 			expect(follower.targetPage).toBe(3)
 		})
 
+		it('without wrapping, stops at the first and last page, for page buttons and Companion page changes', () => {
+			const range: PageRange = { first: 1, last: 3, wrap: false }
+			const { follower, steps, landed, advance } = setupRanges(() => range)
+			follower.onDraw(1)
+			follower.onViewChanged(0)
+			follower.step(false) // on the first page: goes nowhere
+			expect(steps).toEqual([])
+			expect(follower.targetPage).toBe(1)
+			follower.step(true)
+			follower.step(true)
+			follower.step(true) // on the last page: stays
+			expect(follower.targetPage).toBe(3)
+			expect(landed(1)).toBe(3)
+
+			advance(2000)
+			follower.onDraw(3)
+			steps.length = 0
+			follower.onDraw(4) // Companion pages past the last page: pulled back to it
+			expect(landed(4)).toBe(3)
+			expect(follower.targetPage).toBe(3)
+			advance(2000)
+			follower.onDraw(3)
+			follower.onDraw(1)
+			steps.length = 0
+			follower.onDraw(0) // and before the first page: pulled back to the first
+			expect(landed(0)).toBe(1)
+			expect(follower.targetPage).toBe(1)
+		})
+
 		it('pages freely without a limit, but not before the first page', () => {
 			const { follower, steps, landed } = setupRanges((v) => ranges[v])
 			follower.onDraw(10)
@@ -462,13 +491,25 @@ describe('pageButtonDisplay', () => {
 	it('without a limit, goes on forward, and nowhere before the first page', () => {
 		expect(pageButtonDisplay(true, 3, unlimited)).toEqual({ text: 'PAGE 2 >', goes: true })
 		expect(pageButtonDisplay(true, 101, unlimited)).toEqual({ text: 'PAGE 100 >', goes: true })
-		expect(pageButtonDisplay(false, 3, unlimited)).toEqual({ text: '< PAGE', goes: false })
+		expect(pageButtonDisplay(false, 3, unlimited)).toEqual({ text: '', goes: false })
 		expect(pageButtonDisplay(false, 4, unlimited)).toEqual({ text: '< PAGE 1', goes: true })
 	})
 
-	it('goes nowhere in a range of one page (a last page before the first counts as one)', () => {
-		expect(pageButtonDisplay(false, 5, { first: 5, last: 2 })).toEqual({ text: '< PAGE', goes: false })
-		expect(pageButtonDisplay(true, 5, { first: 5, last: 5 })).toEqual({ text: 'PAGE >', goes: false })
+	it('goes nowhere in a range of one page (a last page before the first counts as one), with an empty label', () => {
+		expect(pageButtonDisplay(false, 5, { first: 5, last: 2 })).toEqual({ text: '', goes: false })
+		expect(pageButtonDisplay(true, 5, { first: 5, last: 5 })).toEqual({ text: '', goes: false })
+	})
+
+	it('without wrapping, stops at the first and last page with an empty label', () => {
+		const noWrap = { first: 10, last: 14, wrap: false }
+		expect(pageButtonDisplay(false, 10, noWrap)).toEqual({ text: '', goes: false })
+		expect(pageButtonDisplay(true, 10, noWrap)).toEqual({ text: 'PAGE 2 >', goes: true })
+		expect(pageButtonDisplay(true, 14, noWrap)).toEqual({ text: '', goes: false })
+		expect(pageButtonDisplay(false, 14, noWrap)).toEqual({ text: '< PAGE 4', goes: true })
+		expect(pageButtonDisplay(true, 50, { first: 3, last: null, wrap: false })).toEqual({
+			text: 'PAGE 49 >',
+			goes: true,
+		})
 	})
 
 	it('fits a WING label', () => {
@@ -662,16 +703,41 @@ describe('parseConnectionConfig', () => {
 		})
 		expect(config.views).toEqual(['U', 'MM'])
 		expect([0, 1].map((i) => pageRangeOf(config, i))).toEqual([
-			{ first: 4, last: 6 },
-			{ first: 5, last: null },
+			{ first: 4, last: 6, wrap: true },
+			{ first: 5, last: null, wrap: true },
 		])
 		// Defaults: User from page 1, DCA from page 2, Main/Matrix from page 3, all without a limit
 		const defaults = parseConnectionConfig({ model: 'compact', compactDca: true, compactMain: true })
 		expect([0, 1, 2].map((i) => pageRangeOf(defaults, i))).toEqual([
-			{ first: 1, last: null },
-			{ first: 2, last: null },
-			{ first: 3, last: null },
+			{ first: 1, last: null, wrap: true },
+			{ first: 2, last: null, wrap: true },
+			{ first: 3, last: null, wrap: true },
 		])
+	})
+
+	it('wraps the Compact page buttons unless Wrap around is unticked, and gives that to every mode', () => {
+		expect(defaultConnectionOptions().compactWrap).toBe(true)
+		const discovered = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
+		expect(discovered.config.compactWrap).toBe(true)
+		// Stored by an earlier version, without the field: wraps, as it did
+		expect(parseConnectionConfig({ model: 'compact' }).compactWrap).toBe(true)
+		const config = parseConnectionConfig({
+			model: 'compact',
+			compactUserLastPage: 4,
+			compactDca: true,
+			compactWrap: false,
+		})
+		expect(config.compactWrap).toBe(false)
+		expect([0, 1].map((i) => pageRangeOf(config, i))).toEqual([
+			{ first: 1, last: 4, wrap: false },
+			{ first: 2, last: null, wrap: false },
+		])
+		expect(pageRangeOf(parseConnectionConfig({ model: 'compact' }), 0)).toEqual({ first: 1, last: null, wrap: true })
+		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'compactWrap')).toMatchObject({
+			type: 'checkbox',
+			label: 'Wrap around',
+			default: true,
+		})
 	})
 
 	it('reads the console type, WING by default', () => {
@@ -696,7 +762,7 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 		})
 	})
 
-	it('has no layer checkboxes, and keeps 3 mode checkboxes for WING Compact only, User on by default', () => {
+	it('has no layer checkboxes, and keeps 3 mode checkboxes and Wrap around for WING Compact only, User on by default', () => {
 		expect(CONNECTION_CONFIG_FIELDS.some((f) => /^layer\d+$/.test(f.id))).toBe(false)
 		expect(checkboxes(`$(options:model) != 'compact'`)).toEqual([])
 		expect(
@@ -705,6 +771,7 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 			['compactUser', 'Use User mode', true],
 			['compactDca', 'Use DCA mode', false],
 			['compactMain', 'Use Main/Matrix mode', false],
+			['compactWrap', 'Wrap around', true],
 		])
 	})
 
@@ -778,6 +845,7 @@ describe('connection settings as shown', () => {
 			'compactMain',
 			'compactMainFirstPage',
 			'compactMainLastPage',
+			'compactWrap',
 			'compactGrid',
 			'compactPageButtons',
 			'showAdvanced',
