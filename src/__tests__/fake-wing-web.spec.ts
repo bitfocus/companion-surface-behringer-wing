@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { isControlPath } from '../../tools/fake-wing-web/controls.ts'
 import { snapshotValues } from '../../tools/fake-wing-web/snapshot.ts'
+import { banksForModel } from '../wing/banks.js'
 import { fakeInitialValues } from './fake-wing.js'
 
 const initial = fakeInitialValues('wing-compact')
@@ -82,5 +84,25 @@ describe('snapshotValues', () => {
 				() => undefined,
 			),
 		).toThrow()
+	})
+})
+
+describe('isControlPath', () => {
+	const compact = banksForModel('compact')
+	const full = banksForModel('full')
+
+	it('accepts the parts a model has', () => {
+		expect(isControlPath('/$ctl/user/U1/1/bu', compact, ['bu', 'bd'])).toBe(true)
+		expect(isControlPath('/$ctl/user/16/4/bd', full, ['bu', 'bd'])).toBe(true)
+		expect(isControlPath('/$ctl/user/1/1/enc', full, ['enc'])).toBe(true)
+	})
+
+	it('rejects banks, columns and parts the model does not have', () => {
+		expect(isControlPath('/$ctl/user/ZZ/1/bu', compact, ['bu', 'bd'])).toBe(false)
+		expect(isControlPath('/$ctl/user/1/1/bd', compact, ['bu', 'bd'])).toBe(false)
+		expect(isControlPath('/$ctl/user/U1/1/bd', compact, ['bu', 'bd'])).toBe(false)
+		expect(isControlPath('/$ctl/user/U1/1/enc', compact, ['enc'])).toBe(false)
+		expect(isControlPath('/$ctl/user/U1/5/bu', compact, ['bu', 'bd'])).toBe(false)
+		expect(isControlPath('/$ctl/user/1/1/enc', full, ['bu', 'bd'])).toBe(false)
 	})
 })

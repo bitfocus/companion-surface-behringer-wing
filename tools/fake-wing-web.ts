@@ -33,6 +33,7 @@ import { banksForModel } from '../src/wing/banks.ts'
 import { compactBankColumn, COMPACT_BUTTON_COUNT } from '../src/wing/compact.ts'
 import { parseModel } from '../src/wing/info.ts'
 import { PALETTE } from '../src/wing/palette.ts'
+import { isControlPath } from './fake-wing-web/controls.ts'
 import { snapshotValues } from './fake-wing-web/snapshot.ts'
 
 const { values: flags } = parseArgs({
@@ -60,8 +61,6 @@ const COMPACT_VIEWS: Record<string, string[]> = {
 	DCA: ['D1', 'D2', 'D3', 'D4'],
 	MAIN: ['MM'],
 }
-const BUTTON_PATH = /^\/\$ctl\/user\/[^/]+\/[1-4]\/(bu|bd)$/
-const ENCODER_PATH = /^\/\$ctl\/user\/[^/]+\/[1-4]\/enc$/
 /** Batches a burst of Sets into one message to the browsers. */
 const FLUSH_DELAY_MS = 50
 
@@ -182,7 +181,7 @@ async function handleApi(action: string, body: Record<string, unknown>): Promise
 	switch (action) {
 		case 'press':
 		case 'release':
-			if (!BUTTON_PATH.test(path)) throw new Error(`Not a button path: ${path}`)
+			if (!isControlPath(path, banks, ['bu', 'bd'])) throw new Error(`Not a button path: ${path}`)
 			if (action === 'press') held.add(path)
 			else held.delete(path)
 			if (action === 'press') wing.press(path)
@@ -190,7 +189,7 @@ async function handleApi(action: string, body: Record<string, unknown>): Promise
 			scheduleFlush()
 			break
 		case 'turn': {
-			if (!ENCODER_PATH.test(path)) throw new Error(`Not an encoder path: ${path}`)
+			if (!isControlPath(path, banks, ['enc'])) throw new Error(`Not an encoder path: ${path}`)
 			const delta = Math.round(Number(body.delta))
 			if (!Number.isFinite(delta) || delta === 0) throw new Error('delta must be a non-zero number')
 			const valPath = `${path}/val`
