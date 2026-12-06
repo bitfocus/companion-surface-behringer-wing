@@ -740,20 +740,12 @@ export function sameSetup(a: ConnectionConfig, b: ConnectionConfig): boolean {
 }
 
 export interface SurfaceConfig {
-	writeNames: boolean
 	writeColors: boolean
 }
 
-export const DEFAULT_SURFACE_CONFIG: SurfaceConfig = { writeNames: true, writeColors: true }
+export const DEFAULT_SURFACE_CONFIG: SurfaceConfig = { writeColors: true }
 
 export const SURFACE_CONFIG_FIELDS: SomeCompanionInputField[] = [
-	{
-		id: 'writeNames',
-		type: 'checkbox',
-		label: 'Write button text as WING labels',
-		tooltip: "Write each Companion button's text as the WING control's name. Off: the WING keeps its own names.",
-		default: true,
-	},
 	{
 		id: 'writeColors',
 		type: 'checkbox',
@@ -765,7 +757,6 @@ export const SURFACE_CONFIG_FIELDS: SomeCompanionInputField[] = [
 
 export function parseSurfaceConfig(raw: Record<string, unknown>): SurfaceConfig {
 	return {
-		writeNames: typeof raw.writeNames === 'boolean' ? raw.writeNames : DEFAULT_SURFACE_CONFIG.writeNames,
 		writeColors: typeof raw.writeColors === 'boolean' ? raw.writeColors : DEFAULT_SURFACE_CONFIG.writeColors,
 	}
 }
