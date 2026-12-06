@@ -13,14 +13,17 @@ import { OscSubscriptionSource } from './events/osc-subscription.js'
 import { NativeEventSource } from './events/native/index.js'
 import { WingDiscovery } from './wing/discovery.js'
 import { modelDisplayName, type WingInfo } from './wing/info.js'
-import { CONNECTION_CONFIG_FIELDS, firstViewChosen, parseConnectionConfig } from './config.js'
+import { CONNECTION_CONFIG_FIELDS, defaultConnectionOptions, firstViewChosen, parseConnectionConfig } from './config.js'
 
 const createEventSource: EventSourceFactory = (config, client) =>
 	config.eventSource === 'native'
 		? new NativeEventSource({ host: config.address, port: config.nativePort })
 		: new OscSubscriptionSource(client)
 
-/** A console found on the network, offered as a connection with its type and its first layer chosen. */
+/**
+ * A console found on the network, offered as a connection with its type and its first layer chosen, and every other
+ * setting at its default (see `defaultConnectionOptions`).
+ */
 export function discoveredConnection(info: WingInfo): DiscoveredRemoteSurfaceInfo {
 	return {
 		id: info.address,
@@ -28,6 +31,7 @@ export function discoveredConnection(info: WingInfo): DiscoveredRemoteSurfaceInf
 		description: `Behringer ${modelDisplayName(info.model)}`,
 		addresses: info.address,
 		config: {
+			...defaultConnectionOptions(),
 			address: info.address,
 			model: info.model,
 			...firstViewChosen(info.model),
