@@ -9,6 +9,7 @@ import { ControlInputDecoder } from '../events/decoder.js'
 import {
 	CONNECTION_CONFIG_FIELDS,
 	defaultConnectionOptions,
+	homeViewOf,
 	pageRangeOf,
 	parseActList,
 	parseConnectionConfig,
@@ -1010,6 +1011,40 @@ describe('parseConnectionConfig', () => {
 		expect(pageRangeOf(noActs, 1, 0)).toEqual({ first: 6, last: 6 })
 	})
 
+	it('reads the Home page and the Home layer, empty by default', () => {
+		expect(defaultConnectionOptions()).toMatchObject({ homePage: '', homeLayer: '' })
+		expect(parseConnectionConfig(defaultConnectionOptions())).toMatchObject({ homePage: null, homeLayer: null })
+		expect(parseConnectionConfig({ homePage: ' 10 ', homeLayer: '16' })).toMatchObject({
+			homePage: 10,
+			homeLayer: '16',
+		})
+		for (const bad of ['abc', '0', '1000', '2-3']) expect(parseConnectionConfig({ homePage: bad }).homePage).toBe(null)
+		for (const bad of ['abc', '0', '17', '1-2']) expect(parseConnectionConfig({ homeLayer: bad }).homeLayer).toBe(null)
+		expect(parseConnectionConfig({ model: 'compact', homeLayer: '5' }).homeLayer).toBe(null)
+	})
+
+	it('shows the home page on the Home layer, a view after the chosen layers, in every act', () => {
+		const config = parseConnectionConfig({ layers: '1-3', homeLayer: '8', homePage: 10, acts: '21-23, 31-33' })
+		expect(config.views).toEqual(['1', '2', '3'])
+		expect(homeViewOf(config)).toBe(3)
+		expect(pageRangeOf(config, 3, 0)).toEqual({ first: 10, last: 10 })
+		expect(pageRangeOf(config, 3, 1)).toEqual({ first: 10, last: 10 })
+		expect(pageRangeOf(config, 2, 1)).toEqual({ first: 33, last: 33 })
+		expect(homeViewOf(parseConnectionConfig({ layers: '1-3', homePage: 10 }))).toBe(undefined)
+		// A Home layer without a home page has no page
+		const noHome = parseConnectionConfig({ layers: '1-3', homeLayer: '8' })
+		expect(homeViewOf(noHome)).toBe(3)
+		expect(pageRangeOf(noHome, 3)).toBe(undefined)
+	})
+
+	it('drops the Home layer from Layers, and notes that it did', () => {
+		const config = parseConnectionConfig({ layers: '1-4', homeLayer: '2', homePage: 10 })
+		expect(config.views).toEqual(['1', '3', '4'])
+		expect(config.homeLayer).toBe('2')
+		expect(config.homeLayerInLayers).toBe(true)
+		expect(parseConnectionConfig({ layers: '1-4', homeLayer: '5' }).homeLayerInLayers).toBe(false)
+	})
+
 	it('locks each WING and Rack layer to one page, from the first page on', () => {
 		const config = parseConnectionConfig({ model: 'rack', layers: '3, 7', startPage: 20, compactUserLastPage: 30 })
 		expect([0, 1].map((i) => pageRangeOf(config, i))).toEqual([
@@ -1218,6 +1253,8 @@ describe('connection settings as shown', () => {
 			'layers',
 			'acts',
 			'startPage',
+			'homePage',
+			'homeLayer',
 			'showAdvanced',
 		])
 	})
@@ -1228,9 +1265,13 @@ describe('connection settings as shown', () => {
 			'address',
 			'layers',
 			'acts',
+			'homePage',
+			'homeLayer',
 			'showAdvanced',
 		])
 		expect(visibleFieldIds({ model: 'compact', acts: '11-15' })).not.toContain('acts')
+		expect(visibleFieldIds({ model: 'compact' })).toContain('homePage')
+		expect(visibleFieldIds({ model: 'compact' })).not.toContain('homeLayer')
 	})
 
 	it('shows the five advanced fields after Show advanced settings, Native port only for native', () => {
@@ -1240,6 +1281,8 @@ describe('connection settings as shown', () => {
 			'layers',
 			'acts',
 			'startPage',
+			'homePage',
+			'homeLayer',
 			'showAdvanced',
 			'eventSource',
 			'midiChannel',
@@ -1265,6 +1308,7 @@ describe('connection settings as shown', () => {
 			'compactMain',
 			'compactMainFirstPage',
 			'compactMainLastPage',
+			'homePage',
 			'compactWrap',
 			'compactHold',
 			'compactWingPage',

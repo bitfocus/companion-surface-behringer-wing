@@ -194,6 +194,27 @@ describe('saving a remote connection', () => {
 		}
 	})
 
+	it('logs a Home layer that is also in Layers, and uses it as the Home layer only', async () => {
+		const warnings: string[] = []
+		const global_ = globalThis as { SURFACE_LOGGER?: unknown }
+		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
+			if (level === 'warn') warnings.push(message)
+		}
+		const full = { ...defaultConnectionOptions(), model: 'full', address: '127.0.0.9', layers: '1-4', homePage: '1' }
+		try {
+			await WingPlugin.remote!.startConnections([{ connectionId: 'c3', config: { ...full, homeLayer: '4' } }])
+			expect(warnings).toEqual([
+				'c3: layer 4 is the Home layer, so it is not used as one of the Layers. Remove it from "Layers".',
+			])
+			warnings.length = 0
+			await WingPlugin.remote!.startConnections([{ connectionId: 'c3', config: { ...full, homeLayer: '5' } }])
+			expect(warnings).toEqual([])
+		} finally {
+			await WingPlugin.remote!.stopConnections(['c3'])
+			delete global_.SURFACE_LOGGER
+		}
+	})
+
 	it('keeps the controls taken over after the restart', async () => {
 		await companion.save('c1', { ...config, compactGrid: '8x2' })
 		await waitFor(() => companion.log.filter((l) => l === 'opened wing-S0001').length === 2)

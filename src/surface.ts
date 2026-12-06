@@ -12,7 +12,14 @@ import type { View } from './wing/banks.js'
 import type { ControlInput } from './events/decoder.js'
 import type { PageButton, SurfaceGrid } from './grid.js'
 import { defaultSetTimer, holdPage, PageFollower, type PageRange, type SetTimer } from './page-follower.js'
-import { actOf, DEFAULT_SURFACE_CONFIG, pageRangeOf, parseSurfaceConfig, type SurfaceConfig } from './config.js'
+import {
+	actOf,
+	DEFAULT_SURFACE_CONFIG,
+	homeViewOf,
+	pageRangeOf,
+	parseSurfaceConfig,
+	type SurfaceConfig,
+} from './config.js'
 
 /** A page button that goes to a page is white: the WING's light grey, `col` 18. */
 const PAGE_BUTTON_COLOR = '#ffffff'
@@ -119,6 +126,8 @@ export class WingSurface implements SurfaceInstance {
 				}),
 			),
 		)
+		// Not after a network drop: the show goes on where it was
+		if (!this.#console.reconnected) this.#goHome()
 		this.#onViewChanged(this.#console.activeView)
 	}
 
@@ -173,9 +182,22 @@ export class WingSurface implements SurfaceInstance {
 		return pageRangeOf(this.#console.config, view, this.#act)
 	}
 
-	/** WING and Rack: a page in an act makes it the current act, and selects the layer that shows the page. */
+	/** WING and Rack: selects the Home layer, if there is one and the home page is set. */
+	#goHome(): boolean {
+		const config = this.#console.config
+		const home = homeViewOf(config)
+		if (home === undefined || config.homePage === null) return false
+		this.#console.selectView(home)
+		return true
+	}
+
+	/**
+	 * WING and Rack: the home page selects the Home layer; a page in an act makes it the current act, and selects the
+	 * layer that shows the page.
+	 */
 	#enterAct(page: number): boolean {
 		const config = this.#console.config
+		if (page === config.homePage && this.#goHome()) return true
 		const act = config.model === 'compact' ? undefined : actOf(config, page)
 		if (act === undefined) return false
 		this.#act = act

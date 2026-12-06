@@ -30,6 +30,8 @@ Needs Companion 5.1 or later.
      hidden.
    - WING Compact: each used mode has its own **First page** and **Last page** (`0` = no limit). See "Pages on
      the WING Compact" below. To start on the console's own buttons, see "The WING page on the WING Compact".
+   - Optional: a **Home page** to go home to, and on the WING and WING Rack a **Home layer** that shows it. See
+     "The home page on the WING and WING Rack" below.
 5. The console appears as one surface. In **Surfaces**, open its settings and **allow page changes**: the
    surface then follows the layer or mode selected on the WING to its page. Without that it stays on one page
    and logs a warning.
@@ -73,6 +75,31 @@ layer 4 page 24 and layer 9 page 25.
 Example: layers `1-3`, Acts `11-13, 21-23`. In Companion, a button on page 13 with "Surface: Set to page" →
 this surface → page 21 goes to the second act: the WING switches to layer 1, and the surface shows page 21.
 Selecting layer 2 on the WING then shows page 22.
+
+### The home page on the WING and WING Rack
+
+The **Home page** is a normal Companion page that you design: typically one button per act, each with
+"Surface: Set to page" → this surface → the act's first page. The **Home layer** is the WING layer that shows
+it, for example `16`.
+
+- **Selecting the Home layer** on the WING shows the home page. The other chosen layers show the current act (or
+  their page from **First page**, without acts).
+- **At start** the surface goes to the home page, and the WING is switched to the Home layer. After a network
+  drop it stays where it was.
+- **Going home from Companion:** when Companion moves the surface to the home page, the plugin selects the Home
+  layer. Going from home into an act selects the act's matching layer, as above. The act you came from stays
+  current, so selecting one of the other layers on the WING goes back into it.
+- The Home layer must not be one of the **Layers**. If it is, it is used as the Home layer only, and the plugin
+  logs a warning.
+- Without a Home layer, the home page has no layer to show it on the WING or WING Rack: it is pulled back like
+  any other page outside the acts.
+- Home page and Acts work on their own: a home page without acts gives a page to go home to, and acts without a
+  home page can be switched by buttons or triggers.
+
+Example: layers `1-3`, Acts `21-23, 31-33`, **Home page** `10`, **Home layer** `16`. Make page 10 in Companion
+with a button `ACT 1` (Surface: Set to page → this surface → page 21) and a button `ACT 2` (→ page 31). The
+connection starts with layer 16 selected and page 10 on it. Press `ACT 2` on the WING: the WING switches to
+layer 1, which shows page 31. A Companion button on page 31 that sets the surface to page 10 goes home again.
 
 ### Pages on the WING Compact
 
