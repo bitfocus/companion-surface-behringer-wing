@@ -13,6 +13,7 @@ import { OscSubscriptionSource } from './events/osc-subscription.js'
 import { NativeEventSource } from './events/native/index.js'
 import { WingDiscovery } from './wing/discovery.js'
 import { modelDisplayName, type WingInfo } from './wing/info.js'
+import { viewsForModel } from './wing/banks.js'
 import {
 	CONNECTION_CONFIG_FIELDS,
 	defaultConnectionOptions,
@@ -47,6 +48,15 @@ export function discoveredConnection(info: WingInfo): DiscoveredRemoteSurfaceInf
 			...firstViewChosen(info.model),
 		},
 	}
+}
+
+function chosenViews(config: ConnectionConfig): string {
+	if (config.model === 'compact') {
+		const modes = viewsForModel('compact').filter((v) => config.views.includes(v.id))
+		return `modes ${modes.map((v) => v.label).join(', ') || '(none)'}`
+	}
+	const home = config.homeLayer === null ? '' : `, Home layer ${config.homeLayer}`
+	return `layers ${config.views.join(', ') || '(none)'}${home}`
 }
 
 export interface WingSurfaceInfo {
@@ -106,7 +116,7 @@ export class WingRemoteService
 			if (!config.address) continue
 
 			this.#logger.info(
-				`Starting ${connectionId}: ${modelDisplayName(config.model)} at ${config.address}:${config.oscPort}, layers ${config.views.join(', ') || '(none)'}`,
+				`Starting ${connectionId}: ${modelDisplayName(config.model)} at ${config.address}:${config.oscPort}, ${chosenViews(config)}`,
 			)
 			this.#logSetupProblems(connectionId, config)
 			const blocking = settingsBlockingSave(raw)

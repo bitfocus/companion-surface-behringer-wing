@@ -178,6 +178,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		id: 'address',
 		type: 'textinput',
 		label: 'IP address',
+		tooltip: "The console's IP address. A console found on the network fills it in.",
 		default: DEFAULT_CONNECTION_CONFIG.address,
 	},
 	{
@@ -185,8 +186,9 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		type: 'textinput',
 		label: 'Layers',
 		tooltip:
-			'The user layers to give to Companion, for example 1-4, 9. Their buttons are switched to MIDI CC mode, and their names and colours are overwritten. ' +
-			'Other layers keep their own custom controls.',
+			'The user layers to give to Companion, for example 1-4, 9 (a range may also use an en or em dash). A control ' +
+			'whose Companion button has text or a colour is switched to MIDI CC mode, and its name and column colour are ' +
+			'overwritten; the other controls, and other layers, keep their own custom controls.',
 		default: DEFAULT_LAYERS,
 		isVisibleExpression: IS_NOT_COMPACT,
 	},
@@ -195,7 +197,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		type: 'textinput',
 		label: 'Acts',
 		tooltip:
-			'Blocks of Companion pages, one per act, for example 11-15, 21-25, 31-35. The chosen layers show the pages of ' +
+			'Blocks of Companion pages 1-99, one per act, for example 11-15, 21-25, 31-35. The chosen layers show the pages of ' +
 			'the current act: the first layer its first page, the second layer its second page, and so on. A page change ' +
 			'in Companion onto a page of an act makes that act current and selects the matching layer on the WING. ' +
 			'On the WING Compact, acts apply to User mode only: the current act replaces its First and Last page. ' +
@@ -208,15 +210,15 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		label: '',
 		value:
 			'Acts must not overlap or contain the home page. Any text in Acts hides First page, even text that is not ' +
-			'an act; problems are listed in the log',
+			'an act; problems are listed in the log and shown as SETUP? on the console',
 	},
 	{
 		id: 'compactViewsInfo',
 		type: 'static-text',
 		label: 'Modes to use',
 		value:
-			'Tick the modes to give to Companion. Their buttons are switched to MIDI CC mode, and their names and colours are overwritten. ' +
-			'Modes that are not ticked keep their own custom controls.',
+			'Tick the modes to give to Companion. On their Companion pages the buttons are switched to MIDI CC mode, and ' +
+			'their names and colours are overwritten. Modes that are not ticked keep their own custom controls.',
 		isVisibleExpression: IS_COMPACT,
 	},
 	...VIEW_CHECKBOXES.flatMap((c): SomeCompanionInputField[] => {
@@ -236,9 +238,11 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 				type: 'number',
 				label: 'First page',
 				tooltip:
-					`The Companion page the surface shows when the WING is switched to ${c.name} mode for the first time. ` +
-					`After that, switching to ${c.name} mode goes back to the page last used in it. ` +
-					'Allow page changes for the surface in Companion.',
+					`The first Companion page of ${c.name} mode. The first switch to ${c.name} mode goes here (or to its ` +
+					"WING page, with Start on the WING's own buttons" +
+					(c.view === COMPACT_USER ? '; with a Home page, User mode starts there' : '') +
+					`). After that, switching to ${c.name} mode goes back to the page last used in it. ` +
+					'Tick "Follows the layer selected on the WING" in the surface settings.',
 				default: pages.first,
 				min: 1,
 				max: LAST_COMPANION_PAGE,
@@ -249,8 +253,8 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 				type: 'number',
 				label: 'Last page',
 				tooltip:
-					`The last Companion page of ${c.name} mode. Paging stops here, or goes round to the first page with Wrap around. ` +
-					'0: no limit.',
+					`The last Companion page of ${c.name} mode. Paging stops here, or with Wrap around goes round to the ` +
+					"first page (or the WING page). 0: up to page 99, Companion's last.",
 				default: pages.last ?? 0,
 				min: 0,
 				max: LAST_COMPANION_PAGE,
@@ -264,7 +268,8 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		label: 'First page',
 		tooltip:
 			'The Companion page of the lowest layer used; the next layer goes on the page after, and so on. ' +
-			'The surface follows the layer selected on the WING, so allow page changes for the surface in Companion.',
+			'The surface follows the layer selected on the WING, so tick "Follows the layer selected on the WING" in the ' +
+			'surface settings.',
 		default: DEFAULT_CONNECTION_CONFIG.startPage,
 		min: 1,
 		max: LAST_COMPANION_PAGE,
@@ -276,7 +281,9 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		label: 'Home page',
 		tooltip:
 			'A Companion page to go home to, for example 1, typically with one button per act that uses "Surface: Set to ' +
-			'page" to jump to the first page of the act. The connection starts there. Leave empty for none.',
+			'page" to jump to the first page of the act. WING and WING Rack: shown on the Home layer, where the ' +
+			'connection starts. WING Compact: User mode only; User mode starts there, and holding the left page button ' +
+			'on the WING page (or the first page) goes there. Leave empty for none.',
 		default: '',
 	},
 	{
@@ -294,8 +301,9 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		type: 'checkbox',
 		label: 'Wrap around',
 		tooltip:
-			"Page buttons go from a mode's last page to its first, and from its first page to its last (with a last page set). " +
-			'Unticked, they stop at the first and last page: there the button has no label and no light. ' +
+			"Page buttons go round: from a mode's last page to its first (or its WING page), and back the other way " +
+			'(with a last page set). Unticked, they stop at the last page and at the first page (or the WING page): ' +
+			'there the button has no label and no light. ' +
 			'A page change made in Companion is kept within the same limits.',
 		default: DEFAULT_CONNECTION_CONFIG.compactWrap,
 		isVisibleExpression: IS_COMPACT,
@@ -307,7 +315,9 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		tooltip:
 			'Holding a page button for 0.6 s jumps instead of stepping one page, counted from the page the press started on. ' +
 			'Back goes to the first page (or the WING page), forward to the last page; with no last page set, holding ' +
-			'forward does nothing. A jump by N pages stops at the first and the last page, even with Wrap around.',
+			'forward does nothing. A jump by N pages stops at the first and the last page, even with Wrap around. ' +
+			'Nothing: a hold steps one page, as a press does. With a Home page, holding back on the WING page (or the ' +
+			'first page) goes home, whatever this is set to.',
 		default: DEFAULT_CONNECTION_CONFIG.compactHold,
 		choices: COMPACT_HOLDS.map((h) => ({ id: h.id, label: h.label })),
 		isVisibleExpression: IS_COMPACT,
@@ -316,6 +326,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		id: 'compactHoldPages',
 		type: 'number',
 		label: 'Pages per jump',
+		tooltip: 'How many pages a held page button jumps, back or forward.',
 		default: DEFAULT_CONNECTION_CONFIG.compactHoldPages,
 		min: 1,
 		max: 999,
@@ -327,8 +338,8 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		label: "Start on the WING's own buttons",
 		tooltip:
 			"Each used mode gets a WING page before its first Companion page. On it, every button keeps the engineer's own " +
-			'function, only the page buttons are taken over. The connection starts there, and so does the first visit to ' +
-			'a mode. No effect with Page buttons set to None.',
+			'function, only the page buttons are taken over. The connection starts there (User mode with a Home page ' +
+			'starts on the home page), and so does the first visit to a mode. No effect with Page buttons set to None.',
 		default: DEFAULT_CONNECTION_CONFIG.compactWingPage,
 		isVisibleExpression: IS_COMPACT,
 	},
@@ -348,7 +359,8 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		tooltip:
 			'Two WING Compact buttons that flip pages: the top or the bottom button of each set. The left one goes to ' +
 			"the previous page, the right one to the next, within the mode's pages. They are not on the Companion grid, " +
-			'so a page has 14 buttons. In Main/Matrix mode only the top ones exist.',
+			'so a page has 14 buttons. Main/Matrix has only the top row: with Bottom it has no page buttons. None: all ' +
+			'16 buttons are on the grid, and pages change only from Companion.',
 		default: DEFAULT_CONNECTION_CONFIG.compactPageButtons,
 		choices: COMPACT_PAGE_BUTTONS.map((b) => ({ id: b.id, label: b.label })),
 		isVisibleExpression: IS_COMPACT,
@@ -389,7 +401,9 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		id: 'restoreOnClose',
 		type: 'checkbox',
 		label: 'Restore when closed',
-		tooltip: 'Put back the original button settings on the WING when the surface is closed.',
+		tooltip:
+			'Put back the original settings of the controls taken over when the connection stops: removed, disabled, ' +
+			'restarted by a Save, or Companion shuts down cleanly.',
 		default: DEFAULT_CONNECTION_CONFIG.restoreOnClose,
 		isVisibleExpression: IS_ADVANCED,
 	},
@@ -699,7 +713,7 @@ export function setupProblems(config: ConnectionConfig): string[] {
 	}
 	if (config.homeLayer === null && home !== null) {
 		problems.push(
-			`Home page ${home} has no Home layer to show it on the WING, so the surface leaves it like any page outside the acts.`,
+			`Home page ${home} has no Home layer to show it on the console, so a page change onto it is pulled back like any page outside the acts.`,
 		)
 	}
 	return problems
@@ -730,8 +744,20 @@ export interface SurfaceConfig {
 export const DEFAULT_SURFACE_CONFIG: SurfaceConfig = { writeNames: true, writeColors: true }
 
 export const SURFACE_CONFIG_FIELDS: SomeCompanionInputField[] = [
-	{ id: 'writeNames', type: 'checkbox', label: 'Write button text as WING labels', default: true },
-	{ id: 'writeColors', type: 'checkbox', label: 'Write button colours to the WING', default: true },
+	{
+		id: 'writeNames',
+		type: 'checkbox',
+		label: 'Write button text as WING labels',
+		tooltip: "Write each Companion button's text as the WING control's name. Off: the WING keeps its own names.",
+		default: true,
+	},
+	{
+		id: 'writeColors',
+		type: 'checkbox',
+		label: 'Write button colours to the WING',
+		tooltip: "Light each column in its Companion button's colour. Off: the WING keeps its own colours.",
+		default: true,
+	},
 ]
 
 export function parseSurfaceConfig(raw: Record<string, unknown>): SurfaceConfig {

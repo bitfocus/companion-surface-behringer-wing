@@ -5,7 +5,7 @@ release: **C1** (with repeated presses), **C3** and **C2/Q1**. If time allows, i
 **C13**.
 The check definitions are in `docs/research-custom-control-surface.md` §5.
 
-C10, C11 and C12 need a WING Full or Rack. They are not part of this session.
+C10, C11 and C12 need a WING or WING Rack. They are not part of this session.
 
 Only a person runs this session. Agents do not connect to the console.
 
@@ -33,6 +33,8 @@ Only a person runs this session. Agents do not connect to the console.
    | Use User mode, First page, Last page        | on, `10`, `10`                         |
    | Use DCA mode, First page, Last page         | on, `11`, `11`                         |
    | Use Main/Matrix mode, First page, Last page | on, `12`, `12`                         |
+   | Acts                                        | empty                                  |
+   | Home page                                   | empty                                  |
    | Wrap around                                 | on (C3 step 7 expects it to wrap)      |
    | Start on the WING's own buttons             | off                                    |
    | Button grid                                 | `2 wide (as on the console)`           |
@@ -41,16 +43,20 @@ Only a person runs this session. Agents do not connect to the console.
    | Receive presses via                         | changes per check, see the table below |
    | MIDI channel                                | `16`                                   |
    | Restore when closed                         | on                                     |
+   | Take over only used buttons                 | off                                    |
 
    Each mode has one page (first page = last page), so the pages below are fixed: U = 10, D = 11, MM = 12.
 
-   **Receive presses via**, **MIDI channel** and **Restore when closed** are shown only when **Show advanced
-   settings** is ticked.
+   **Receive presses via**, **MIDI channel**, **Restore when closed** and **Take over only used buttons** are shown
+   only when **Show advanced settings** is ticked.
 
    On a WING or WING Rack, there are no modes: type the layers in **Layers** instead, for example `1-3`, and set
    **First page** to `10` (layer 1 = page 10, layer 2 = page 11, layer 3 = page 12).
 
-   In **Surfaces**, open the surface settings and allow page changes.
+   In **Surfaces**, open the surface settings and tick **Follows the layer selected on the WING**.
+
+   Changing **Receive presses via** (between checks) restarts the connection: the controls are given back and taken
+   over again, and the setup check runs again.
 
 6. **Labels.** On pages 10, 11 and 12, give each Companion button a short text, for example `U-b1` … `U-b16` on
    page 10. The text is written to the WING LCD, so you can see which button is which.
@@ -86,9 +92,9 @@ Expected: each press gives `down /$ctl/user/U1/1/bu/val` and then `up /$ctl/user
 `127`.
 
 Also record what the `val` event carries on press and on release. Holding a Compact page button (ticket 16)
-assumes that press is `val` 127 and release is `val` 0, as the fake WING sends them; the 0.6 s hold is timed
-from the press to the release. If the release does not come as its own event, a hold cannot be told from a
-press: change `#onInput` in `src/surface.ts` and the decoder in `src/events/decoder.ts`.
+assumes that press is `val` 127 and release is `val` 0, as the fake WING sends them; a hold takes effect 0.6 s
+after the press unless the release came first. If the release does not come as its own event, every press
+becomes a hold: change `#onInput` in `src/surface.ts` and the decoder in `src/events/decoder.ts`.
 
 If the result is different:
 
@@ -207,11 +213,11 @@ character, a box, or nothing). Also the reply of each Get, and whether it is the
 
 If the result is different:
 
-| Result                                          | What to change                                                                                                                                                                         |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The arrows (`◀ ▶` or `← →`) show correctly      | The page-button labels from ticket 09 (`< PAGE 2` and `PAGE 4 >`) can use the arrows. This is a one-line change where those labels are made.                                           |
-| Some characters do not show, or the Get differs | `toWingName` in `src/console.ts` must replace those characters with ones that the WING can show (for example `ä` to `a`). Add the characters to "Known limits" in `companion/HELP.md`. |
-| Only plain ASCII shows                          | Keep the ASCII page-button labels. `toWingName` must replace all characters that are not ASCII.                                                                                        |
+| Result                                          | What to change                                                                                                                                                                              |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The arrows (`◀ ▶` or `← →`) show correctly      | The page-button labels (`pageButtonDisplay` in `src/wing/display.ts`: `< PAGE 2`, `PAGE 4 >`, `< WING`, `WING >`, `ACT n >`, `USER >`) can use the arrows.                                  |
+| Some characters do not show, or the Get differs | `toWingName` in `src/wing/display.ts` must replace those characters with ones that the WING can show (for example `ä` to `a`). Add the characters to "Known limits" in `companion/HELP.md`. |
+| Only plain ASCII shows                          | Keep the ASCII page-button labels. `toWingName` must replace all characters that are not ASCII.                                                                                             |
 
 ## C2/Q1: native TCP events alongside the Wing module
 
@@ -243,8 +249,8 @@ If the result is different:
 
 ## After the session
 
-1. Delete the surface connection. With **Restore when closed** on, the plugin writes back the
-   original modes, names and colours. Check two buttons on the console.
+1. Delete the surface connection. After about 1 second, with **Restore when closed** on, the plugin writes back
+   the original modes, names and colours. Check two buttons on the console.
 2. If anything looks wrong, load the show or snapshot that you saved.
 3. Enable the Wing module connection again, if you disabled it.
 
@@ -261,7 +267,7 @@ If the result is different:
 | C2/Q1      |                                    |                                                    | `src/events/native/`, `eventSource` in `src/config.ts`, HELP "Receiving presses"        |
 | C9         |                                    |                                                    | `readActiveViewNow`, `#writeColumn` (`src/console.ts`)                                  |
 | C5         |                                    | colour per `col` 1..18:                            | `PALETTE` (`src/wing/palette.ts`), HELP "Known limits"                                  |
-| C13        |                                    | LCD and Get for `◀ ▶ ← → « » ä é < >`:             | page-button labels (ticket 09), `toWingName` (`src/console.ts`), HELP "Known limits"    |
+| C13        |                                    | LCD and Get for `◀ ▶ ← → « » ä é < >`:             | `pageButtonDisplay`, `toWingName` (`src/wing/display.ts`), HELP "Known limits"          |
 
 Also write down: the date, the build you tested (`.tgz` version or commit), the Companion version and the console
 firmware.
