@@ -1403,7 +1403,7 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 		wing.stop()
 	})
 
-	it('holding back on the WING page shows the menu: one grey button per set, the current one lit, the rest left alone', async () => {
+	it('holding back on the WING page shows the menu: one grey button per set, the current one lit, the rest blank', async () => {
 		await start()
 		await waitFor(() => companion.page === 21 && labels().join() === 'HOLD HOME,Opener >')
 		await settle()
@@ -1414,8 +1414,12 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 		expect(value('U1/2/col')).toBe(value('U4/4/col'))
 		expect(value('U1/1/led')).toBe('1')
 		expect(value('U1/2/led')).toBe('0')
-		expect(value('U1/3/bu/mode')).toBe('MUTE')
-		expect(name('U1/3')).toBe('Orig 3')
+		await waitFor(() => name('U1/3') === '' && name('U2/4') === '')
+		for (const free of ['U1/3', 'U2/4', 'U4/2']) {
+			expect(value(`${free}/bu/mode`), free).toBe('MIDICCP')
+			expect(value(`${free}/col`), free).toBe('18')
+			expect(value(`${free}/led`), free).toBe('0')
+		}
 		expect(companion.page).toBe(21)
 	}, 10000)
 
@@ -1427,6 +1431,15 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 		await waitFor(() => name('U1/1') === 'Opener')
 		await settle()
 	}
+
+	it('a press on a free button does nothing and never reaches Companion', async () => {
+		await onMenu()
+		tap('U1/3')
+		await new Promise((r) => setTimeout(r, 300))
+		expect(name('U1/1')).toBe('Opener')
+		expect(companion.page).toBe(21)
+		expect(companion.calls.filter((c) => c.startsWith('down') || c.startsWith('up'))).toEqual([])
+	}, 15000)
 
 	it('a press on a set enters it at its first page, gives the menu back, and never reaches Companion', async () => {
 		await onMenu()
@@ -1447,6 +1460,7 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 		expect(name('U1/1')).toBe('Opener')
 		tap('U4/4')
 		await waitFor(() => labels().join() === 'HOLD HOME,Opener >' && name('U1/1') === 'Orig 1')
+		await waitFor(() => name('U1/3') === 'Orig 3' && value('U1/3/bu/mode') === 'MUTE')
 		expect(companion.page).toBe(21)
 	}, 15000)
 
@@ -1481,6 +1495,9 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 		expect(name('U1/1')).toBe('Orig 1')
 		expect(value('U1/1/col')).toBe('3')
 		expect(value('U1/1/bu/mode')).toBe('MUTE')
+		expect(name('U1/3')).toBe('Orig 3')
+		expect(value('U1/3/col')).toBe('3')
+		expect(value('U1/3/bu/mode')).toBe('MUTE')
 	}, 15000)
 
 	it('without the WING page, starts on the menu', async () => {

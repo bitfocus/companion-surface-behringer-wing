@@ -935,8 +935,10 @@ function consoleValue(path: string, value: string): string | number {
 
 function menuLabel(c: ConnectionConfig, bankId: string, bankIndex: number, column: number, part: ControlPart) {
 	if (!hasSetMenu(c) || !bankId.startsWith('U')) return undefined
-	const set = compactSetMenu(c.compactPageButtons).setAt({ bankIndex, column, part }, c.sets.length)
-	return set === undefined ? undefined : toWingName(setNames(c)[set])
+	const menu = compactSetMenu(c.compactPageButtons)
+	const slot = menu.setAt({ bankIndex, column, part }, menu.capacity)
+	if (slot === undefined) return undefined
+	return slot < c.sets.length ? toWingName(setNames(c)[slot]) : ''
 }
 
 function pageFits(c: ConnectionConfig, console_: WingConsole, page: number): boolean {

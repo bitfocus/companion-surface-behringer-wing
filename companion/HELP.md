@@ -216,14 +216,16 @@ On the WING Compact, **Sets** and the set menu apply to **User mode** only. DCA 
   buttons, labelled with the set's name or `SET n`, in light grey, with the current set's light on. One press enters
   that set at its first page. The right page button shows the current set's name (`Opener >`) and goes back to it;
   the left one has no label and does nothing. The menu writes its labels and grey even with **Write button colours
-  to the WING** off, and gives those buttons back when it is left and when the connection stops. Buttons without a
-  set keep the engineer's own function. A Companion jump to a page of a set enters that set; a jump to any other
+  to the WING** off. Every other button except the page buttons is blank on the menu: no label, neutral grey, light
+  off, and a press on it does nothing, so nothing of the WING's own shows through. The menu gives all its buttons
+  back when it is left and when the connection stops. A Companion jump to a page of a set enters that set; a jump to any other
   page is pulled back to the menu. Without **Start on the WING's own buttons**, the connection starts on the menu.
   The menu has room for 14 sets (16 with **Page buttons** None); further sets are left off it, with a warning, and
   Companion jumps still reach them.
-  Example: **Sets** `Opener 11-15, Headliner 21-25, Encore 40`, **Start on the WING's own buttons** ticked. The
-  connection starts on Opener's WING page (`HOLD HOME`, `Opener >`). Holding the left button shows the set menu:
-  `Opener` (lit), `Headliner` and `Encore`; pressing `Headliner` goes to page 21.
+
+Example: **Sets** `Opener 11-15, Headliner 21-25, Encore 40`, **Start on the WING's own buttons** ticked. The
+connection starts on Opener's WING page (`HOLD HOME`, `Opener >`). Holding the left button shows the set menu:
+`Opener` (lit), `Headliner` and `Encore`; pressing `Headliner` goes to page 21.
 
 ### When the layers or sets are wrong
 
