@@ -159,8 +159,36 @@ describe('saving a remote connection', () => {
 			await companion.save('c1', { ...stored, compactUser: true })
 			await waitFor(() => warnings.some((w) => w.includes('add it again')))
 			const warning = warnings.find((w) => w.includes('add it again'))!
-			expect(warning).toContain('"First page", "Last page", "Page buttons"')
+			expect(warning).toContain('"User mode First page", "User mode Last page", "Page buttons"')
 		} finally {
+			delete global_.SURFACE_LOGGER
+		}
+	})
+
+	it("names the WING Compact's page settings by mode, so a WING connection does not seem to lack its own First page", async () => {
+		const warnings: string[] = []
+		const global_ = globalThis as { SURFACE_LOGGER?: unknown }
+		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
+			if (level === 'warn') warnings.push(message)
+		}
+		const {
+			compactUserFirstPage: _a,
+			compactUserLastPage: _b,
+			compactDcaFirstPage: _c,
+			compactDcaLastPage: _d,
+			compactMainFirstPage: _e,
+			compactMainLastPage: _f,
+			...stored
+		} = defaultConnectionOptions()
+		try {
+			await WingPlugin.remote!.startConnections([
+				{ connectionId: 'c6', config: { ...stored, model: 'full', address: '127.0.0.9', startPage: 20 } },
+			])
+			const warning = warnings.find((w) => w.includes('add it again'))!
+			expect(warning).not.toContain('"First page"')
+			expect(warning).toContain('"User mode First page", "User mode Last page", "DCA mode First page"')
+		} finally {
+			await WingPlugin.remote!.stopConnections(['c6'])
 			delete global_.SURFACE_LOGGER
 		}
 	})
@@ -177,7 +205,7 @@ describe('saving a remote connection', () => {
 				{ connectionId: 'c2', config: { ...full, acts: '11-15, abc, 14-18' } },
 			])
 			expect(warnings).toEqual([
-				'c2: Act "abc" is not a page or a range such as 11-15, so it is ignored.',
+				'c2: Act "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
 				'c2: Act "14-18" overlaps act 11-15, so it is ignored.',
 			])
 			warnings.length = 0
@@ -200,7 +228,14 @@ describe('saving a remote connection', () => {
 		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
 			if (level === 'warn') warnings.push(message)
 		}
-		const full = { ...defaultConnectionOptions(), model: 'full', address: '127.0.0.9', layers: '1-4', homePage: '1' }
+		const full = {
+			...defaultConnectionOptions(),
+			model: 'full',
+			address: '127.0.0.9',
+			layers: '1-4',
+			startPage: 10,
+			homePage: '1',
+		}
 		try {
 			await WingPlugin.remote!.startConnections([{ connectionId: 'c3', config: { ...full, homeLayer: '4' } }])
 			expect(warnings).toEqual([
@@ -211,6 +246,25 @@ describe('saving a remote connection', () => {
 			expect(warnings).toEqual([])
 		} finally {
 			await WingPlugin.remote!.stopConnections(['c3'])
+			delete global_.SURFACE_LOGGER
+		}
+	})
+
+	it('logs a Home page or Home layer it cannot read, as it does for Layers and Acts', async () => {
+		const warnings: string[] = []
+		const global_ = globalThis as { SURFACE_LOGGER?: unknown }
+		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
+			if (level === 'warn') warnings.push(message)
+		}
+		const full = { ...defaultConnectionOptions(), model: 'full', address: '127.0.0.9', layers: '1-4' }
+		try {
+			await WingPlugin.remote!.startConnections([
+				{ connectionId: 'c5', config: { ...full, homePage: '1.5', homeLayer: '17' } },
+			])
+			expect(warnings.filter((w) => w.includes('Home page'))).toHaveLength(1)
+			expect(warnings.filter((w) => w.includes('Home layer'))).toHaveLength(1)
+		} finally {
+			await WingPlugin.remote!.stopConnections(['c5'])
 			delete global_.SURFACE_LOGGER
 		}
 	})
