@@ -1,7 +1,8 @@
 # Console session runbook (WING Compact)
 
 A checklist for one session at the WING Compact (FW 3.1.1, 192.168.1.10). It answers the checks that block the
-release: **C1** (with repeated presses), **C3** and **C2/Q1**. If time allows, it also does **C9** and **C5**.
+release: **C1** (with repeated presses), **C3** and **C2/Q1**. If time allows, it also does **C9**, **C5** and
+**C13**.
 The check definitions are in `docs/research-custom-control-surface.md` §5.
 
 C10, C11 and C12 need a WING Full or Rack. They are not part of this session.
@@ -47,9 +48,10 @@ Only a person runs this session. Agents do not connect to the console.
 | C3    | `OSC Subscription (exclusive)` | disabled                         |
 | C9    | `OSC Subscription (exclusive)` | disabled                         |
 | C5    | `OSC Subscription (exclusive)` | disabled                         |
+| C13   | `OSC Subscription (exclusive)` | disabled                         |
 | C2/Q1 | `Native TCP (experimental)`    | enabled, connected to the WING   |
 
-Do C1, C3, C9 and C5 first. Do C2 last, because it needs a different setup.
+Do C1, C3, C9, C5 and C13 first. Do C2 last, because it needs a different setup.
 
 ## C1: press over OSC, and repeated presses
 
@@ -140,6 +142,30 @@ If the result is different: change the `rgb` values (or the order) in `PALETTE` 
 index is off by one, change how `#writeColumn` in `src/console.ts` writes `col`. Also update the "Known limits"
 bullet about colours in `companion/HELP.md`.
 
+## C13 (optional): special characters in names
+
+Setup: as for C1. Set the console's mode to **USER**. Do not change the text of the Companion button on page 10
+that is at `U1/1` during this check. If you change it, the plugin writes its own name to the button again.
+
+The tool must send the name as a UTF-8 string. A name has at most 16 characters (`MAX_NAME_LENGTH` in
+`src/wing/banks.ts`), so the characters are in two names.
+
+1. Send `/$ctl/user/U1/1/bu/name` with the string `◀ ▶ ← → « »`.
+2. Look at the LCD above the button that shows `U1/1`. Take a photo if you can.
+3. Get `/$ctl/user/U1/1/bu/name`. Write down the reply, and its bytes if the tool shows them.
+4. Do steps 1 to 3 again with the string `ä é < >`.
+
+Record: for each of the ten characters `◀ ▶ ← → « » ä é < >`, what the LCD shows (the character, another
+character, a box, or nothing). Also the reply of each Get, and whether it is the same as the string you sent.
+
+If the result is different:
+
+| Result                                          | What to change                                                                                                                                                                         |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The arrows (`◀ ▶` or `← →`) show correctly      | The page-button labels from ticket 09 (`< PAGE` and `PAGE 2/5 >`) can use the arrows. This is a one-line change where those labels are made.                                           |
+| Some characters do not show, or the Get differs | `toWingName` in `src/console.ts` must replace those characters with ones that the WING can show (for example `ä` to `a`). Add the characters to "Known limits" in `companion/HELP.md`. |
+| Only plain ASCII shows                          | Keep the ASCII page-button labels. `toWingName` must replace all characters that are not ASCII.                                                                                        |
+
 ## C2/Q1: native TCP events alongside the Wing module
 
 Setup: enable the Behringer Wing module connection to `192.168.1.10`, and check that it is connected. Move a fader
@@ -188,6 +214,7 @@ If the result is different:
 | C2/Q1      |                                    |                                                    | `src/events/native/`, `eventSource` in `src/config.ts`, HELP "Receiving presses"        |
 | C9         |                                    |                                                    | `readActiveViewNow`, `#writeColumn` (`src/console.ts`)                                  |
 | C5         |                                    | colour per `col` 1..12:                            | `PALETTE` (`src/wing/palette.ts`), HELP "Known limits"                                  |
+| C13        |                                    | LCD and Get for `◀ ▶ ← → « » ä é < >`:             | page-button labels (ticket 09), `toWingName` (`src/console.ts`), HELP "Known limits"    |
 
 Also write down: the date, the build you tested (`.tgz` version or commit), the Companion version and the console
 firmware.
