@@ -83,6 +83,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#listener: InputListener | null = null
 
 	#claims: ControlClaims | null = null
+	/** Set aside while a console of another type answers, for when the configured one comes back */
+	#parked: {
+		claims: ControlClaims
+		views: View[]
+		written: Map<string, ColumnWritten>
+		onWingPage: Set<string>
+	} | null = null
 	/** The plugin's own, so always used */
 	#pageButtonPaths = new Set<string>()
 	readonly #awaitingDraw = new Set<string>()
@@ -373,6 +380,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}
 
 		const banks = views.flatMap((v) => v.banks)
+		if (this.#parked && !this.#claims) {
+			this.#claims = this.#parked.claims
+			this.#views = this.#parked.views
+			this.#onWingPage = this.#parked.onWingPage
+			for (const [path, written] of this.#parked.written) this.#written.set(path, written)
+		}
+		this.#parked = null
 		// After a reconnect the same claims go on, so they keep the originals and know what was taken over
 		const resumed = this.#claims !== null && this.#views.map((v) => v.id).join() === views.map((v) => v.id).join()
 		if (!resumed) {
@@ -477,6 +491,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#refuse(): void {
 		this.#client.dropUnconfirmed()
 		this.#stopSource()
+		if (this.#claims) {
+			const written = new Map(this.#written)
+			this.#parked = { claims: this.#claims, views: this.#views, written, onWingPage: this.#onWingPage }
+		}
 		this.#claims = null
 		this.#onWingPage = new Set()
 		this.#claimedValPaths = new Set()

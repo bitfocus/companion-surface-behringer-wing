@@ -1339,6 +1339,28 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
 	}, 25000)
 
+	it('Compact replaced by a full WING for a while and back: closing still restores the originals', async () => {
+		await connect(
+			{ ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' },
+			{ model: 'compact', views: ['U'], compactWingPage: false },
+		)
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')
+		const compact = wing
+		const port = compact.port
+		compact.stop()
+		await waitUntilLost()
+		const full = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		await full.start(port)
+		await waitFor(() => console_.info?.model === 'full', 8000)
+		full.stop()
+		await waitUntilLost()
+		await startAgain(compact, port)
+		await console_.stop()
+		expect(compact.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+		expect(compact.values.get('/$ctl/user/U1/1/bu/name')).toBe('Orig 1')
+		expect(full.received.filter((m) => m.args.length > 0 && m.address.startsWith('/$ctl/user/'))).toEqual([])
+	}, 40000)
+
 	it('keeps a label the engineer changed during the drop as the original', async () => {
 		await connect()
 		const layer1 = views[0].banks[0]
