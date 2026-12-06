@@ -26,8 +26,9 @@ Open the printed URL (default http://127.0.0.1:8080/). In Companion, add a remot
 - Console: the `--model` you passed (`wing-compact` = WING Compact, `ngc-full` = WING, `wing-rack` = WING Rack)
 - IP address: `127.0.0.1`
 - Layers (full-size or Rack): type for example `1-2`; Views to use (Compact): tick for example User and DCA
-- How to receive button presses: OSC Subscription
-- OSC port: `2223`, or the `--port` you passed
+- Tick **Show advanced settings**, then:
+  - Receive presses via: OSC Subscription
+  - OSC port: `2223`, or the `--port` you passed
 
 On the Compact, the page draws the 16 buttons in two sets of 8. The USER, DCA and MAIN tabs set the console's custom control view (`/$ctl/cfg/cscmode`), which decides which banks the buttons drive. Which bank sits on which button is an assumption still to be checked on a real console.
 

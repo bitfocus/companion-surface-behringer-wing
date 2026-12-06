@@ -21,12 +21,16 @@ Needs Companion 5.1 or later.
    Other layers keep their own custom controls. If no layer is chosen, the plugin logs a warning and claims
    nothing.
 
-4. Set **Companion page of the first layer**, for example `10`. The layers are sorted by number: the lowest
+4. Set **First page**, the Companion page of the first layer, for example `10`. The layers are sorted by number: the lowest
    goes on that page, the next on the page after, and so on. `9, 1-4` with page 10 puts layer 1 on page 10,
    layer 4 on page 13 and layer 9 on page 14. On a Compact the order is User, DCA, Main/Matrix.
 5. The console appears as one surface. In **Surfaces**, open its settings and **allow page changes**: the
    surface then follows the layer selected on the WING to its page. Without that it stays on one page and
    logs a warning.
+
+Each setting has a **?** hint that explains it. The settings you rarely need are hidden: tick **Show advanced
+settings** to see **Receive presses via**, **MIDI channel**, **Restore when closed**, **OSC port** and **Native
+port** (Native port only when presses are received via Native TCP).
 
 ## The grid
 
@@ -57,8 +61,8 @@ on a WING or WING Rack (console checks C10 and C11).
 ### WING Compact
 
 The 16 buttons are two vertical sets of 8. In **USER** mode, the left set is U1/1 … U1/4 then U2/1 … U2/4 from top
-to bottom, and the right set is U3 and U4 the same way. Choose the Companion grid with **WING Compact: button grid
-in Companion** (shown when **Console** is WING Compact):
+to bottom, and the right set is U3 and U4 the same way. Choose the Companion grid with **Button grid** (shown when
+**Console** is WING Compact):
 
 ```
 On the console      8 wide × 2 high (default)
@@ -94,18 +98,20 @@ fit the other:
 
 ## What it changes on the console
 
-- Every button in a used bank is switched to **MIDI CC (push)** on the chosen MIDI channel (16 by default), and
+- Every button in a used bank is switched to **MIDI CC (push)** on the **MIDI channel** (16 by default), and
   every encoder to **MIDI CC**. This is how the WING reports a press over the network. The buttons also send
   real MIDI on that channel, so pick a channel nothing listens to.
 - Button names, the column colour and the column LED are overwritten.
 - These settings are part of the WING show. A snapshot recall can undo them; the surface notices within
   10 seconds and claims the buttons again.
-- With **Restore the original button settings** on (the default), the original modes, names and colours are
+- With **Restore when closed** on (the default), the original modes, names and colours are
   written back when the connection is removed or Companion shuts down cleanly. After a crash they are not.
 - The WING has one colour and LED per column, not per button: the upper button's colour is used.
   Black turns the LED off.
 
 ## Receiving presses
+
+Choose with **Receive presses via** (under **Show advanced settings**).
 
 - **OSC Subscription (exclusive)**: reliable. The WING allows only one OSC subscriber, so **disable the
   Behringer Wing module's connection to the same console**, or both will miss events.
