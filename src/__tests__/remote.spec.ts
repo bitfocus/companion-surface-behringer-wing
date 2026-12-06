@@ -193,7 +193,7 @@ describe('saving a remote connection', () => {
 		}
 	})
 
-	it('logs each setup problem, on start and on a live change of Acts, not on a Save that changes nothing of it', async () => {
+	it('logs each setup problem, on start and on a live change of Sets, not on a Save that changes nothing of it', async () => {
 		const warnings: string[] = []
 		const global_ = globalThis as { SURFACE_LOGGER?: unknown }
 		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
@@ -202,18 +202,18 @@ describe('saving a remote connection', () => {
 		const full = { ...defaultConnectionOptions(), model: 'full', address: '127.0.0.9', layers: '1-4' }
 		try {
 			await WingPlugin.remote!.startConnections([
-				{ connectionId: 'c2', config: { ...full, acts: '11-15, abc, 14-18' } },
+				{ connectionId: 'c2', config: { ...full, sets: '11-15, abc, 14-18' } },
 			])
 			expect(warnings).toEqual([
-				'c2: Act "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
-				'c2: Act "14-18" overlaps act 11-15, so it is ignored.',
+				'c2: Set "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+				'c2: Set "14-18" overlaps set 11-15, so it is ignored.',
 			])
 			warnings.length = 0
-			await WingPlugin.remote!.startConnections([{ connectionId: 'c2', config: { ...full, acts: '11-15, 15-16' } }])
-			expect(warnings).toEqual(['c2: Act "15-16" overlaps act 11-15, so it is ignored.'])
+			await WingPlugin.remote!.startConnections([{ connectionId: 'c2', config: { ...full, sets: '11-15, 15-16' } }])
+			expect(warnings).toEqual(['c2: Set "15-16" overlaps set 11-15, so it is ignored.'])
 			warnings.length = 0
 			await WingPlugin.remote!.startConnections([
-				{ connectionId: 'c2', config: { ...full, acts: '11-15, 15-16', startPage: 3 } },
+				{ connectionId: 'c2', config: { ...full, sets: '11-15, 15-16', startPage: 3 } },
 			])
 			expect(warnings).toEqual([])
 		} finally {
@@ -250,7 +250,7 @@ describe('saving a remote connection', () => {
 		}
 	})
 
-	it('logs a Home page or Home layer it cannot read, as it does for Layers and Acts', async () => {
+	it('logs a Home page or Home layer it cannot read, as it does for Layers and Sets', async () => {
 		const warnings: string[] = []
 		const global_ = globalThis as { SURFACE_LOGGER?: unknown }
 		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
@@ -285,8 +285,8 @@ describe('saving a remote connection', () => {
 		}
 	})
 
-	it('applies a changed live setting (Acts, Home page, Wrap around) on Save without closing the surface', async () => {
-		await companion.save('c1', { ...config, acts: '21-25', homePage: '1', compactWrap: true })
+	it('applies a changed live setting (Sets, Home page, Wrap around) on Save without closing the surface', async () => {
+		await companion.save('c1', { ...config, sets: '21-25', homePage: '1', compactWrap: true })
 		await new Promise((r) => setTimeout(r, 300))
 		expect(companion.log).not.toContain('closed wing-S0001')
 	})

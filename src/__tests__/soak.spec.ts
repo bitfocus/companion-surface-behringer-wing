@@ -222,7 +222,7 @@ export function randomScenario(rng: Rng): Scenario {
 		raw.startPage = rng.int(1, 30)
 		if (rng.chance(0.4)) raw.homeLayer = String(rng.int(9, 16))
 	}
-	if (rng.chance(0.5)) raw.acts = randomActs(rng)
+	if (rng.chance(0.5)) raw.sets = randomSets(rng)
 	if (rng.chance(0.5)) raw.homePage = String(rng.int(1, 9))
 
 	const wing: Record<string, string> = {}
@@ -255,15 +255,15 @@ export function randomScenario(rng: Rng): Scenario {
 	}
 }
 
-function randomActs(rng: Rng): string {
-	const acts: string[] = []
+function randomSets(rng: Rng): string {
+	const sets: string[] = []
 	let first = rng.int(10, 20)
 	for (let i = rng.int(1, 3); i > 0; i--) {
 		const last = first + rng.int(0, 4)
-		acts.push(first === last ? String(first) : `${first}-${last}`)
+		sets.push(first === last ? String(first) : `${first}-${last}`)
 		first = last + rng.int(1, 8)
 	}
-	return acts.join(', ')
+	return sets.join(', ')
 }
 
 function randomButton(rng: Rng, page: number, id: string): Button {
@@ -377,7 +377,7 @@ function viewCandidates(s: Scenario, rng: Rng): number[] {
 function pageCandidates(s: Scenario, rng: Rng): number[] {
 	const config = parseConnectionConfig(s.raw)
 	const pages = [rng.int(1, 99), rng.int(1, 99)]
-	for (const act of config.acts) pages.push(act.first, act.last, rng.int(act.first, act.last))
+	for (const set of config.sets) pages.push(set.first, set.last, rng.int(set.first, set.last))
 	if (config.homePage !== null) pages.push(config.homePage, config.homePage)
 	if (config.model === 'compact') {
 		for (const range of Object.values(config.compactPages)) pages.push(range.first, range.last ?? range.first + 3)
@@ -389,7 +389,7 @@ function pageCandidates(s: Scenario, rng: Rng): number[] {
 
 function randomConfigPatch(rng: Rng, s: Scenario): Raw {
 	const which = rng.int(0, 7)
-	if (which === 0) return { acts: rng.chance(0.3) ? '' : randomActs(rng) }
+	if (which === 0) return { sets: rng.chance(0.3) ? '' : randomSets(rng) }
 	if (which === 1) return { homePage: rng.chance(0.3) ? '' : String(rng.int(1, 12)) }
 	if (s.model !== 'compact') return { startPage: rng.int(1, 30) }
 	if (which === 2) return { compactWrap: rng.chance(0.5) }
@@ -730,7 +730,7 @@ export async function run(
 				fail(
 					`page-mismatch`,
 					step,
-					`Companion is on page ${host.page}, which is not a page of view ${console_.views[console_.activeView!]?.id} (${JSON.stringify(c.acts)}, home ${c.homePage})`,
+					`Companion is on page ${host.page}, which is not a page of view ${console_.views[console_.activeView!]?.id} (${JSON.stringify(c.sets)}, home ${c.homePage})`,
 				)
 		}
 		// Labels of taken controls are Companion's current draw
@@ -933,16 +933,16 @@ function pageFits(c: ConnectionConfig, console_: WingConsole, page: number): boo
 	const view = console_.views[index]
 	if (c.model === 'compact') {
 		const ranges = [c.compactPages[view.id]]
-		if (view.id === 'U') ranges.push(...c.acts.map((a) => ({ first: a.first, last: a.last as number | null })))
+		if (view.id === 'U') ranges.push(...c.sets.map((a) => ({ first: a.first, last: a.last as number | null })))
 		if (view.id === 'U' && c.homePage !== null) ranges.push({ first: c.homePage, last: c.homePage })
 		return ranges.some((r) => r && page >= r.first && (r.last === null || page <= Math.max(r.first, r.last)))
 	}
 	if (view.id === c.homeLayer) return c.homePage === null || page === c.homePage
 	const n = c.views.indexOf(view.id)
-	if (c.acts.length === 0) return page === c.startPage + n
-	// A layer with no page in the current act (which the harness cannot see) is left on any page
-	if (c.acts.some((a) => a.first + n > a.last)) return true
-	return c.acts.some((a) => page === a.first + n)
+	if (c.sets.length === 0) return page === c.startPage + n
+	// A layer with no page in the current set (which the harness cannot see) is left on any page
+	if (c.sets.some((a) => a.first + n > a.last)) return true
+	return c.sets.some((a) => page === a.first + n)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1305,7 +1305,7 @@ describe('soak findings', () => {
 		expect(messages(violations)).toEqual([])
 	})
 
-	it('F7: a button given back while held (an Acts change leaves its layer without a page) is released in Companion', async () => {
+	it('F7: a button given back while held (an Sets change leaves its layer without a page) is released in Companion', async () => {
 		fakeTime()
 		const s = scenarioOf(
 			'full',
@@ -1316,7 +1316,7 @@ describe('soak findings', () => {
 		const { violations } = await run(s, [
 			{ t: 'settle' },
 			{ t: 'edge', bankIndex: 0, column: 1, part: 'bu', down: true },
-			{ t: 'config', patch: { acts: '1' } },
+			{ t: 'config', patch: { sets: '1' } },
 			{ t: 'edge', bankIndex: 0, column: 1, part: 'bu', down: false },
 			{ t: 'settle' },
 		])

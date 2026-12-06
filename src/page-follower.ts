@@ -18,8 +18,8 @@ export interface PageRange {
 	hold?: PageHold
 	/** A page before the first page (and the WING page): paging back goes there even without wrapping, never past it */
 	home?: number
-	/** The current act's position in the Acts list, from 1, to name it on home */
-	act?: number
+	/** The current set's position in the Sets list, from 1, to name it on home */
+	set?: number
 }
 
 export type PageHold = 'ends' | 'none' | { jump: number }

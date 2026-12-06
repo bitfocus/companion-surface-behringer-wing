@@ -20,7 +20,7 @@ import {
 	type SetTimer,
 } from './page-follower.js'
 import {
-	actOf,
+	setOf,
 	COMPACT_USER,
 	DEFAULT_SURFACE_CONFIG,
 	homeViewOf,
@@ -41,8 +41,8 @@ const HOLD_MS = 600
 const pageButtonKey = (bankId: string, column: number) => `${bankId}/${column}`
 
 interface SurfaceMemory {
-	act: number
-	acts: string
+	set: number
+	sets: string
 	pages: PageMemory
 }
 
@@ -68,8 +68,8 @@ export class WingSurface implements SurfaceInstance {
 	readonly #heldPageButtons = new Map<string, { view: number; cancelHold: () => void }>()
 	readonly #setTimer: SetTimer
 	#config: SurfaceConfig = DEFAULT_SURFACE_CONFIG
-	#actIndex = 0
-	#acts: string
+	#setIndex = 0
+	#sets: string
 	#wingPages: string | undefined
 	#resumed = false
 	#detach: (() => void) | undefined
@@ -89,7 +89,7 @@ export class WingSurface implements SurfaceInstance {
 		this.#context = context
 		this.#logger = createModuleLogger(`Surface/${surfaceId}`)
 		this.#setTimer = setTimer
-		this.#acts = JSON.stringify(wing.config.acts)
+		this.#sets = JSON.stringify(wing.config.sets)
 		this.#pages = new PageFollower({
 			rangeOf: (view) => this.#rangeOf(view),
 			// WING and Rack take a control over only once its page is drawn, so draw every layer's page at start.
@@ -98,7 +98,7 @@ export class WingSurface implements SurfaceInstance {
 				wing.config.model === 'compact' || this.#resumed
 					? []
 					: wing.views.flatMap((_, view) => this.#rangeOf(view)?.first ?? []),
-			enter: (page) => this.#enterAct(page),
+			enter: (page) => this.#enterSet(page),
 			changePage: (forward) => this.#context.changePage(forward),
 			onStuck: () => {
 				this.#console.showPageLockWarning()
@@ -116,9 +116,9 @@ export class WingSurface implements SurfaceInstance {
 		const onLost = () => this.#context.disconnect(new Error('The WING stopped responding'))
 		const onView = (index: number | null) => this.#onViewChanged(index)
 		const onConfig = () => {
-			const acts = JSON.stringify(this.#console.config.acts)
-			if (acts !== this.#acts) this.#actIndex = 0
-			this.#acts = acts
+			const sets = JSON.stringify(this.#console.config.sets)
+			if (sets !== this.#sets) this.#setIndex = 0
+			this.#sets = sets
 			// onStuck does not fire again while the surface stays stuck
 			if (this.#pages.stuck) this.#console.showPageLockWarning()
 			this.#pages.realign()
@@ -156,7 +156,7 @@ export class WingSurface implements SurfaceInstance {
 	}
 
 	async close(): Promise<void> {
-		memories.set(this.#console, { act: this.#actIndex, acts: this.#acts, pages: this.#pages.memory })
+		memories.set(this.#console, { set: this.#setIndex, sets: this.#sets, pages: this.#pages.memory })
 		this.#detach?.()
 		this.#detach = undefined
 		for (const { cancelHold } of this.#heldPageButtons.values()) cancelHold()
@@ -204,15 +204,15 @@ export class WingSurface implements SurfaceInstance {
 	}
 
 	#rangeOf(view: number): PageRange | undefined {
-		return pageRangeOf(this.#console.config, view, this.#actIndex)
+		return pageRangeOf(this.#console.config, view, this.#setIndex)
 	}
 
 	/** The views' pages are taken over already, so there is nothing to scan */
 	#resume(): void {
 		const memory = memories.get(this.#console)
-		if (!memory || memory.acts !== this.#acts) return
+		if (!memory || memory.sets !== this.#sets) return
 		this.#resumed = true
-		this.#actIndex = memory.act
+		this.#setIndex = memory.set
 		this.#pages.remember(memory.pages)
 	}
 
@@ -237,22 +237,22 @@ export class WingSurface implements SurfaceInstance {
 	}
 
 	/**
-	 * WING and Rack: the home page selects the Home layer; a page in an act makes it the current act, and selects the
-	 * layer that shows the page. Compact: a page in an act makes it the current act while User mode is shown.
+	 * WING and Rack: the home page selects the Home layer; a page in a set makes it the current set, and selects the
+	 * layer that shows the page. Compact: a page in a set makes it the current set while User mode is shown.
 	 */
-	#enterAct(page: number): boolean {
+	#enterSet(page: number): boolean {
 		const config = this.#console.config
-		const act = actOf(config, page)
+		const set = setOf(config, page)
 		if (config.model === 'compact') {
 			const shown = this.#console.activeView
-			if (act === undefined || shown === null || config.views[shown] !== COMPACT_USER) return false
-			this.#actIndex = act
+			if (set === undefined || shown === null || config.views[shown] !== COMPACT_USER) return false
+			this.#setIndex = set
 			return true
 		}
 		if (page === config.homePage && this.#goHome()) return true
-		if (act === undefined) return false
-		this.#actIndex = act
-		const view = page - config.acts[act].first
+		if (set === undefined) return false
+		this.#setIndex = set
+		const view = page - config.sets[set].first
 		if (view >= config.views.length) return false
 		this.#console.selectView(view)
 		return true
@@ -260,7 +260,7 @@ export class WingSurface implements SurfaceInstance {
 
 	/**
 	 * The draws of the page a view goes to are written first, so the console takes over by them, not an older page's.
-	 * A view with no page in the current act is given back as a view on its WING page is.
+	 * A view with no page in the current set is given back as a view on its WING page is.
 	 */
 	#followWingPages(): void {
 		const views = this.#console.views.flatMap((_, index) =>

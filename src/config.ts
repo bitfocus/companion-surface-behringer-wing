@@ -25,11 +25,11 @@ export interface ConnectionConfig {
 	 */
 	views: string[]
 	ignoredLayers: string[]
-	/** WING and Rack, without acts: the Companion page of the first view; the n-th view goes on page (startPage + n - 1) */
+	/** WING and Rack, without sets: the Companion page of the first view; the n-th view goes on page (startPage + n - 1) */
 	startPage: number
-	/** WING and Rack: with acts, the n-th view goes on the current act's n-th page */
-	acts: Act[]
-	ignoredActs: IgnoredAct[]
+	/** WING and Rack: with sets, the n-th view goes on the current set's n-th page */
+	sets: PageSet[]
+	ignoredSets: IgnoredSet[]
 	homePage: number | null
 	ignoredHomePage: string | null
 	/** WING and Rack: shows the home page, as one more view after `views` */
@@ -62,8 +62,8 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	views: ['1'],
 	ignoredLayers: [],
 	startPage: 1,
-	acts: [],
-	ignoredActs: [],
+	sets: [],
+	ignoredSets: [],
 	homePage: null,
 	ignoredHomePage: null,
 	homeLayer: null,
@@ -112,13 +112,13 @@ export function firstViewChosen(model: WingModel): OptionsObject {
 }
 
 /**
- * One page per WING or Rack layer, a range per Compact mode. undefined: a layer past the end of the current act
- * (`act`, an index into `config.acts`), which has no page in it.
+ * One page per WING or Rack layer, a range per Compact mode. undefined: a layer past the end of the current set
+ * (`set`, an index into `config.sets`), which has no page in it.
  */
-export function pageRangeOf(config: ConnectionConfig, view: number, act = 0): PageRange | undefined {
+export function pageRangeOf(config: ConnectionConfig, view: number, set = 0): PageRange | undefined {
 	if (config.model === 'compact') {
 		const user = config.views[view] === COMPACT_USER
-		const current = user ? (config.acts[act] ?? config.acts[0]) : undefined
+		const current = user ? (config.sets[set] ?? config.sets[0]) : undefined
 		const pages = current ?? config.compactPages[config.views[view]] ?? { first: 1, last: null }
 		const hold: PageHold = config.compactHold === 'jump' ? { jump: config.compactHoldPages } : config.compactHold
 		return {
@@ -127,13 +127,13 @@ export function pageRangeOf(config: ConnectionConfig, view: number, act = 0): Pa
 			hold,
 			...(hasWingPage(config) ? { wingPage: true } : {}),
 			...(user && config.homePage !== null ? { home: config.homePage } : {}),
-			...(current ? { act: config.acts.indexOf(current) + 1 } : {}),
+			...(current ? { set: config.sets.indexOf(current) + 1 } : {}),
 		}
 	}
 	if (view === homeViewOf(config)) {
 		return config.homePage === null ? undefined : { first: config.homePage, last: config.homePage }
 	}
-	const current = config.acts[act] ?? config.acts[0]
+	const current = config.sets[set] ?? config.sets[0]
 	if (!current) {
 		const page = config.startPage + view
 		return page <= PAGE_COUNT ? { first: page, last: page } : undefined
@@ -142,15 +142,15 @@ export function pageRangeOf(config: ConnectionConfig, view: number, act = 0): Pa
 	return page <= current.last ? { first: page, last: page } : undefined
 }
 
-/** Acts and the home page apply to the Compact's User mode only. */
+/** Sets and the home page apply to the Compact's User mode only. */
 export const COMPACT_USER = 'U'
 
 export function homeViewOf(config: ConnectionConfig): number | undefined {
 	return config.homeLayer === null ? undefined : config.views.length
 }
 
-export function actOf(config: ConnectionConfig, page: number): number | undefined {
-	const index = config.acts.findIndex((a) => page >= a.first && page <= a.last)
+export function setOf(config: ConnectionConfig, page: number): number | undefined {
+	const index = config.sets.findIndex((a) => page >= a.first && page <= a.last)
 	return index < 0 ? undefined : index
 }
 
@@ -162,7 +162,7 @@ export function hasWingPage(config: ConnectionConfig): boolean {
 const IS_COMPACT = `$(options:model) == 'compact'`
 const IS_NOT_COMPACT = `$(options:model) != 'compact'`
 const IS_ADVANCED = `$(options:showAdvanced)`
-const HAS_NO_ACTS = `trim($(options:acts)) == ''`
+const HAS_NO_SETS = `trim($(options:sets)) == ''`
 
 export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	{
@@ -192,24 +192,24 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		isVisibleExpression: IS_NOT_COMPACT,
 	},
 	{
-		id: 'acts',
+		id: 'sets',
 		type: 'textinput',
-		label: 'Acts',
+		label: 'Sets',
 		tooltip:
-			'Blocks of Companion pages 1-99, one per act, for example 11-15, 21-25, 31-35. The chosen layers show the pages of ' +
-			'the current act: the first layer its first page, the second layer its second page, and so on. A page change ' +
-			'in Companion onto a page of an act makes that act current and selects the matching layer on the WING. ' +
-			'On the WING Compact, acts apply to User mode only: the current act replaces its First and Last page. ' +
+			'Blocks of Companion pages 1-99, one per set, for example 11-15, 21-25, 31-35. The chosen layers show the pages of ' +
+			'the current set: the first layer its first page, the second layer its second page, and so on. A page change ' +
+			'in Companion onto a page of a set makes that set current and selects the matching layer on the WING. ' +
+			'On the WING Compact, sets apply to User mode only: the current set replaces its First and Last page. ' +
 			'Leave empty to use First page instead.',
 		default: '',
 	},
 	{
-		id: 'actsHint',
+		id: 'setsHint',
 		type: 'static-text',
 		label: '',
 		value:
-			'Acts must not overlap or contain the home page. Any text in Acts hides First page, even text that is not ' +
-			'an act, and its default is then used; problems are listed in the log and shown as SETUP? on the console',
+			'Sets must not overlap or contain the home page. Any text in Sets hides First page, even text that is not ' +
+			'a set, and its default is then used; problems are listed in the log and shown as SETUP? on the console',
 	},
 	{
 		id: 'compactViewsInfo',
@@ -222,7 +222,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	},
 	...VIEW_CHECKBOXES.flatMap((c): SomeCompanionInputField[] => {
 		const used = `${IS_COMPACT} && $(options:${c.id})`
-		const ownPages = c.view === COMPACT_USER ? `${used} && ${HAS_NO_ACTS}` : used
+		const ownPages = c.view === COMPACT_USER ? `${used} && ${HAS_NO_SETS}` : used
 		const pages = DEFAULT_CONNECTION_CONFIG.compactPages[c.view]
 		return [
 			{
@@ -272,15 +272,15 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		default: DEFAULT_CONNECTION_CONFIG.startPage,
 		min: 1,
 		max: LAST_COMPANION_PAGE,
-		isVisibleExpression: `${IS_NOT_COMPACT} && ${HAS_NO_ACTS}`,
+		isVisibleExpression: `${IS_NOT_COMPACT} && ${HAS_NO_SETS}`,
 	},
 	{
 		id: 'homePage',
 		type: 'textinput',
 		label: 'Home page',
 		tooltip:
-			'A Companion page to go home to, for example 1, typically with one button per act that uses "Surface: Set to ' +
-			'page" to jump to the first page of the act. WING and WING Rack: shown on the Home layer, where the ' +
+			'A Companion page to go home to, for example 1, typically with one button per set that uses "Surface: Set to ' +
+			'page" to jump to the first page of the set. WING and WING Rack: shown on the Home layer, where the ' +
 			'connection starts. WING Compact: User mode only; User mode starts there, and holding the left page button ' +
 			'on the WING page (or the first page) goes there. Leave empty for none.',
 		default: '',
@@ -488,19 +488,19 @@ function listParts(text: string): string[] {
 		.filter((p) => p !== '')
 }
 
-export interface Act {
+export interface PageSet {
 	first: number
 	last: number
 }
 
-export type IgnoredAct = { act: string; reason: 'unreadable' } | { act: string; reason: 'overlaps'; other: string }
+export type IgnoredSet = { set: string; reason: 'unreadable' } | { set: string; reason: 'overlaps'; other: string }
 
-const actText = (act: Act) => (act.first === act.last ? String(act.first) : `${act.first}-${act.last}`)
+const setText = (set: PageSet) => (set.first === set.last ? String(set.first) : `${set.first}-${set.last}`)
 
-/** Read a typed act list such as `11-15, 21-25`. Acts keep the order typed; an act overlapping an earlier one is skipped. */
-export function parseActList(text: string): { acts: Act[]; ignored: IgnoredAct[] } {
-	const acts: Act[] = []
-	const ignored: IgnoredAct[] = []
+/** Read a typed set list such as `11-15, 21-25`. Sets keep the order typed; a set overlapping an earlier one is skipped. */
+export function parseSetList(text: string): { sets: PageSet[]; ignored: IgnoredSet[] } {
+	const sets: PageSet[] = []
+	const ignored: IgnoredSet[] = []
 	const page = (part: string | undefined) => {
 		const n = part !== undefined && /^\d+$/.test(part) ? Number(part) : NaN
 		return n >= 1 && n <= PAGE_COUNT ? n : null
@@ -510,17 +510,17 @@ export function parseActList(text: string): { acts: Act[]; ignored: IgnoredAct[]
 		const first = page(ends[0])
 		const last = ends.length === 1 ? first : ends.length === 2 ? page(ends[1]) : null
 		if (first === null || last === null || first > last) {
-			ignored.push({ act: part, reason: 'unreadable' })
+			ignored.push({ set: part, reason: 'unreadable' })
 			continue
 		}
-		const other = acts.find((a) => a.first <= last && first <= a.last)
+		const other = sets.find((a) => a.first <= last && first <= a.last)
 		if (other) {
-			ignored.push({ act: part, reason: 'overlaps', other: actText(other) })
+			ignored.push({ set: part, reason: 'overlaps', other: setText(other) })
 			continue
 		}
-		acts.push({ first, last })
+		sets.push({ first, last })
 	}
-	return { acts, ignored }
+	return { sets, ignored }
 }
 
 /**
@@ -570,10 +570,10 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		return n >= min && n <= max ? n : fallback
 	}
 	const model = WING_MODELS.includes(raw.model as WingModel) ? (raw.model as WingModel) : d.model
-	const actsText = typeof raw.acts === 'string' ? raw.acts : ''
-	const acts = parseActList(actsText)
-	// Matches HAS_NO_ACTS: the First page hidden by any text in Acts must not be the one used
-	const firstPageHidden = acts.acts.length === 0 && actsText.trim() !== ''
+	const setsText = typeof raw.sets === 'string' ? raw.sets : ''
+	const sets = parseSetList(setsText)
+	// Matches HAS_NO_SETS: the First page hidden by any text in Sets must not be the one used
+	const firstPageHidden = sets.sets.length === 0 && setsText.trim() !== ''
 	const typedHomeLayer =
 		model === 'compact' ? { number: null, ignored: null } : parseNumberText(raw.homeLayer, LAYER_COUNT)
 	const homeLayer = typedHomeLayer.number === null ? null : String(typedHomeLayer.number)
@@ -597,8 +597,8 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		views: typed.layers.filter((layer) => layer !== homeLayer),
 		ignoredLayers: typed.ignored,
 		startPage: firstPageHidden ? d.startPage : page('startPage', d.startPage, 1),
-		acts: acts.acts,
-		ignoredActs: acts.ignored,
+		sets: sets.sets,
+		ignoredSets: sets.ignored,
 		homePage: homePage.number,
 		ignoredHomePage: homePage.ignored,
 		homeLayer,
@@ -629,7 +629,7 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	}
 }
 
-/** What is wrong with the layers, acts and home settings, one sentence per problem, saying what is done instead. */
+/** What is wrong with the layers, sets and home settings, one sentence per problem, saying what is done instead. */
 export function setupProblems(config: ConnectionConfig): string[] {
 	const problems: string[] = []
 	for (const { id, page } of config.pagesPastLast) {
@@ -640,56 +640,56 @@ export function setupProblems(config: ConnectionConfig): string[] {
 	for (const part of config.ignoredLayers) {
 		problems.push(`"${part}" in "Layers" is not a layer 1–16 or a range such as 1-4, so it is skipped.`)
 	}
-	for (const ignored of config.ignoredActs) {
+	for (const ignored of config.ignoredSets) {
 		problems.push(
 			ignored.reason === 'overlaps'
-				? `Act "${ignored.act}" overlaps act ${ignored.other}, so it is ignored.`
-				: `Act "${ignored.act}" is not a page 1–${PAGE_COUNT} or a range such as 11-15, so it is ignored.`,
+				? `Set "${ignored.set}" overlaps set ${ignored.other}, so it is ignored.`
+				: `Set "${ignored.set}" is not a page 1–${PAGE_COUNT} or a range such as 11-15, so it is ignored.`,
 		)
 	}
-	const noActRead = config.acts.length === 0 && config.ignoredActs.length > 0
+	const noSetRead = config.sets.length === 0 && config.ignoredSets.length > 0
 	if (config.ignoredHomePage !== null) {
 		problems.push(`"${config.ignoredHomePage}" in "Home page" is not a page 1–${PAGE_COUNT}, so there is no home page.`)
 	}
 	const home = config.homePage
 	if (home !== null) {
-		for (const act of config.acts) {
-			if (home < act.first || home > act.last) continue
+		for (const set of config.sets) {
+			if (home < set.first || home > set.last) continue
 			problems.push(
-				`Act ${actText(act)} contains the home page ${home}, so page ${home} is the home page and not a page of the act.`,
+				`Set ${setText(set)} contains the home page ${home}, so page ${home} is the home page and not a page of the set.`,
 			)
 		}
 	}
 	if (config.model === 'compact') {
-		if (config.acts.length + config.ignoredActs.length > 0 && !config.views.includes(COMPACT_USER)) {
-			problems.push('"Acts" apply to User mode only, and "Use User mode" is off, so the acts are ignored.')
+		if (config.sets.length + config.ignoredSets.length > 0 && !config.views.includes(COMPACT_USER)) {
+			problems.push('"Sets" apply to User mode only, and "Use User mode" is off, so the sets are ignored.')
 		}
 		if ((home !== null || config.ignoredHomePage !== null) && !config.views.includes(COMPACT_USER)) {
 			problems.push('"Home page" applies to User mode only, and "Use User mode" is off, so the home page is ignored.')
 		}
 		const user = config.compactPages[COMPACT_USER]
 		const userPages = user.last === null ? `${user.first} and on` : `${user.first}-${user.last}`
-		if (noActRead && config.views.includes(COMPACT_USER)) {
+		if (noSetRead && config.views.includes(COMPACT_USER)) {
 			problems.push(
-				`"Acts" has no act that can be read, so User mode uses pages ${userPages}, the defaults, as its "First page" and "Last page" are hidden while Acts has text.`,
+				`"Sets" has no set that can be read, so User mode uses pages ${userPages}, the defaults, as its "First page" and "Last page" are hidden while Sets has text.`,
 			)
 		}
-		if (home !== null && config.acts.length === 0 && home >= user.first && (user.last === null || home <= user.last)) {
+		if (home !== null && config.sets.length === 0 && home >= user.first && (user.last === null || home <= user.last)) {
 			problems.push(
 				`Home page ${home} is inside User mode's pages ${userPages}, so page ${home} is the home page and not a page of User mode.`,
 			)
 		}
 		return problems
 	}
-	const pageless = config.views.filter((_, view) => config.acts.length === 0 && pageRangeOf(config, view) === undefined)
+	const pageless = config.views.filter((_, view) => config.sets.length === 0 && pageRangeOf(config, view) === undefined)
 	if (pageless.length > 0) {
 		problems.push(
 			`Layers ${pageless.join(', ')} would go past page ${PAGE_COUNT}, Companion's last page, so they have no page.`,
 		)
 	}
-	if (noActRead) {
+	if (noSetRead) {
 		problems.push(
-			`"Acts" has no act that can be read, so the layers start on page ${config.startPage}, the default, as "First page" is hidden while Acts has text.`,
+			`"Sets" has no set that can be read, so the layers start on page ${config.startPage}, the default, as "First page" is hidden while Sets has text.`,
 		)
 	}
 	if (config.homeLayerInLayers) {
@@ -709,14 +709,14 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		)
 	}
 	const layer = config.views.find((_, view) => pageRangeOf(config, view)?.first === home)
-	if (config.homeLayer !== null && config.acts.length === 0 && layer !== undefined) {
+	if (config.homeLayer !== null && config.sets.length === 0 && layer !== undefined) {
 		problems.push(
 			`Home page ${home} is the page of layer ${layer}, so selecting page ${home} in Companion selects the Home layer, not layer ${layer}.`,
 		)
 	}
 	if (config.homeLayer === null && home !== null) {
 		problems.push(
-			`Home page ${home} has no Home layer to show it on the console, so a page change onto it is pulled back like any page outside the acts.`,
+			`Home page ${home} has no Home layer to show it on the console, so a page change onto it is pulled back like any page outside the sets.`,
 		)
 	}
 	return problems
@@ -728,8 +728,8 @@ export function sameSetup(a: ConnectionConfig, b: ConnectionConfig): boolean {
 			c.model,
 			c.views,
 			c.ignoredLayers,
-			c.acts,
-			c.ignoredActs,
+			c.sets,
+			c.ignoredSets,
 			c.homePage,
 			c.ignoredHomePage,
 			c.homeLayer,
