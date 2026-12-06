@@ -33,7 +33,7 @@ function fakeContext() {
 	return { context, calls }
 }
 
-describe('WingSurface on a fake full WING, layers 2 and 5 ticked, on pages 20-21', () => {
+describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21', () => {
 	let wing: FakeWing
 	let console_: WingConsole
 	let surface: WingSurface
@@ -72,7 +72,7 @@ describe('WingSurface on a fake full WING, layers 2 and 5 ticked, on pages 20-21
 		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'Layer 2')
 		expect(wing.setsTo('/$ctl/user/2/1/bu/name')).toEqual(['Layer 2'])
 
-		// The engineer selects layer 5, the next ticked layer: one page forward, and its known labels are written
+		// The engineer selects layer 5, the next chosen layer: one page forward, and its known labels are written
 		await surface.draw(signal, { controlId: 'enc-4', pageNumber: 21, text: 'Gain', pressed: false })
 		calls.length = 0
 		wing.consoleSet('/$ctl/user/sel', 5)

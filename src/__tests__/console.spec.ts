@@ -202,7 +202,7 @@ describe('WingConsole whose console is replaced by one of another type', () => {
 	}, 25000)
 })
 
-describe('WingConsole on a fake full WING, with layers 1, 2, 4 and 9 ticked', () => {
+describe('WingConsole on a fake full WING, with layers 1, 2, 4 and 9 chosen', () => {
 	async function connect(views: string[]) {
 		const wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
 		await wing.start()
@@ -216,7 +216,7 @@ describe('WingConsole on a fake full WING, with layers 1, 2, 4 and 9 ticked', ()
 		return { wing, console_, ready: () => ready }
 	}
 
-	it('claims only the ticked layers, in layer order, and leaves the others untouched', async () => {
+	it('claims only the chosen layers, in layer order, and leaves the others untouched', async () => {
 		const { wing, console_, ready } = await connect(['1', '2', '4', '9'])
 		try {
 			await waitFor(() => ready() !== null)
@@ -234,7 +234,7 @@ describe('WingConsole on a fake full WING, with layers 1, 2, 4 and 9 ticked', ()
 		}
 	})
 
-	it('ignores a turned encoder on a layer that is not ticked', async () => {
+	it('ignores a turned encoder on a layer that is not chosen', async () => {
 		const { wing, console_, ready } = await connect(['1'])
 		const inputs: ControlInput[] = []
 		console_.attach({ onInput: (i) => inputs.push(i) })
@@ -254,7 +254,7 @@ describe('WingConsole on a fake full WING, with layers 1, 2, 4 and 9 ticked', ()
 		}
 	})
 
-	it('claims nothing and opens no surface when nothing is ticked', async () => {
+	it('claims nothing and opens no surface when no layer is chosen', async () => {
 		const { wing, console_, ready } = await connect([])
 		try {
 			await waitFor(() => console_.info !== null)
