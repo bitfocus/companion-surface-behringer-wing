@@ -31,8 +31,10 @@ export interface ConnectionConfig {
 	acts: Act[]
 	ignoredActs: IgnoredAct[]
 	homePage: number | null
+	ignoredHomePage: string | null
 	/** WING and Rack: shows the home page, as one more view after `views` */
 	homeLayer: string | null
+	ignoredHomeLayer: string | null
 	/** The Home layer was typed in Layers too, and was dropped from `views` */
 	homeLayerInLayers: boolean
 	/** By view id (`U`, `D`, `MM`), used or not */
@@ -61,7 +63,9 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	acts: [],
 	ignoredActs: [],
 	homePage: null,
+	ignoredHomePage: null,
 	homeLayer: null,
+	ignoredHomeLayer: null,
 	homeLayerInLayers: false,
 	compactPages: { U: { first: 11, last: 15 }, D: { first: 2, last: null }, MM: { first: 3, last: null } },
 	compactWrap: false,
@@ -529,11 +533,12 @@ export function parseLayerList(text: string): { layers: string[]; ignored: strin
 	}
 }
 
-/** A typed number from 1 to `max`; null when empty or unreadable. */
-function parseNumberText(value: unknown, max: number): number | null {
+/** A typed number from 1 to `max`. `ignored`: the text typed, when it is not empty and cannot be read. */
+function parseNumberText(value: unknown, max: number): { number: number | null; ignored: string | null } {
 	const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : ''
 	const n = /^\d+$/.test(text) ? Number(text) : NaN
-	return n >= 1 && n <= max ? n : null
+	if (n >= 1 && n <= max) return { number: n, ignored: null }
+	return { number: null, ignored: text === '' ? null : text }
 }
 
 /** Falls back to the defaults for anything missing or invalid. */
@@ -545,8 +550,10 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	}
 	const model = WING_MODELS.includes(raw.model as WingModel) ? (raw.model as WingModel) : d.model
 	const acts = parseActList(typeof raw.acts === 'string' ? raw.acts : '')
-	const homeLayerNumber = model === 'compact' ? null : parseNumberText(raw.homeLayer, LAYER_COUNT)
-	const homeLayer = homeLayerNumber === null ? null : String(homeLayerNumber)
+	const typedHomeLayer =
+		model === 'compact' ? { number: null, ignored: null } : parseNumberText(raw.homeLayer, LAYER_COUNT)
+	const homeLayer = typedHomeLayer.number === null ? null : String(typedHomeLayer.number)
+	const homePage = parseNumberText(raw.homePage, PAGE_COUNT)
 	const typed =
 		model === 'compact'
 			? { layers: VIEW_CHECKBOXES.filter((c) => (raw[c.id] ?? c.default) === true).map((c) => c.view), ignored: [] }
@@ -561,8 +568,10 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		startPage: int(raw.startPage, d.startPage, 1, 999),
 		acts: acts.acts,
 		ignoredActs: acts.ignored,
-		homePage: parseNumberText(raw.homePage, PAGE_COUNT),
+		homePage: homePage.number,
+		ignoredHomePage: homePage.ignored,
 		homeLayer,
+		ignoredHomeLayer: typedHomeLayer.ignored,
 		homeLayerInLayers: homeLayer !== null && typed.layers.includes(homeLayer),
 		compactPages: Object.fromEntries(
 			VIEW_CHECKBOXES.map((c) => {
@@ -599,6 +608,9 @@ export function setupProblems(config: ConnectionConfig): string[] {
 				: `Act "${ignored.act}" is not a page or a range such as 11-15, so it is ignored.`,
 		)
 	}
+	if (config.ignoredHomePage !== null) {
+		problems.push(`"${config.ignoredHomePage}" in "Home page" is not a page 1–${PAGE_COUNT}, so there is no home page.`)
+	}
 	const home = config.homePage
 	if (home !== null) {
 		for (const act of config.acts) {
@@ -619,9 +631,15 @@ export function setupProblems(config: ConnectionConfig): string[] {
 			`Layer ${config.homeLayer} is the Home layer and is also in "Layers", so it is used as the Home layer only.`,
 		)
 	}
-	if (config.homeLayer !== null && home === null) {
+	if (config.ignoredHomeLayer !== null) {
 		problems.push(
-			`Layer ${config.homeLayer} is the Home layer, but "Home page" is empty, so layer ${config.homeLayer} keeps its own controls.`,
+			`"${config.ignoredHomeLayer}" in "Home layer" is not a layer 1–${LAYER_COUNT}, so there is no Home layer.`,
+		)
+	}
+	if (config.homeLayer !== null && home === null) {
+		const why = config.ignoredHomePage === null ? 'is empty' : 'cannot be read'
+		problems.push(
+			`Layer ${config.homeLayer} is the Home layer, but "Home page" ${why}, so layer ${config.homeLayer} keeps its own controls.`,
 		)
 	}
 	if (config.homeLayer === null && home !== null) {
@@ -641,7 +659,9 @@ export function sameSetup(a: ConnectionConfig, b: ConnectionConfig): boolean {
 			c.acts,
 			c.ignoredActs,
 			c.homePage,
+			c.ignoredHomePage,
 			c.homeLayer,
+			c.ignoredHomeLayer,
 			c.homeLayerInLayers,
 		])
 	return setup(a) === setup(b)

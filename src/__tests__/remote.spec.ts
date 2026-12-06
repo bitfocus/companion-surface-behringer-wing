@@ -243,6 +243,25 @@ describe('saving a remote connection', () => {
 		}
 	})
 
+	it('logs a Home page or Home layer it cannot read, as it does for Layers and Acts', async () => {
+		const warnings: string[] = []
+		const global_ = globalThis as { SURFACE_LOGGER?: unknown }
+		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
+			if (level === 'warn') warnings.push(message)
+		}
+		const full = { ...defaultConnectionOptions(), model: 'full', address: '127.0.0.9', layers: '1-4' }
+		try {
+			await WingPlugin.remote!.startConnections([
+				{ connectionId: 'c5', config: { ...full, homePage: '1.5', homeLayer: '17' } },
+			])
+			expect(warnings.filter((w) => w.includes('Home page'))).toHaveLength(1)
+			expect(warnings.filter((w) => w.includes('Home layer'))).toHaveLength(1)
+		} finally {
+			await WingPlugin.remote!.stopConnections(['c5'])
+			delete global_.SURFACE_LOGGER
+		}
+	})
+
 	it('logs Layers that are all skipped, as typed on a full WING with a Home layer', async () => {
 		const warnings: string[] = []
 		const global_ = globalThis as { SURFACE_LOGGER?: unknown }

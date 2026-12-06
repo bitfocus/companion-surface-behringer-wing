@@ -1691,6 +1691,17 @@ describe('setupProblems: what is wrong with the acts and home settings', () => {
 		])
 	})
 
+	it('a Home page or Home layer that cannot be read, not called empty', () => {
+		expect(full({ homePage: 'abc', homeLayer: '16' })).toEqual([
+			'"abc" in "Home page" is not a page 1–999, so there is no home page.',
+			'Layer 16 is the Home layer, but "Home page" cannot be read, so layer 16 keeps its own controls.',
+		])
+		expect(full({ homeLayer: '17' })).toEqual(['"17" in "Home layer" is not a layer 1–16, so there is no Home layer.'])
+		expect(full({ homeLayer: 'abc' })).not.toEqual([])
+		expect(full({ homePage: '0' })).not.toEqual([])
+		expect(full({ homePage: ' ', homeLayer: ' ' })).toEqual([])
+	})
+
 	it('a home page without a Home layer on a WING or WING Rack', () => {
 		const problem =
 			'Home page 10 has no Home layer to show it on the WING, so the surface leaves it like any page outside the acts.'
