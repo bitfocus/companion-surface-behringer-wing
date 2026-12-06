@@ -9,9 +9,26 @@ import {
 import type { PartDisplay, WingConsole } from './console.js'
 import type { View } from './wing/banks.js'
 import type { ControlInput } from './events/decoder.js'
-import type { SurfaceGrid } from './grid.js'
-import { PageFollower } from './page-follower.js'
+import type { PageButton, SurfaceGrid } from './grid.js'
+import { PageFollower, type PageRange } from './page-follower.js'
 import { DEFAULT_SURFACE_CONFIG, pageRangeOf, parseSurfaceConfig, type SurfaceConfig } from './config.js'
+
+/**
+ * Page buttons are white: with wrapping (or no limit) there is always a page to go to. The palette as known has no
+ * white, so this lights the column in the nearest entry (Gray blue) until console check C5 confirms the colours.
+ */
+const PAGE_BUTTON_COLOR = '#ffffff'
+
+/**
+ * The WING label of a page button: `< PAGE` and `PAGE 2/5 >`, or `PAGE 2 >` without a limit. The number counts
+ * the mode's pages from 1. ASCII until console check C13 shows whether arrows work.
+ */
+export function pageButtonLabel(forward: boolean, page: number, range: PageRange): string {
+	if (!forward) return '< PAGE'
+	const n = page - range.first + 1
+	if (range.last === null) return `PAGE ${n} >`
+	return `PAGE ${n}/${Math.max(range.first, range.last) - range.first + 1} >`
+}
 
 /**
  * One WING as a Companion surface. The grid shows whatever the console shows (a user layer, or the Compact's
@@ -60,7 +77,10 @@ export class WingSurface implements SurfaceInstance {
 		const detachInput = this.#console.attach({ onInput: (input) => this.#onInput(input) })
 		const onLost = () => this.#context.disconnect(new Error('The WING stopped responding'))
 		const onView = (index: number | null) => this.#onViewChanged(index)
-		const onConfig = () => this.#pages.realign()
+		const onConfig = () => {
+			this.#pages.realign()
+			this.#writePageButtons()
+		}
 		this.#console.on('lost', onLost)
 		this.#console.on('viewChanged', onView)
 		this.#console.on('configChanged', onConfig)
@@ -70,7 +90,7 @@ export class WingSurface implements SurfaceInstance {
 			this.#console.off('viewChanged', onView)
 			this.#console.off('configChanged', onConfig)
 		}
-		this.#pages.onViewChanged(this.#console.activeView)
+		this.#onViewChanged(this.#console.activeView)
 	}
 
 	async close(): Promise<void> {
@@ -104,6 +124,7 @@ export class WingSurface implements SurfaceInstance {
 
 		this.#pages.onDraw(props.pageNumber)
 		if (this.#pages.isCurrent(props.pageNumber)) this.#write(props.controlId, display)
+		this.#writePageButtons()
 	}
 
 	async showStatus(_signal: AbortSignal, _cards: CardGenerator, statusMessage: string): Promise<void> {
@@ -123,6 +144,30 @@ export class WingSurface implements SurfaceInstance {
 		if (this.#pages.targetPage === undefined) return
 		const known = this.#drawn.get(this.#pages.pageToShow)
 		for (const [controlId, display] of known ?? []) this.#write(controlId, display)
+		this.#writePageButtons()
+	}
+
+	/**
+	 * Write the page buttons' labels for the shown view and its page. They are the plugin's own, so they are
+	 * written whatever the surface's name and colour settings say. A view without the bank (Main/Matrix with
+	 * the bottom buttons) has none.
+	 */
+	#writePageButtons(): void {
+		const index = this.#console.activeView
+		const page = this.#pages.targetPage
+		const view = index === null ? undefined : this.#console.views[index]
+		if (index === null || !view || page === undefined) return
+		const range = pageRangeOf(this.#console.config, index)
+		for (const button of this.#grid.pageButtons) {
+			const bank = view.banks[button.bankIndex]
+			if (!bank) continue
+			const display = { text: pageButtonLabel(button.forward, page, range), color: PAGE_BUTTON_COLOR }
+			this.#console.draw(bank, button.column, 'bu', display, { names: true, colors: true })
+		}
+	}
+
+	#pageButtonAt(bankIndex: number, column: number): PageButton | undefined {
+		return this.#grid.pageButtons.find((b) => b.bankIndex === bankIndex && b.column === column)
 	}
 
 	/**
@@ -170,6 +215,15 @@ export class WingSurface implements SurfaceInstance {
 		const bankIndex = view?.banks.findIndex((b) => b.id === input.ref.bankId) ?? -1
 		if (bankIndex < 0) {
 			this.#logger.debug(`Ignoring ${input.type} on ${input.ref.bankId}: not the layer the WING shows`)
+			return
+		}
+		const pageButton = input.ref.part === 'bu' ? this.#pageButtonAt(bankIndex, input.ref.column) : undefined
+		if (pageButton) {
+			// The plugin's own: a page step, not a Companion press
+			if (input.type === 'down') {
+				this.#pages.step(pageButton.forward)
+				this.#writePageButtons()
+			}
 			return
 		}
 		const id = this.#grid.idFor({ bankIndex, column: input.ref.column, part: input.ref.part })

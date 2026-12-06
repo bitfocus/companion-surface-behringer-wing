@@ -18,11 +18,12 @@ describe('openSurface', () => {
 	it('takes the product name and the grid from the configured console type', async () => {
 		const result = await WingPlugin.openSurface(
 			'wing-S1',
-			{ console: stubConsole({ model: 'compact', compactGrid: '4x4' }, null) },
+			{ console: stubConsole({ model: 'compact', compactGrid: '2x8', compactPageButtons: 'top' }, null) },
 			{} as SurfaceContext,
 		)
 		expect(result.surface.productName).toBe('Behringer WING Compact')
 		expect(result.registerProps.surfaceLayout.controls['b3']).toEqual({ row: 1, column: 0 })
+		expect(result.registerProps.surfaceLayout.controls['b1']).toBeUndefined()
 	})
 
 	it('uses the layer grid for a WING Rack: encoders on row 0', async () => {

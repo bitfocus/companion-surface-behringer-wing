@@ -22,14 +22,35 @@
 export const COMPACT_BUTTON_COUNT = 16
 export const COMPACT_SET_SIZE = 8
 
-/** How the 16 buttons are arranged as a Companion grid. */
-export type CompactGrid = '8x2' | '4x4' | '2x8'
+/**
+ * How the buttons are arranged as a Companion grid: 2 wide (as on the console) or 2 high. With page buttons the
+ * grid is 7 long instead of 8.
+ */
+export type CompactGrid = '2x8' | '8x2'
 
 export const COMPACT_GRIDS: ReadonlyArray<{ id: CompactGrid; label: string }> = [
-	{ id: '8x2', label: '8 wide × 2 high (two banks per row)' },
-	{ id: '4x4', label: '4 × 4 (each bank of 4 is a row)' },
-	{ id: '2x8', label: '2 wide × 8 high (as on the console)' },
+	{ id: '2x8', label: '2 wide (as on the console)' },
+	{ id: '8x2', label: '2 high' },
 ]
+
+/**
+ * Which two buttons flip pages: the top or the bottom button of each set (left = previous, right = next), or none.
+ * Top is U1/1 and U1/2, Bottom is U4/3 and U4/4 (in USER mode; D1, D4 in DCA mode).
+ */
+export type CompactPageButtons = 'top' | 'bottom' | 'none'
+
+export const COMPACT_PAGE_BUTTONS: ReadonlyArray<{ id: CompactPageButtons; label: string }> = [
+	{ id: 'top', label: 'Top' },
+	{ id: 'bottom', label: 'Bottom' },
+	{ id: 'none', label: 'None' },
+]
+
+/** The row of each set that holds the page buttons, or null. */
+export function compactPageButtonRow(pageButtons: CompactPageButtons): number | null {
+	if (pageButtons === 'top') return 0
+	if (pageButtons === 'bottom') return COMPACT_SET_SIZE - 1
+	return null
+}
 
 /** Where a button sits on the console: which set (0 = left, 1 = right) and its row in that set (0 = top). */
 export interface CompactPhysicalPosition {
@@ -47,13 +68,23 @@ export function compactPhysicalPosition(bankIndex: number, column: number): Comp
 }
 
 /**
- * The Companion grid cell of a physical position, for a grid choice. 2 × 8 is the console as it is; 4 × 4 puts
- * each bank on a row, and 8 × 2 two banks on a row, both in button order.
+ * The Companion grid cell of a physical position, or null for a page button.
+ * - Without page buttons, 2 × 8 is the console as it is, and 8 × 2 puts two banks on a row, in button order.
+ * - With page buttons, their row is left out: 2 × 7 is the console without it, and 7 × 2 puts each set on a row.
  */
-export function compactGridCell(position: CompactPhysicalPosition, grid: CompactGrid): { row: number; column: number } {
+export function compactGridCell(
+	position: CompactPhysicalPosition,
+	grid: CompactGrid,
+	pageButtons: CompactPageButtons,
+): { row: number; column: number } | null {
+	const pageRow = compactPageButtonRow(pageButtons)
+	if (pageRow !== null) {
+		if (position.row === pageRow) return null
+		const index = position.row > pageRow ? position.row - 1 : position.row
+		return grid === '2x8' ? { row: index, column: position.set } : { row: position.set, column: index }
+	}
 	if (grid === '2x8') return { row: position.row, column: position.set }
 	const { bankIndex, column } = compactBankColumn(position)
-	if (grid === '4x4') return { row: bankIndex, column: column - 1 }
 	return { row: Math.floor(bankIndex / 2), column: (bankIndex % 2) * 4 + column - 1 }
 }
 

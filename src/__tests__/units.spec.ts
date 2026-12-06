@@ -58,7 +58,7 @@ describe('banks', () => {
 	})
 
 	it('lays out a layer as encoders, upper and lower buttons', () => {
-		const grid = createGrid('full', '8x2')
+		const grid = createGrid('full', { grid: '8x2', pageButtons: 'none' })
 		expect(grid.layout.controls['enc-1']).toEqual({ row: 0, column: 0 })
 		expect(grid.layout.controls['bd-4']).toEqual({ row: 2, column: 3 })
 		expect(Object.keys(grid.layout.controls)).toHaveLength(12)
@@ -86,10 +86,10 @@ describe('banks', () => {
 		expect(compactBankColumn({ set: 0, row: 7 })).toEqual({ bankIndex: 3, column: 3 })
 	})
 
-	it('lays out the Compact 16 buttons in each grid', () => {
+	it('lays out all 16 Compact buttons without page buttons: 2 wide × 8 high or 8 wide × 2 high', () => {
 		// Control ids are physical: b1..b8 the left set top to bottom, b9..b16 the right set
-		const cells = (grid: '8x2' | '4x4' | '2x8') => {
-			const g = createGrid('compact', grid)
+		const cells = (grid: '8x2' | '2x8') => {
+			const g = createGrid('compact', { grid, pageButtons: 'none' })
 			const ids = (bankIndex: number) =>
 				[1, 2, 3, 4].map((column) => g.layout.controls[g.idFor({ bankIndex, column, part: 'bu' })!])
 			return [0, 1, 2, 3].map(ids)
@@ -102,19 +102,62 @@ describe('banks', () => {
 			{ row: 1, column: 1 },
 		])
 		expect(cells('2x8')[3][3]).toEqual({ row: 7, column: 1 })
-		// 4 × 4: each bank is a row, in button order
-		expect(cells('4x4')[2]).toEqual([0, 1, 2, 3].map((column) => ({ row: 2, column })))
 		// 8 × 2: banks 1 and 2 on row 0, banks 3 and 4 on row 1
 		expect(cells('8x2')[1]).toEqual([4, 5, 6, 7].map((column) => ({ row: 0, column })))
 		expect(cells('8x2')[2]).toEqual([0, 1, 2, 3].map((column) => ({ row: 1, column })))
 
-		const wide = createGrid('compact', '8x2')
+		const wide = createGrid('compact', { grid: '8x2', pageButtons: 'none' })
 		expect(wide.idFor({ bankIndex: 0, column: 1, part: 'bu' })).toBe('b1')
 		expect(wide.idFor({ bankIndex: 0, column: 2, part: 'bu' })).toBe('b9')
 		expect(wide.resolve('b9')).toEqual({ bankIndex: 0, column: 2, part: 'bu' })
 		expect(wide.idFor({ bankIndex: 3, column: 4, part: 'bu' })).toBe('b16')
 		expect(wide.idFor({ bankIndex: 0, column: 1, part: 'bd' })).toBeNull()
 		expect(Object.keys(wide.layout.controls)).toHaveLength(16)
+		expect(wide.pageButtons).toEqual([])
+	})
+
+	it('leaves the bottom page buttons (U4/3, U4/4) out of the Compact grid: 2 × 7 or 7 × 2, no gaps', () => {
+		const tall = createGrid('compact', { grid: '2x8', pageButtons: 'bottom' })
+		expect(Object.keys(tall.layout.controls)).toHaveLength(14)
+		expect(tall.layout.controls['b1']).toEqual({ row: 0, column: 0 })
+		expect(tall.layout.controls['b15']).toEqual({ row: 6, column: 1 })
+		expect(tall.layout.controls['b8']).toBeUndefined()
+		expect(tall.layout.controls['b16']).toBeUndefined()
+		expect(tall.idFor({ bankIndex: 3, column: 3, part: 'bu' })).toBeNull()
+		expect(tall.resolve('b16')).toBeNull()
+		expect(tall.pageButtons).toEqual([
+			{ bankIndex: 3, column: 3, forward: false },
+			{ bankIndex: 3, column: 4, forward: true },
+		])
+
+		// 7 × 2: each set of 7 is a row, top to bottom
+		const wide = createGrid('compact', { grid: '8x2', pageButtons: 'bottom' })
+		expect(Object.keys(wide.layout.controls)).toHaveLength(14)
+		expect(wide.layout.controls['b1']).toEqual({ row: 0, column: 0 })
+		expect(wide.layout.controls['b7']).toEqual({ row: 0, column: 6 })
+		expect(wide.layout.controls['b9']).toEqual({ row: 1, column: 0 })
+		expect(wide.layout.controls['b15']).toEqual({ row: 1, column: 6 })
+	})
+
+	it('leaves the top page buttons (U1/1, U1/2) out of the Compact grid: 2 × 7 or 7 × 2, no gaps', () => {
+		const tall = createGrid('compact', { grid: '2x8', pageButtons: 'top' })
+		expect(Object.keys(tall.layout.controls)).toHaveLength(14)
+		expect(tall.layout.controls['b1']).toBeUndefined()
+		expect(tall.layout.controls['b9']).toBeUndefined()
+		expect(tall.layout.controls['b2']).toEqual({ row: 0, column: 0 })
+		expect(tall.layout.controls['b16']).toEqual({ row: 6, column: 1 })
+		expect(tall.idFor({ bankIndex: 0, column: 2, part: 'bu' })).toBeNull()
+		expect(tall.resolve('b1')).toBeNull()
+		expect(tall.pageButtons).toEqual([
+			{ bankIndex: 0, column: 1, forward: false },
+			{ bankIndex: 0, column: 2, forward: true },
+		])
+
+		const wide = createGrid('compact', { grid: '8x2', pageButtons: 'top' })
+		expect(wide.layout.controls['b2']).toEqual({ row: 0, column: 0 })
+		expect(wide.layout.controls['b8']).toEqual({ row: 0, column: 6 })
+		expect(wide.layout.controls['b10']).toEqual({ row: 1, column: 0 })
+		expect(wide.layout.controls['b16']).toEqual({ row: 1, column: 6 })
 	})
 })
 
@@ -481,6 +524,18 @@ describe('parseConnectionConfig', () => {
 		])
 	})
 
+	it('uses the bottom page buttons and the 2 wide grid on a Compact by default, and drops a saved 4 × 4', () => {
+		const defaults = parseConnectionConfig({ model: 'compact' })
+		expect(defaults.compactPageButtons).toBe('bottom')
+		expect(defaults.compactGrid).toBe('2x8')
+		expect(parseConnectionConfig({ model: 'compact', compactGrid: '4x4' }).compactGrid).toBe('2x8')
+		expect(parseConnectionConfig({ model: 'compact', compactPageButtons: 'top' }).compactPageButtons).toBe('top')
+		expect(parseConnectionConfig({ model: 'compact', compactPageButtons: 'none' }).compactPageButtons).toBe('none')
+		expect(parseConnectionConfig({ model: 'compact', compactPageButtons: 'left' }).compactPageButtons).toBe('bottom')
+		const grid = CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'compactGrid')
+		expect(grid?.type === 'dropdown' && grid.choices.map((c) => c.id)).toEqual(['2x8', '8x2'])
+	})
+
 	it('gives each used Compact mode its own first and last page, 0 meaning no limit', () => {
 		const config = parseConnectionConfig({
 			model: 'compact',
@@ -611,6 +666,7 @@ describe('connection settings as shown', () => {
 			'compactMainFirstPage',
 			'compactMainLastPage',
 			'compactGrid',
+			'compactPageButtons',
 			'showAdvanced',
 		])
 	})
@@ -631,6 +687,7 @@ describe('connection settings as shown', () => {
 			layers: 'Layers',
 			startPage: 'First page',
 			compactGrid: 'Button grid',
+			compactPageButtons: 'Page buttons',
 			eventSource: 'Receive presses via',
 			midiChannel: 'MIDI channel',
 			restoreOnClose: 'Restore when closed',
@@ -643,6 +700,7 @@ describe('connection settings as shown', () => {
 		expect(CONNECTION_CONFIG_FIELDS.filter((f) => f.description !== undefined).map((f) => f.id)).toEqual([])
 		const hinted = [
 			'model',
+			'compactPageButtons',
 			'layers',
 			'startPage',
 			'eventSource',
