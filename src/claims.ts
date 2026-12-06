@@ -54,9 +54,10 @@ const logger = createModuleLogger('Claims')
  * - `use(control, used)` takes a control over when Companion starts using it and gives it back when Companion
  *   stops (WING and Rack). The changes of one column run in order, so a quick used → empty → used ends right.
  *
- * Originals are read on every takeover, so giving a control back restores the engineer's latest version. A
- * control already in our mode is never recorded as its own original. A column's colour and LED are recorded when
- * its first control is taken over, and restored when its last one is given back.
+ * Originals are read on every takeover, so giving a control back restores the engineer's latest version. Whether a
+ * control is ours is decided by what was recorded, not by its mode: the engineer may use our MIDI mode too. A
+ * column's colour and LED are recorded when its first control is taken over, and restored when its last one is
+ * given back.
  *
  * Custom control settings are part of the show (WRP p.177, p.179), so taking over edits the engineer's show and a
  * snapshot recall can undo it. `takeBack()` keeps such a change as the new original and takes the control back.
@@ -242,10 +243,7 @@ export class ControlClaims {
 	async #readOriginalPart(control: ClaimedControl): Promise<void> {
 		const get = async (path: string) => this.#client.get(path)
 		const [mode, name] = await Promise.all([get(`${control.path}/mode`), get(`${control.path}/name`)])
-		if (mode === modeFor(control.part)) {
-			// Already ours: from an earlier run that did not restore, or a reconnect. Keep what was recorded before.
-			return
-		}
+		if (mode === modeFor(control.part) && this.#originalParts.has(control.path)) return
 		const original: OriginalPart = { mode, name }
 		if (mode !== undefined && MIDI_MODES.has(mode)) original.midi = await this.#readMidi(control)
 		this.#originalParts.set(control.path, original)
