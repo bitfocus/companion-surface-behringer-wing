@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { WingConsole, type TakeBack } from '../console.js'
+import { WingConsole } from '../console.js'
+import type { TakeBack } from '../takeback.js'
 import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import type { ControlInput } from '../events/decoder.js'

@@ -40,6 +40,7 @@ export const COMPACT_GRIDS: ReadonlyArray<{ id: CompactGrid; label: string }> = 
  */
 export type CompactPageButtons = 'top' | 'bottom' | 'none'
 
+/** The choices of the "Page buttons" connection setting (Compact only), in the order shown. */
 export const COMPACT_PAGE_BUTTONS: ReadonlyArray<{ id: CompactPageButtons; label: string }> = [
 	{ id: 'top', label: 'Top' },
 	{ id: 'bottom', label: 'Bottom' },

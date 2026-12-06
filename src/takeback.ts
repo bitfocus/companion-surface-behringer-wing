@@ -1,0 +1,436 @@
+import type { ModuleLogger } from '@companion-surface/base'
+import { columnPath, partPath, type Bank, type ControlPart } from './wing/banks.js'
+import {
+	colorSource,
+	isColumnWide,
+	parsePartSetting,
+	partSetting,
+	sameValue,
+	settingsOfPart,
+	type ColumnSetting,
+} from './wing/column.js'
+import type { WingOscClient } from './wing/osc-client.js'
+import { modeFor, type ClaimedControl, type ControlClaims, type WingEdit } from './claims.js'
+import { changedParts, TakeBackLog, TakeBackWarnings, WARNING_COLOR, WARNING_NAME } from './warning.js'
+
+/**
+ * Companion took a column's controls back after they were changed on the WING (an engineer's edit or a snapshot
+ * recall). The new values are kept as the originals, the modes are ours again, and the column shows the warning
+ * (COMPANION, red, a blinking LED) for 6 s before Companion's label and colour come back (see warning.ts).
+ */
+export interface TakeBack {
+	bank: Bank
+	column: number
+	/** The controls of the column taken over now */
+	parts: ControlPart[]
+	/** What was changed on the WING */
+	settings: ColumnSetting[]
+	/** `event`: the WING reported the change. `check`: the 10 s check found it. */
+	foundBy: 'event' | 'check'
+}
+
+/** What was last written to a column, so unchanged values are not sent again. */
+export interface ColumnWritten {
+	names: Partial<Record<ControlPart, string>>
+	col?: number
+	led?: number
+	/** Companion's colour index, kept while a warning shows red: black keeps it */
+	color?: number
+}
+
+/** What Companion writes of a control: its label, and the colour and LED of its column. As last drawn. */
+export interface DrawOptions {
+	names: boolean
+	colors: boolean
+}
+
+/** What the take-backs need of the console. */
+export interface TakeBackHost {
+	readonly client: Pick<WingOscClient, 'get' | 'set' | 'setRecently' | 'isConnected'>
+	readonly logger: ModuleLogger
+	/** What Companion wrote to each column, by column path; shared, so the warning and unkept values are recorded */
+	readonly written: Map<string, ColumnWritten>
+	/** The current claims; a change means a new connection, and a check under the old ones is dropped */
+	claims(): ControlClaims | null
+	stopped(): boolean
+	/** What the last draw of a control wrote */
+	drawOptions(bank: Bank, column: number, part: ControlPart): DrawOptions
+	/** Write Companion's labels of `parts`, and its colour and LED if `colors`, even if written before */
+	writeCompanion(bank: Bank, column: number, what: { parts: readonly ControlPart[]; colors: boolean }): void
+	/** A column was taken back; `edit` is what was changed on the WING */
+	tookBack(takeBack: TakeBack, edit: WingEdit): void
+}
+
+/** How long to wait before reading again a value that may be a late report of our own Set. */
+const CONFIRM_DELAY = 100
+
+/** A take-back of the same value within this time means the WING does not keep what is written. */
+const REPEAT_WINDOW = 2000
+
+/**
+ * What a warning column goes back to where Companion does not write: what the WING showed before the warning.
+ * Companion's own label and colour are written from its draws instead.
+ */
+interface WarningRestore {
+	/** The controls that showed the warning */
+	parts: Set<ControlPart>
+	names: Partial<Record<ControlPart, string>>
+	col?: string
+	led?: string
+}
+
+/**
+ * Notices when settings of the columns taken over are changed on the WING (an engineer's edit or a snapshot
+ * recall), takes them back, and shows the take-back warning. Changes are learned from the setting paths' events
+ * (`onValue`) and from the 10 s check (`checkAll`).
+ */
+export class TakeBacks {
+	readonly #host: TakeBackHost
+	/** The mode, name, `col` and `led` paths of what is taken over, and the column each belongs to */
+	#settingPaths = new Map<string, { bank: Bank; column: number }>()
+	/** Columns being checked after a change event; `again` when another event came meanwhile */
+	readonly #checks = new Map<string, { again: boolean }>()
+	/** The latest take-back of each setting path, to stop when the WING does not keep what is written */
+	readonly #recent = new Map<string, { value: string; at: number }>()
+	/** Columns showing that Companion took them back */
+	readonly #warnings: TakeBackWarnings
+	/** By column path, while the column warns */
+	readonly #restores = new Map<string, WarningRestore>()
+	/** One line per control taken back, or one for a burst */
+	readonly #log: TakeBackLog
+
+	constructor(host: TakeBackHost) {
+		this.#host = host
+		this.#warnings = new TakeBackWarnings({
+			led: (bank, column, on) => host.client.set(`${columnPath(bank, column)}/led`, on ? 1 : 0),
+			ended: (bank, column) => this.endWarning(bank, column),
+		})
+		this.#log = new TakeBackLog((line) => host.logger.info(line))
+	}
+
+	/** The paths to watch for changes. */
+	get settingPaths(): Iterable<string> {
+		return this.#settingPaths.keys()
+	}
+
+	/** Watch the settings of these controls, the ones taken over now. */
+	follow(taken: readonly ClaimedControl[]): void {
+		const settingPaths = new Map<string, { bank: Bank; column: number }>()
+		for (const control of taken) {
+			const at = { bank: control.bank, column: control.column }
+			const path = columnPath(control.bank, control.column)
+			for (const setting of settingsOfPart(control.part)) settingPaths.set(`${path}/${setting}`, at)
+		}
+		this.#settingPaths = settingPaths
+	}
+
+	/**
+	 * An event: if it is a setting of a column taken over, check that column (one check at a time) and return
+	 * true. The warning's own blink is ignored.
+	 */
+	onValue(path: string): boolean {
+		const at = this.#settingPaths.get(path)
+		if (!at) return false
+		if (path.endsWith('/led') && this.#warnings.parts(at.bank, at.column)) return true
+		// Mode and name are text, so the value only says that something changed
+		this.#onSettingChanged(at.bank, at.column)
+		return true
+	}
+
+	/** Check every column taken over, as a fallback for change events that did not come. */
+	async checkAll(): Promise<void> {
+		const columns = new Map((this.#host.claims()?.taken ?? []).map((c) => [columnPath(c.bank, c.column), c]))
+		await Promise.all([...columns.values()].map(async (c) => this.#checkColumn(c.bank, c.column, 'check')))
+	}
+
+	/** The controls of a column that show the warning, or undefined if it shows none. */
+	warningParts(bank: Bank, column: number): ReadonlySet<ControlPart> | undefined {
+		return this.#warnings.parts(bank, column)
+	}
+
+	/**
+	 * A control is being given back: it no longer warns. Returns whether that ended its column's warning; then
+	 * call `endWarning` once it is given back.
+	 */
+	release(bank: Bank, column: number, part: ControlPart): boolean {
+		return this.#warnings.release(bank, column, part)
+	}
+
+	/**
+	 * A warning ended: write Companion's label, colour and LED again where its last draw wrote them, and put back
+	 * what the WING showed before the warning where it did not.
+	 */
+	endWarning(bank: Bank, column: number): void {
+		const host = this.#host
+		const path = columnPath(bank, column)
+		const restore = this.#restores.get(path)
+		this.#restores.delete(path)
+		// This writes what was taken back once more: a WING that does not keep it reports the same value again
+		const now = Date.now()
+		for (const [settingPath, recent] of this.#recent) if (settingPath.startsWith(`${path}/`)) recent.at = now
+		const claims = host.claims()
+		if (!claims?.isColumnTaken(bank, column) || !host.client.isConnected) return
+		const taken = claims.takenParts(bank, column)
+		const parts = taken.filter((part) => restore?.parts.has(part) ?? true)
+		const companionNames = parts.filter((part) => host.drawOptions(bank, column, part).names)
+		const source = colorSource(taken)
+		const companionColors = source !== undefined && host.drawOptions(bank, column, source).colors
+		host.writeCompanion(bank, column, { parts: companionNames, colors: companionColors })
+
+		const written = host.written.get(path)
+		for (const part of parts) {
+			if (companionNames.includes(part)) continue
+			// Not Companion's: no longer defended
+			if (written) delete written.names[part]
+			const name = restore?.names[part]
+			if (name !== undefined) host.client.set(`${path}/${part}/name`, name)
+		}
+		if (!companionColors) {
+			if (written) {
+				delete written.col
+				delete written.led
+			}
+			if (restore?.col !== undefined) host.client.set(`${path}/col`, restore.col)
+			if (restore?.led !== undefined) host.client.set(`${path}/led`, restore.led)
+		}
+	}
+
+	/** End every warning now, with its end writes. Returns whether any was shown. */
+	endAll(): boolean {
+		return this.#warnings.endAll()
+	}
+
+	/** End every warning without writing anything: the connection was lost, or another console answered. */
+	stopWarnings(): void {
+		this.#warnings.stopAll()
+		this.#restores.clear()
+	}
+
+	/** Log what is collected now. */
+	flushLog(): void {
+		this.#log.stop()
+	}
+
+	#onSettingChanged(bank: Bank, column: number): void {
+		const key = columnPath(bank, column)
+		const running = this.#checks.get(key)
+		if (running) {
+			running.again = true
+			return
+		}
+		const state = { again: false }
+		this.#checks.set(key, state)
+		const run = async () => {
+			do {
+				state.again = false
+				await this.#checkColumn(bank, column, 'event')
+			} while (state.again && !this.#host.stopped())
+		}
+		run()
+			.catch((e) => this.#host.logger.warn(`Checking ${key} failed: ${e}`))
+			.finally(() => this.#checks.delete(key))
+	}
+
+	/**
+	 * What Companion keeps in a column: our mode, and the label, colour and LED it wrote. Values not written yet
+	 * are left out, so they are not defended.
+	 */
+	#expected(bank: Bank, column: number): Map<ColumnSetting, string> {
+		const expected = new Map<ColumnSetting, string>()
+		const claims = this.#host.claims()
+		if (!claims) return expected
+		const written = this.#host.written.get(columnPath(bank, column))
+		for (const part of claims.takenParts(bank, column)) {
+			expected.set(partSetting(part, 'mode'), modeFor(part))
+			const name = written?.names[part]
+			if (name !== undefined) expected.set(partSetting(part, 'name'), name)
+		}
+		if (expected.size > 0 && written?.col !== undefined) expected.set('col', String(written.col))
+		// The LED of a warning column blinks: its Sets are ours, and it is written again when the warning ends
+		const warning = this.#warnings.parts(bank, column)
+		if (expected.size > 0 && written?.led !== undefined && !warning) expected.set('led', String(written.led))
+		return expected
+	}
+
+	/**
+	 * Read the column's taken-over settings, and take back those changed on the WING: the WING's new values become
+	 * the originals, and Companion's mode, label and colour are written again.
+	 *
+	 * The values are read rather than taken from the event, so our own writes (which the WING may report too) are
+	 * seen as unchanged. A value read while a newer write of ours was on its way is left alone: that write's own
+	 * event checks it again. The WING reports changes on the same socket and address as it answers a Get, so a
+	 * value we set a moment ago may be a late report of that Set: such a value is read once more before it counts.
+	 */
+	async #checkColumn(bank: Bank, column: number, foundBy: TakeBack['foundBy']): Promise<void> {
+		const host = this.#host
+		const claims = host.claims()
+		if (!claims || !host.client.isConnected) return
+		const gone = () => host.stopped() || claims !== host.claims()
+		const path = columnPath(bank, column)
+		const expected = this.#expected(bank, column)
+		if (expected.size === 0) return
+		const read = async (settings: ColumnSetting[]) =>
+			Promise.all(settings.map(async (setting) => host.client.get(`${path}/${setting}`)))
+		/** The settings whose value differs from ours, while ours is still what we expected when reading */
+		const differing = (settings: ColumnSetting[], values: (string | undefined)[]) => {
+			const now = this.#expected(bank, column)
+			const found = new Map<ColumnSetting, string>()
+			settings.forEach((setting, i) => {
+				const value = values[i]
+				const want = expected.get(setting)
+				if (value === undefined || want === undefined || now.get(setting) !== want) return
+				if (!sameValue(setting, value, want)) found.set(setting, value)
+			})
+			return found
+		}
+
+		const settings = [...expected.keys()]
+		const found = differing(settings, await read(settings))
+		if (gone()) return
+		const doubtful = [...found].filter(([s, v]) => host.client.setRecently(`${path}/${s}`, v)).map(([s]) => s)
+		if (doubtful.length > 0) {
+			await new Promise((resolve) => setTimeout(resolve, CONFIRM_DELAY))
+			const again = differing(doubtful, await read(doubtful))
+			if (gone()) return
+			for (const setting of doubtful) if (again.get(setting) !== found.get(setting)) found.delete(setting)
+		}
+
+		const edit: WingEdit = { parts: {} }
+		const changed: ColumnSetting[] = []
+		for (const [setting, value] of found) {
+			if (this.#isRepeat(`${path}/${setting}`, value)) {
+				this.#acceptUnkept(bank, column, setting, value)
+				continue
+			}
+			changed.push(setting)
+			addToEdit(edit, setting, value)
+		}
+		if (changed.length === 0) return
+
+		const taken = claims.takenParts(bank, column)
+		const restore = await this.#warningRestore(bank, column, taken, changedParts(taken, changed), found, edit)
+		if (gone()) return
+		if (!(await claims.takeBack(bank, column, edit))) return
+		if (gone()) return
+		const parts = claims.takenParts(bank, column)
+		// The warning's label and colour are written here, never through the claims, so they are not originals
+		this.#restores.set(path, restore)
+		this.#warnings.start(bank, column, changedParts(parts, changed))
+		this.#writeWarning(bank, column)
+		const takeBack: TakeBack = { bank, column, parts, settings: changed, foundBy }
+		this.#log.add(takeBack)
+		host.tookBack(takeBack, edit)
+	}
+
+	/**
+	 * What a column is to show again after the warning, where Companion does not write its label or colour: what
+	 * the WING shows now. A value the WING changed is the one found; one Companion never wrote is read, and is the
+	 * engineer's, so it is added to the edit as an original. A column already warning keeps what it had before.
+	 */
+	async #warningRestore(
+		bank: Bank,
+		column: number,
+		taken: readonly ControlPart[],
+		warned: readonly ControlPart[],
+		found: ReadonlyMap<ColumnSetting, string>,
+		edit: WingEdit,
+	): Promise<WarningRestore> {
+		const host = this.#host
+		const path = columnPath(bank, column)
+		const running = this.#restores.get(path)
+		const written = host.written.get(path)
+		const restore: WarningRestore = {
+			parts: new Set([...(running?.parts ?? []), ...warned]),
+			names: { ...running?.names },
+			col: running?.col,
+			led: running?.led,
+		}
+		const toRead: ColumnSetting[] = []
+		for (const part of warned) {
+			if (host.drawOptions(bank, column, part).names) continue
+			const changed = found.get(partSetting(part, 'name'))
+			if (changed !== undefined) restore.names[part] = changed
+			else if (running?.parts.has(part)) continue
+			else if (written?.names[part] !== undefined) restore.names[part] = written.names[part]
+			else toRead.push(partSetting(part, 'name'))
+		}
+		const source = colorSource(taken)
+		if (source && !host.drawOptions(bank, column, source).colors) {
+			for (const setting of ['col', 'led'] as const) {
+				const changed = found.get(setting)
+				const before = written?.[setting]
+				if (changed !== undefined) restore[setting] = changed
+				else if (running) continue
+				else if (before !== undefined) restore[setting] = String(before)
+				else toRead.push(setting)
+			}
+		}
+
+		const values = await Promise.all(toRead.map(async (setting) => host.client.get(`${path}/${setting}`)))
+		toRead.forEach((setting, i) => {
+			const value = values[i]
+			if (value === undefined) return
+			addToEdit(edit, setting, value)
+			if (isColumnWide(setting)) restore[setting] = value
+			else restore.names[parsePartSetting(setting).part] = value
+		})
+		return restore
+	}
+
+	/** Show the warning's label on the controls that warn, and its red on the column. The LED is the blink's. */
+	#writeWarning(bank: Bank, column: number): void {
+		const host = this.#host
+		const parts = this.#warnings.parts(bank, column)
+		if (!parts || !host.client.isConnected) return
+		const path = columnPath(bank, column)
+		const written = host.written.get(path) ?? { names: {} }
+		host.written.set(path, written)
+		for (const part of parts) {
+			written.names[part] = WARNING_NAME
+			host.client.set(`${partPath(bank, column, part)}/name`, WARNING_NAME)
+		}
+		written.col = WARNING_COLOR
+		host.client.set(`${path}/col`, String(WARNING_COLOR))
+	}
+
+	/**
+	 * Whether the WING reports the same changed value again right after it was taken back: it does not keep what
+	 * we write (it may change a label's form, for example), and taking it back again would loop.
+	 */
+	#isRepeat(settingPath: string, value: string): boolean {
+		const now = Date.now()
+		const recent = this.#recent.get(settingPath)
+		this.#recent.set(settingPath, { value, at: now })
+		if (recent?.value === value && now - recent.at < REPEAT_WINDOW) {
+			this.#host.logger.warn(`${settingPath} does not keep the value written to it; leaving it as ${value}`)
+			return true
+		}
+		return false
+	}
+
+	/**
+	 * Accept a label, colour or LED the WING does not keep as what the column shows, so the 10 s check does not
+	 * take it back again. The next change Companion draws is written as usual.
+	 */
+	#acceptUnkept(bank: Bank, column: number, setting: ColumnSetting, value: string): void {
+		const written = this.#host.written.get(columnPath(bank, column))
+		if (!written) return
+		if (isColumnWide(setting)) {
+			const number = Number(value)
+			if (Number.isFinite(number)) written[setting] = number
+			return
+		}
+		const { part, key } = parsePartSetting(setting)
+		if (key === 'name') written.names[part] = value
+	}
+}
+
+/** Add a value read from the WING to an edit. */
+function addToEdit(edit: WingEdit, setting: ColumnSetting, value: string): void {
+	if (isColumnWide(setting)) {
+		edit[setting] = value
+		return
+	}
+	const { part, key } = parsePartSetting(setting)
+	edit.parts[part] = { ...edit.parts[part], [key]: value }
+}
