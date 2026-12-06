@@ -132,3 +132,60 @@ describe('WingSurface on a fake full WING, layers typed as "9, 1-4" from page 10
 		}
 	})
 })
+
+describe('WingSurface on a fake WING Compact, User on pages 1-3 and DCA from page 10', () => {
+	it("keeps Companion's page inside the mode's range, and goes back to the last used page of each mode", async () => {
+		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+		await wing.start()
+		const raw = {
+			model: 'compact',
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			compactUser: true,
+			compactUserFirstPage: 1,
+			compactUserLastPage: 3,
+			compactDca: true,
+			compactDcaFirstPage: 10,
+			compactDcaLastPage: 0,
+		}
+		const console_ = new WingConsole(parseConnectionConfig(raw), (_config, client) => new OscSubscriptionSource(client))
+		let ready = false
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		const fake = fakeContext()
+		const surface = new WingSurface('wing-test', 'WING Compact', console_, createGrid('compact', '8x2'), fake.context)
+		const signal = new AbortController().signal
+		const pageCalls = () => fake.calls.filter((c) => c.startsWith('page'))
+		try {
+			await waitFor(() => ready)
+			await surface.init()
+
+			// User mode is shown and the surface is on its first page; Companion pages forward to page 2: it sticks
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
+			expect(pageCalls()).toEqual([])
+			await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/name') === 'Two')
+
+			// DCA mode: its first page, 10
+			wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
+			await waitFor(() => pageCalls().length === 8)
+			expect(new Set(pageCalls())).toEqual(new Set(['page+']))
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 10, text: 'DCA', pressed: false })
+
+			// Back to User mode: page 2, where it was left
+			fake.calls.length = 0
+			wing.consoleSet('/$ctl/cfg/cscmode', 'USER')
+			await waitFor(() => pageCalls().length === 8)
+			expect(new Set(pageCalls())).toEqual(new Set(['page-']))
+
+			// A new last page applies without a reconnect: page 2 is past it, so the surface goes to the first page
+			fake.calls.length = 0
+			expect(console_.updateConfig(parseConnectionConfig({ ...raw, compactUserLastPage: 1 }))).toBe(true)
+			expect(pageCalls()).toEqual(['page-'])
+		} finally {
+			await surface.close()
+			await console_.stop()
+			wing.stop()
+		}
+	})
+})
