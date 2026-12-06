@@ -33,6 +33,8 @@ Only a person runs this session. Agents do not connect to the console.
    | Use User mode, First page, Last page        | on, `10`, `10`                         |
    | Use DCA mode, First page, Last page         | on, `11`, `11`                         |
    | Use Main/Matrix mode, First page, Last page | on, `12`, `12`                         |
+   | Wrap around                                 | on (C3 step 7 expects it to wrap)      |
+   | Start on the WING's own buttons             | off                                    |
    | Button grid                                 | `2 wide (as on the console)`           |
    | Page buttons                                | `None` (C3 needs all 16 buttons)       |
    | Show advanced settings                      | on                                     |

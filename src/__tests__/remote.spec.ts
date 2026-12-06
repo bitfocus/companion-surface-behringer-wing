@@ -112,6 +112,7 @@ describe('saving a remote connection', () => {
 			oscPort: wing.port,
 			compactGrid: '2x8',
 			compactPageButtons: 'bottom',
+			compactWingPage: false,
 		}
 		await WingPlugin.remote!.startConnections([{ connectionId: 'c1', config }])
 		await waitFor(() => companion.panels.has('wing-S0001'))

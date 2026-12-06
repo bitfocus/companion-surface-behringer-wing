@@ -77,6 +77,14 @@ class FakeCompanion {
 	}
 }
 
+/** The Compact defaults these tests were written for, before User started on page 11 at the WING page */
+const BEFORE_DEFAULTS = {
+	compactUserFirstPage: 1,
+	compactUserLastPage: 0,
+	compactWrap: true,
+	compactWingPage: false,
+}
+
 const STUCK_WARNING = 'Follows the layer selected on the WING'
 
 describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21', () => {
@@ -314,7 +322,13 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 	async function setup(raw: Record<string, unknown>) {
 		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
 		await wing.start()
-		const config = parseConnectionConfig({ model: 'compact', address: '127.0.0.1', oscPort: wing.port, ...raw })
+		const config = parseConnectionConfig({
+			model: 'compact',
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			...BEFORE_DEFAULTS,
+			...raw,
+		})
 		const console_ = new WingConsole(config, (_config, client) => new OscSubscriptionSource(client))
 		let ready = false
 		console_.on('ready', () => (ready = true))
@@ -445,7 +459,11 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 
 			// Ticking Wrap around applies without a reconnect: next goes round to page 1 again
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
-			expect(console_.updateConfig(parseConnectionConfig({ ...raw, oscPort: wing.port, compactWrap: true }))).toBe(true)
+			expect(
+				console_.updateConfig(
+					parseConnectionConfig({ ...BEFORE_DEFAULTS, ...raw, oscPort: wing.port, compactWrap: true }),
+				),
+			).toBe(true)
 			await waitFor(() => name(wing, 'U4/4') === 'PAGE 1 >')
 		} finally {
 			await cleanup()
@@ -520,7 +538,14 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		const { wing, console_, surface, cleanup } = await setup(raw)
 		const mode = (path: string) => wing.values.get(`/$ctl/user/${path}/bu/mode`)
 		const config = (compactOnlyUsed: boolean) =>
-			parseConnectionConfig({ model: 'compact', address: '127.0.0.1', oscPort: wing.port, ...raw, compactOnlyUsed })
+			parseConnectionConfig({
+				model: 'compact',
+				address: '127.0.0.1',
+				oscPort: wing.port,
+				...BEFORE_DEFAULTS,
+				...raw,
+				compactOnlyUsed,
+			})
 		try {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
 			await surface.draw(signal, { controlId: 'b9', pageNumber: 1, text: '', color: '#000000', pressed: false })
@@ -615,7 +640,9 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		const pageCalls = () => calls.filter((c) => c.startsWith('page'))
 		const led = (path: string) => Number(wing.values.get(`/$ctl/user/${path}/led`))
 		const configure = (extra: Record<string, unknown>) =>
-			expect(console_.updateConfig(parseConnectionConfig({ ...raw, oscPort: wing.port, ...extra }))).toBe(true)
+			expect(
+				console_.updateConfig(parseConnectionConfig({ ...BEFORE_DEFAULTS, ...raw, oscPort: wing.port, ...extra })),
+			).toBe(true)
 		try {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
 			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2 >')
@@ -772,7 +799,14 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			expect(mode('U1/2')).toBe('MUTE')
 
 			const config = (compactWingPage: boolean) =>
-				parseConnectionConfig({ model: 'compact', address: '127.0.0.1', oscPort: wing.port, ...raw, compactWingPage })
+				parseConnectionConfig({
+					model: 'compact',
+					address: '127.0.0.1',
+					oscPort: wing.port,
+					...BEFORE_DEFAULTS,
+					...raw,
+					compactWingPage,
+				})
 			wing.press('/$ctl/user/U4/3/bu')
 			wing.release('/$ctl/user/U4/3/bu')
 			await waitFor(() => mode('U1/1') === 'MUTE')
@@ -824,6 +858,7 @@ describe('WingSurface on a fake WING Compact, with a host that pages like Compan
 			oscPort: wing.port,
 			compactUser: true,
 			compactUserFirstPage: 3,
+			compactWingPage: false,
 			compactUserLastPage: 0,
 			compactPageButtons: 'bottom',
 		})

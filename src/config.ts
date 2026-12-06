@@ -51,15 +51,15 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	views: ['1'],
 	ignoredLayers: [],
 	startPage: 1,
-	compactPages: { U: { first: 1, last: null }, D: { first: 2, last: null }, MM: { first: 3, last: null } },
-	compactWrap: true,
+	compactPages: { U: { first: 11, last: 15 }, D: { first: 2, last: null }, MM: { first: 3, last: null } },
+	compactWrap: false,
 	compactHold: 'ends',
 	compactHoldPages: 5,
 	// 2 wide, as on the console: a Companion page then looks like the buttons in front of the engineer
 	compactGrid: '2x8',
 	compactPageButtons: 'top',
 	compactOnlyUsed: false,
-	compactWingPage: false,
+	compactWingPage: true,
 	eventSource: 'osc-subscription',
 	midiChannel: 16,
 	restoreOnClose: true,
@@ -180,8 +180,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 				type: 'number',
 				label: 'Last page',
 				tooltip:
-					`The last Companion page of ${c.name} mode. Paging past it goes back to the first page, and before the first page to this one ` +
-					'(unless Wrap around is unticked). ' +
+					`The last Companion page of ${c.name} mode. Paging stops here, or goes round to the first page with Wrap around. ` +
 					'0: no limit.',
 				default: pages.last ?? 0,
 				min: 0,
@@ -208,7 +207,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		label: 'Wrap around',
 		tooltip:
 			"Page buttons go from a mode's last page to its first, and from its first page to its last (with a last page set). " +
-			'Untick to stop at the first and last page: there the button has no label and no light. ' +
+			'Unticked, they stop at the first and last page: there the button has no label and no light. ' +
 			'A page change made in Companion is kept within the same limits.',
 		default: DEFAULT_CONNECTION_CONFIG.compactWrap,
 		isVisibleExpression: IS_COMPACT,
