@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { banksForModel, compactViewForMode, parseControlId, parseValPath, viewsForModel } from '../wing/banks.js'
 import { createGrid } from '../grid.js'
 import { compactBankColumn, compactPhysicalPosition, type CompactPhysicalPosition } from '../wing/compact.js'
-import { PageFollower, type PageRange } from '../page-follower.js'
+import { PageFollower, stepPage, WING_PAGE, type PageRange } from '../page-follower.js'
 import { parseInfoReply } from '../wing/info.js'
 import { toWingColor } from '../wing/palette.js'
 import { ControlInputDecoder } from '../events/decoder.js'
@@ -436,6 +436,68 @@ describe('PageFollower', () => {
 			expect(landed(1)).toBe(10)
 		})
 
+		describe('with a WING page', () => {
+			const withWing: PageRange[] = ranges.map((r) => ({ ...r, wingPage: true }))
+
+			it("starts each mode on its WING page, with Companion on the mode's first page", () => {
+				const { follower, landed } = setupRanges((v) => withWing[v])
+				follower.onDraw(7)
+				follower.onViewChanged(0)
+				expect(follower.shownPage).toBe(WING_PAGE)
+				expect(follower.targetPage).toBe(1)
+				expect(landed(7)).toBe(1)
+				follower.onViewChanged(1)
+				expect(follower.shownPage).toBe(WING_PAGE)
+				expect(landed(7)).toBe(10)
+			})
+
+			it('steps from the WING page to page 1 without a Companion page change, and remembers it per mode', () => {
+				const { follower, steps, landed, advance } = setupRanges((v) => withWing[v])
+				follower.onDraw(1)
+				follower.onViewChanged(0)
+				follower.step(true)
+				expect(follower.shownPage).toBe(1)
+				expect(steps).toEqual([])
+				follower.step(true)
+				expect(follower.shownPage).toBe(2)
+				advance(2000)
+				follower.onDraw(2)
+				follower.onViewChanged(1)
+				expect(follower.shownPage).toBe(WING_PAGE)
+				follower.onViewChanged(0)
+				expect(follower.shownPage).toBe(2)
+				follower.step(false)
+				follower.step(false)
+				expect(follower.shownPage).toBe(WING_PAGE)
+				expect(landed(1)).toBe(1)
+				follower.onViewChanged(1)
+				follower.onViewChanged(0)
+				expect(follower.shownPage).toBe(WING_PAGE)
+				expect(follower.isOnWingPage(0)).toBe(true)
+				expect(follower.isOnWingPage(1)).toBe(true)
+			})
+
+			it('leaves the WING page for the Companion page a page change made in Companion goes to', () => {
+				const { follower, advance } = setupRanges((v) => withWing[v])
+				follower.onDraw(1)
+				follower.onViewChanged(0)
+				advance(2000)
+				follower.onDraw(2)
+				expect(follower.shownPage).toBe(2)
+			})
+
+			it('drops the WING page when the range no longer has one', () => {
+				let range: PageRange = { first: 1, last: 3, wingPage: true }
+				const { follower } = setupRanges(() => range)
+				follower.onDraw(1)
+				follower.onViewChanged(0)
+				range = { first: 1, last: 3 }
+				follower.realign()
+				expect(follower.shownPage).toBe(1)
+				expect(follower.isOnWingPage(0)).toBe(false)
+			})
+		})
+
 		it('moves to the first page when the range changes and the page is no longer in it', () => {
 			let range: PageRange = { first: 1, last: 3 }
 			const { follower, landed, advance } = setupRanges(() => range)
@@ -537,37 +599,103 @@ describe('pageButtonDisplay', () => {
 	const unlimited = { first: 3, last: null }
 
 	it("shows the page each button goes to, counted from the mode's first page", () => {
-		expect(pageButtonDisplay(false, 12, five)).toEqual({ text: '< PAGE 2', goes: true })
-		expect(pageButtonDisplay(true, 12, five)).toEqual({ text: 'PAGE 4 >', goes: true })
+		expect(pageButtonDisplay(false, 12, five)).toEqual({ text: '< PAGE 2', goes: true, led: false })
+		expect(pageButtonDisplay(true, 12, five)).toEqual({ text: 'PAGE 4 >', goes: true, led: false })
 	})
 
 	it('wraps with a last page: before the first is the last, past the last is the first', () => {
-		expect(pageButtonDisplay(false, 10, five)).toEqual({ text: '< PAGE 5', goes: true })
-		expect(pageButtonDisplay(true, 14, five)).toEqual({ text: 'PAGE 1 >', goes: true })
+		expect(pageButtonDisplay(false, 10, five)).toEqual({ text: '< PAGE 5', goes: true, led: false })
+		expect(pageButtonDisplay(true, 14, five)).toEqual({ text: 'PAGE 1 >', goes: true, led: false })
 	})
 
 	it('without a limit, goes on forward, and nowhere before the first page', () => {
-		expect(pageButtonDisplay(true, 3, unlimited)).toEqual({ text: 'PAGE 2 >', goes: true })
-		expect(pageButtonDisplay(true, 101, unlimited)).toEqual({ text: 'PAGE 100 >', goes: true })
-		expect(pageButtonDisplay(false, 3, unlimited)).toEqual({ text: '', goes: false })
-		expect(pageButtonDisplay(false, 4, unlimited)).toEqual({ text: '< PAGE 1', goes: true })
+		expect(pageButtonDisplay(true, 3, unlimited)).toEqual({ text: 'PAGE 2 >', goes: true, led: false })
+		expect(pageButtonDisplay(true, 101, unlimited)).toEqual({ text: 'PAGE 100 >', goes: true, led: false })
+		expect(pageButtonDisplay(false, 3, unlimited)).toEqual({ text: '', goes: false, led: false })
+		expect(pageButtonDisplay(false, 4, unlimited)).toEqual({ text: '< PAGE 1', goes: true, led: false })
 	})
 
 	it('goes nowhere in a range of one page (a last page before the first counts as one), with an empty label', () => {
-		expect(pageButtonDisplay(false, 5, { first: 5, last: 2 })).toEqual({ text: '', goes: false })
-		expect(pageButtonDisplay(true, 5, { first: 5, last: 5 })).toEqual({ text: '', goes: false })
+		expect(pageButtonDisplay(false, 5, { first: 5, last: 2 })).toEqual({ text: '', goes: false, led: false })
+		expect(pageButtonDisplay(true, 5, { first: 5, last: 5 })).toEqual({ text: '', goes: false, led: false })
 	})
 
 	it('without wrapping, stops at the first and last page with an empty label', () => {
 		const noWrap = { first: 10, last: 14, wrap: false }
-		expect(pageButtonDisplay(false, 10, noWrap)).toEqual({ text: '', goes: false })
-		expect(pageButtonDisplay(true, 10, noWrap)).toEqual({ text: 'PAGE 2 >', goes: true })
-		expect(pageButtonDisplay(true, 14, noWrap)).toEqual({ text: '', goes: false })
-		expect(pageButtonDisplay(false, 14, noWrap)).toEqual({ text: '< PAGE 4', goes: true })
+		expect(pageButtonDisplay(false, 10, noWrap)).toEqual({ text: '', goes: false, led: false })
+		expect(pageButtonDisplay(true, 10, noWrap)).toEqual({ text: 'PAGE 2 >', goes: true, led: false })
+		expect(pageButtonDisplay(true, 14, noWrap)).toEqual({ text: '', goes: false, led: false })
+		expect(pageButtonDisplay(false, 14, noWrap)).toEqual({ text: '< PAGE 4', goes: true, led: false })
 		expect(pageButtonDisplay(true, 50, { first: 3, last: null, wrap: false })).toEqual({
 			text: 'PAGE 49 >',
 			goes: true,
+			led: false,
 		})
+	})
+
+	describe('with a WING page before the first page', () => {
+		const wing = (range: PageRange) => ({ ...range, wingPage: true })
+
+		it('goes to page 1 from the WING page, and back to the WING page from page 1', () => {
+			expect(pageButtonDisplay(true, WING_PAGE, wing({ first: 10, last: 14, wrap: false }))).toEqual({
+				text: 'PAGE 1 >',
+				goes: true,
+				led: false,
+			})
+			expect(pageButtonDisplay(false, 10, wing({ first: 10, last: 14 }))).toEqual({
+				text: '< WING',
+				goes: true,
+				led: false,
+			})
+			expect(pageButtonDisplay(false, 11, wing({ first: 10, last: 14 }))).toEqual({
+				text: '< PAGE 1',
+				goes: true,
+				led: false,
+			})
+		})
+
+		it('wraps through the WING page with a last page: past the last page is the WING page, before it the last', () => {
+			expect(pageButtonDisplay(true, 14, wing({ first: 10, last: 14 }))).toEqual({
+				text: 'WING >',
+				goes: true,
+				led: false,
+			})
+			expect(pageButtonDisplay(false, WING_PAGE, wing({ first: 10, last: 14 }))).toEqual({
+				text: '< PAGE 5',
+				goes: true,
+				led: false,
+			})
+		})
+
+		it('goes nowhere before the WING page without a last page or without wrapping', () => {
+			expect(pageButtonDisplay(false, WING_PAGE, wing({ first: 3, last: null }))).toEqual({
+				text: '',
+				goes: false,
+				led: false,
+			})
+			expect(pageButtonDisplay(false, WING_PAGE, wing({ first: 3, last: 5, wrap: false }))).toEqual({
+				text: '',
+				goes: false,
+				led: false,
+			})
+			expect(pageButtonDisplay(true, 5, wing({ first: 3, last: 5, wrap: false }))).toEqual({
+				text: '',
+				goes: false,
+				led: false,
+			})
+		})
+
+		it('steps between the WING page and the only page of a one-page range', () => {
+			expect(stepPage(5, true, wing({ first: 5, last: 5 }))).toBe(WING_PAGE)
+			expect(stepPage(WING_PAGE, true, wing({ first: 5, last: 5 }))).toBe(5)
+			expect(stepPage(WING_PAGE, false, wing({ first: 5, last: 5 }))).toBe(5)
+		})
+	})
+
+	it('lights only while held, also once the press has paged to where the button goes nowhere', () => {
+		expect(pageButtonDisplay(true, 12, five, true)).toEqual({ text: 'PAGE 4 >', goes: true, led: true })
+		expect(pageButtonDisplay(true, 12, five, false).led).toBe(false)
+		expect(pageButtonDisplay(true, 14, { ...five, wrap: false }, true)).toEqual({ text: '', goes: false, led: true })
 	})
 
 	it('fits a WING label', () => {
@@ -812,6 +940,23 @@ describe('parseConnectionConfig', () => {
 		})
 	})
 
+	it("starts each used Compact mode on a WING page with Start on the WING's own buttons, if there are page buttons", () => {
+		expect(defaultConnectionOptions().compactWingPage).toBe(false)
+		expect(parseConnectionConfig({ model: 'compact' }).compactWingPage).toBe(false)
+		expect(pageRangeOf(parseConnectionConfig({ model: 'compact' }), 0).wingPage).toBeFalsy()
+		const config = parseConnectionConfig({ model: 'compact', compactWingPage: true, compactDca: true })
+		expect(config.compactWingPage).toBe(true)
+		expect([0, 1].map((i) => pageRangeOf(config, i).wingPage)).toEqual([true, true])
+		const none = parseConnectionConfig({ model: 'compact', compactWingPage: true, compactPageButtons: 'none' })
+		expect(pageRangeOf(none, 0).wingPage).toBeFalsy()
+		expect(pageRangeOf(parseConnectionConfig({ model: 'full', compactWingPage: true }), 0).wingPage).toBeFalsy()
+		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'compactWingPage')).toMatchObject({
+			type: 'checkbox',
+			label: "Start on the WING's own buttons",
+			default: false,
+		})
+	})
+
 	it('reads the console type, WING by default', () => {
 		expect(parseConnectionConfig({}).model).toBe('full')
 		expect(parseConnectionConfig({ model: 'compact' }).model).toBe('compact')
@@ -844,6 +989,7 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 			['compactDca', 'Use DCA mode', false],
 			['compactMain', 'Use Main/Matrix mode', false],
 			['compactWrap', 'Wrap around', true],
+			['compactWingPage', "Start on the WING's own buttons", false],
 		])
 	})
 
@@ -918,6 +1064,7 @@ describe('connection settings as shown', () => {
 			'compactMainFirstPage',
 			'compactMainLastPage',
 			'compactWrap',
+			'compactWingPage',
 			'compactGrid',
 			'compactPageButtons',
 			'showAdvanced',

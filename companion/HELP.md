@@ -27,7 +27,7 @@ Needs Companion 5.1 or later.
      are sorted by number: the lowest goes on that page, the next on the page after, and so on. `9, 1-4` with
      page 10 puts layer 1 on page 10, layer 4 on page 13 and layer 9 on page 14.
    - WING Compact: each used mode has its own **First page** and **Last page** (`0` = no limit). See "Pages on
-     the WING Compact" below.
+     the WING Compact" below. To start on the console's own buttons, see "The WING page on the WING Compact".
 5. The console appears as one surface. In **Surfaces**, open its settings and **allow page changes**: the
    surface then follows the layer or mode selected on the WING to its page. Without that it stays on one page
    and logs a warning.
@@ -64,6 +64,31 @@ User from page 1, DCA from page 2 and Main/Matrix from page 3, all without a lim
 
 Example: User on pages 1–3, DCA from page 10 with no limit. Switch to USER: page 1. Go to the next page in
 Companion: page 2. Switch to DCA: page 10. Switch back to USER: page 2.
+
+### The WING page on the WING Compact
+
+Tick **Start on the WING's own buttons** (shown when **Console** is WING Compact, off by default) to give each
+used mode a **WING page** before its first Companion page. On the WING page every button keeps the engineer's
+own function. Only the two page buttons are taken over, so you can go on to the Companion pages.
+
+- The connection starts on the WING page. The first visit to a mode also lands on its WING page; after that,
+  switching the mode goes to the page last used in it, which may be the WING page.
+- On the WING page the right page button shows `PAGE 1 >`. The left one is empty, unless **Wrap around** is
+  ticked and the mode has a **Last page**: then it shows `< PAGE n` and goes to the last page. On the first
+  Companion page the left page button shows `< WING`. Companion's page numbers stay as they are; the WING page
+  has no number.
+- With **Wrap around**, the WING page is part of the round: past the last page is the WING page, and before the
+  WING page is the last page. Without a last page, the left button goes nowhere on the WING page. Without
+  **Wrap around**, the WING page is where paging back stops.
+- While a mode is on its WING page, Companion stays on the mode's first page. Its drawing is not shown on the
+  WING, presses go to the WING's own functions, and the plugin does not take changed buttons back. A page change
+  made in Companion always goes to a Companion page, so it leaves the WING page.
+- Going to the WING page gives every taken-over button its own settings back, except the page buttons. Going
+  on to a Companion page takes them over again: all of them, or only the used ones with **Take over only used
+  buttons**.
+- With **Page buttons** None there is no way on or off the WING page from the console, so the setting does
+  nothing.
+- Ticking or unticking it applies at once, without a reconnect.
 
 ## The grid
 
@@ -159,8 +184,10 @@ itself, without any setup in Companion:
   mode's page 3, they show `< PAGE 2` and `PAGE 4 >`. With a last page they wrap: on page 1 of 5 the left button
   shows `< PAGE 5`, and on page 5 the right button shows `PAGE 1 >`. A button that goes nowhere (the left button
   on the first page without a last page, or a button at the first or last page with **Wrap around** unticked)
-  has an empty label and is not lit. Pressing it does nothing. The labels change on every page
-  change, also one made in Companion. A button that goes to a page is lit in light grey (WING colour 18).
+  has an empty label. Pressing it does nothing. The labels change on every page change, also one made in
+  Companion. A button that goes to a page has light grey (WING colour 18).
+- Their LEDs are off. A page button's LED lights only while you hold it down, and goes off when you let go. A
+  button that goes nowhere stays off, even while pressed.
 - In **MAIN** mode only the top two rows exist. With Top (the default), MM/1 and MM/2 are the page buttons too,
   so every mode can flip its pages from the WING, and MM/3 and MM/4 are Companion's. With Bottom there are no
   page buttons in MAIN mode: all four MM buttons are Companion's, and the page changes only from Companion.

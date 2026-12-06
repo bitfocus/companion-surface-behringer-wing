@@ -14,7 +14,11 @@ export interface PageRange {
 	last: number | null
 	/** false: stop at the first and last page instead of going round. Default true */
 	wrap?: boolean
+	wingPage?: boolean
 }
+
+/** Companion numbers its pages from 1, so 0 can never be one of them. */
+export const WING_PAGE = 0
 
 export interface PageFollowerOptions {
 	/** The range of the n-th view. Read on every use, so a settings change applies at once */
@@ -69,6 +73,12 @@ function wrap(page: number, range: PageRange): number {
 
 /** The page one step from `page` within the range, wrapping at its limits unless it stops there (as a page button goes). */
 export function stepPage(page: number, forward: boolean, range: PageRange): number {
+	if (!range.wingPage) return wrap(page + (forward ? 1 : -1), range)
+	const last = range.last === null ? null : Math.max(range.first, range.last)
+	const wraps = range.wrap !== false && last !== null
+	if (page === WING_PAGE) return forward ? range.first : wraps ? last : WING_PAGE
+	if (!forward && page === range.first) return WING_PAGE
+	if (forward && wraps && page >= last) return WING_PAGE
 	return wrap(page + (forward ? 1 : -1), range)
 }
 
@@ -109,12 +119,30 @@ export class PageFollower {
 		this.#scan = undefined
 	}
 
-	/** The page the active view belongs on, or undefined if the console shows a view that is not used. */
+	/**
+	 * The Companion page the active view belongs on, or undefined if the console shows a view that is not used. On
+	 * the WING page, Companion stays on the first page.
+	 */
 	get targetPage(): number | undefined {
-		if (this.#view === null) return undefined
-		const range = this.#options.rangeOf(this.#view)
-		const used = this.#lastUsed.get(this.#view)
-		return used !== undefined && inRange(used, range) ? used : range.first
+		const shown = this.shownPage
+		if (this.#view === null || shown === undefined) return undefined
+		return shown === WING_PAGE ? this.#options.rangeOf(this.#view).first : shown
+	}
+
+	/** The page the active view is on: a Companion page or `WING_PAGE`. */
+	get shownPage(): number | undefined {
+		return this.#view === null ? undefined : this.#positionOf(this.#view)
+	}
+
+	isOnWingPage(view: number): boolean {
+		return this.#positionOf(view) === WING_PAGE
+	}
+
+	#positionOf(view: number): number {
+		const range = this.#options.rangeOf(view)
+		const used = this.#lastUsed.get(view)
+		if (used === undefined || used === WING_PAGE) return range.wingPage ? WING_PAGE : range.first
+		return inRange(used, range) ? used : range.first
 	}
 
 	/**
@@ -173,9 +201,9 @@ export class PageFollower {
 
 	/** Go to the next or previous page of the active view's range, wrapping at its limits. */
 	step(forward: boolean): void {
-		const target = this.targetPage
-		if (this.#view === null || target === undefined) return
-		this.#lastUsed.set(this.#view, stepPage(target, forward, this.#options.rangeOf(this.#view)))
+		const shown = this.shownPage
+		if (this.#view === null || shown === undefined) return
+		this.#lastUsed.set(this.#view, stepPage(shown, forward, this.#options.rangeOf(this.#view)))
 		this.#align()
 	}
 
@@ -242,7 +270,7 @@ export class PageFollower {
 	#align(): void {
 		const target = this.targetPage
 		if (target === undefined) return
-		if (this.#view !== null) this.#lastUsed.set(this.#view, target)
+		if (this.#view !== null) this.#lastUsed.set(this.#view, this.#positionOf(this.#view))
 		// While a step is settling, the draws report intermediate pages: count from where we sent it
 		const from = this.#settling() ? this.#target : this.#reportedPage
 		if (from === undefined) return

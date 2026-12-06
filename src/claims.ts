@@ -115,6 +115,10 @@ export class ControlClaims {
 		return this.#taken.has(control.path)
 	}
 
+	isPending(control: ClaimedControl): boolean {
+		return this.#wanted.has(control.path) !== this.#taken.has(control.path)
+	}
+
 	/** The controls of a column taken over now, in the bank's order. */
 	takenParts(bank: Bank, column: number): ControlPart[] {
 		return bank.parts.filter((part) => this.#taken.has(partPath(bank, column, part)))
