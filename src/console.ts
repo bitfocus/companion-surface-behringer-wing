@@ -374,6 +374,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		// After a reconnect the same claims go on, so they keep the originals and know what was taken over
 		if (!this.#claims || this.#views.map((v) => v.id).join() !== views.map((v) => v.id).join()) {
 			this.#claims = new ControlClaims(this.#client, banks, this.config.midiChannel)
+			this.#onWingPage = new Set(hasWingPage(this.config) ? views.map((v) => v.id) : [])
 		}
 		this.#views = views
 		this.#activeView = null
@@ -383,7 +384,6 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#claimedValPaths = new Set()
 		this.#setupHolds = new Set()
 		this.#takeBacks.follow([])
-		this.#onWingPage = new Set(hasWingPage(this.config) ? views.map((v) => v.id) : [])
 
 		// The Compact: every control, unless it takes over only what is used. Else only what was taken over before a
 		// reconnect; the rest follows Companion's draws
@@ -439,7 +439,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	}
 
 	#viewIdOf(control: ClaimedControl): string {
-		return this.#views.find((v) => v.banks.includes(control.bank))?.id ?? ''
+		// By path: after a reconnect the claims keep the banks of the views they were made with
+		return this.#views.find((v) => v.banks.some((bank) => bank.path === control.bank.path))?.id ?? ''
 	}
 
 	/** Does nothing before the console answers: connecting applies it then. */

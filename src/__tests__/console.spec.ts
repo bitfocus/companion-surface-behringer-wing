@@ -1212,3 +1212,97 @@ describe('WingConsole on a fake Compact: warns SETUP? on button 1', () => {
 		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Orig 1')
 	})
 })
+
+describe('WingConsole after a network drop', () => {
+	const opts = { names: true, colors: true }
+	const go = { text: 'Go', color: '#ff0000' }
+	let wing: FakeWing
+	let console_: WingConsole
+	let views: View[]
+
+	async function connect(
+		initial: Record<string, string> = fakeInitialValues('ngc-full'),
+		config: Partial<ConnectionConfig> = {},
+	) {
+		wing = new FakeWing(config.model === 'compact' ? 'wing-compact' : 'ngc-full', initial)
+		await wing.start()
+		let ready: View[] | null = null
+		console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'], ...config },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', (_info, v) => (ready = v))
+		console_.start()
+		await waitFor(() => ready !== null && wing.holder !== null)
+		views = ready!
+	}
+
+	async function waitUntilLost(): Promise<void> {
+		let lost = false
+		console_.on('lost', () => (lost = true))
+		await new Promise((r) => setTimeout(r, 100))
+		const realNow = Date.now
+		const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 11000)
+		await waitFor(() => lost, 8000)
+		now.mockRestore()
+	}
+
+	async function startAgain(fake = wing, port = wing.port): Promise<void> {
+		let readyAgain = false
+		console_.on('ready', () => (readyAgain = true))
+		await fake.start(port)
+		await waitFor(() => readyAgain && fake.holder !== null, 8000)
+	}
+
+	/** `meanwhile`: what happens while the console cannot be reached */
+	async function dropAndReconnect(meanwhile: () => void | Promise<void> = () => {}): Promise<void> {
+		const port = wing.port
+		wing.stop()
+		await waitUntilLost()
+		await meanwhile()
+		await startAgain(wing, port)
+	}
+
+	afterEach(async () => {
+		vi.restoreAllMocks()
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('Compact: going to the WING page after a drop gives the buttons back', async () => {
+		await connect(
+			{ ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' },
+			{ model: 'compact', views: ['U'], compactWingPage: true },
+		)
+		console_.setWingPages([])
+		await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/mode') === 'MIDICCP')
+		await dropAndReconnect()
+		console_.setWingPages([])
+		console_.setWingPages([0])
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Orig 1')
+	}, 25000)
+
+	it('Compact: a drop off the WING page keeps the buttons, as the surface stays where it was', async () => {
+		await connect(
+			{ ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' },
+			{ model: 'compact', views: ['U'], compactWingPage: true },
+		)
+		console_.setWingPages([])
+		await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/mode') === 'MIDICCP')
+		await dropAndReconnect()
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.setsTo('/$ctl/user/U1/1/bu/mode')).not.toContain('MUTE')
+	}, 25000)
+
+	it('full WING: a layer with no page in the act is given back after a drop', async () => {
+		await connect()
+		console_.draw(views[0].banks[0], 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await dropAndReconnect()
+		console_.setWingPages([0])
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
+	}, 25000)
+})
