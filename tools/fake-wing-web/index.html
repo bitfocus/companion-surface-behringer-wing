@@ -3,7 +3,7 @@
 	<head>
 		<meta charset="utf-8" />
 		<title>Fake WING custom controls</title>
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 		<style>
 			:root {
 				--bg: #1b1d21;
@@ -28,6 +28,9 @@
 				color: var(--text);
 				user-select: none;
 				-webkit-user-select: none;
+				-webkit-touch-callout: none;
+				/* iPad Safari zooms on a quick second tap of a page button unless the whole page opts out */
+				touch-action: manipulation;
 			}
 			header {
 				display: flex;
@@ -361,6 +364,8 @@
 
 		<script>
 			'use strict'
+			// Older iPadOS versions still zoom on a double tap despite touch-action
+			document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false })
 
 			const ROOT = '/$ctl/user'
 			const TITLES = { compact: 'WING Compact (fake)', full: 'WING full-size (fake)', rack: 'WING Rack (fake)' }
