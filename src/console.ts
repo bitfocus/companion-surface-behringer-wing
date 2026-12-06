@@ -418,7 +418,16 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/** undefined: not known until the control's next draw */
 	#isUsed(control: ClaimedControl): boolean | undefined {
-		if (this.#pageButtonPaths.has(control.path) || this.#setupHolds.has(control.path)) return true
+		return this.#setupHolds.has(control.path) || this.#isUsedByCompanion(control)
+	}
+
+	/** Taken over only to show the setup warning: its input must not reach Companion */
+	#isBorrowed(control: ClaimedControl): boolean {
+		return this.#setupHolds.has(control.path) && this.#isUsedByCompanion(control) !== true
+	}
+
+	#isUsedByCompanion(control: ClaimedControl): boolean | undefined {
+		if (this.#pageButtonPaths.has(control.path)) return true
 		if (this.#onWingPage.has(this.#viewIdOf(control))) return false
 		if (!this.#takeOnUse) return true
 		if (this.#awaitingDraw.has(control.path)) return undefined
@@ -575,6 +584,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		if (!this.#claimedValPaths.has(path)) return
 		const input = this.#decoder.decode(path, value)
 		if (!input || !this.#listener) return
+		const control = this.#claims?.taken.find((c) => `${c.path}/val` === path)
+		if (control && this.#isBorrowed(control)) return
 		this.#logger.debug(`${input.type} ${path}${input.type === 'rotate' ? ` ${input.delta}` : ''}`)
 		this.#listener.onInput(input)
 	}

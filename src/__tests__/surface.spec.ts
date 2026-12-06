@@ -1559,3 +1559,48 @@ describe('WingSurface on a fake WING Compact, flipping from a full page to an em
 		}
 	})
 })
+
+describe('WingSurface on a fake WING Compact: a button borrowed for SETUP? on the WING page', () => {
+	it('does not pass its presses to Companion', async () => {
+		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+		await wing.start()
+		const console_ = new WingConsole(
+			parseConnectionConfig({
+				model: 'compact',
+				address: '127.0.0.1',
+				oscPort: wing.port,
+				compactPageButtons: 'bottom',
+				compactWingPage: true,
+				// Overlapping acts: a setup problem
+				acts: '21-23, 22-24',
+			}),
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		let ready = false
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		const companion = new FakeCompanion(21, { 21: { b1: { text: 'GO', color: '#00ff00' } } })
+		const surface = new WingSurface(
+			'wing-test',
+			'WING Compact',
+			console_,
+			createGrid('compact', { grid: '2x8', pageButtons: 'bottom' }),
+			companion.context,
+		)
+		companion.surface = surface
+		try {
+			await waitFor(() => ready)
+			await surface.init()
+			await companion.drawPage()
+			await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/name') === 'SETUP?')
+			wing.press('/$ctl/user/U1/1/bu')
+			wing.release('/$ctl/user/U1/1/bu')
+			await new Promise((r) => setTimeout(r, 200))
+			expect(companion.calls.filter((c) => c.endsWith(' b1'))).toEqual([])
+		} finally {
+			await surface.close()
+			await console_.stop()
+			wing.stop()
+		}
+	})
+})
