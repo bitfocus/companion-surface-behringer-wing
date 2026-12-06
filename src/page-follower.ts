@@ -157,6 +157,7 @@ export class PageFollower {
 	readonly #lastUsed = new Map<number, number>()
 	readonly #leftForHome = new Map<number, number>()
 	#target: number | undefined
+	#passing: [number, number] = [0, 0]
 	#steppedAt = -Infinity
 	#landed = false
 	#warned = false
@@ -239,6 +240,8 @@ export class PageFollower {
 			return
 		}
 
+		// Steps only pass the pages between where they started and the target: any other page is Companion's own move
+		if (this.#settling() && (page < this.#passing[0] || page > this.#passing[1])) this.#target = undefined
 		if (page === this.#target) this.#landed = true
 		if (this.#target !== undefined && this.#now() - this.#steppedAt > SETTLE_MS) {
 			if (!this.#landed && !this.#warned) {
@@ -371,6 +374,8 @@ export class PageFollower {
 
 	#step(from: number, to: number): void {
 		if (from === to) return
+		const [low, high] = this.#settling() ? this.#passing : [from, from]
+		this.#passing = [Math.min(low, from, to), Math.max(high, from, to)]
 		const steps = to - from
 		for (let i = 0; i < Math.abs(steps); i++) this.#options.changePage(steps > 0)
 		this.#target = to
