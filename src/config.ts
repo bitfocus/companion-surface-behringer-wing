@@ -624,6 +624,9 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		if (config.acts.length + config.ignoredActs.length > 0 && !config.views.includes(COMPACT_USER)) {
 			problems.push('"Acts" apply to User mode only, and "Use User mode" is off, so the acts are ignored.')
 		}
+		if ((home !== null || config.ignoredHomePage !== null) && !config.views.includes(COMPACT_USER)) {
+			problems.push('"Home page" applies to User mode only, and "Use User mode" is off, so the home page is ignored.')
+		}
 		return problems
 	}
 	if (config.homeLayerInLayers) {

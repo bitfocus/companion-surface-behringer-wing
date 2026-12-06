@@ -1715,6 +1715,12 @@ describe('setupProblems: what is wrong with the acts and home settings', () => {
 		])
 	})
 
+	it('a home page set on the Compact while Use User mode is off', () => {
+		expect(compact({ compactUser: false, compactDca: true, homePage: '10' })).toEqual([
+			'"Home page" applies to User mode only, and "Use User mode" is off, so the home page is ignored.',
+		])
+	})
+
 	it('layer entries that are ignored', () => {
 		expect(full({ layers: '1000, 2, 17' })).toEqual([
 			'"1000" in "Layers" is not a layer 1–16 or a range such as 1-4, so it is skipped.',
