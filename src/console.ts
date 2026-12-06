@@ -30,6 +30,17 @@ const VERIFY_INTERVAL = 10000
  */
 const VIEW_POLL_INTERVAL = 1000
 
+const LIVE_SETTINGS: ReadonlyArray<keyof ConnectionConfig> = [
+	'startPage',
+	'compactPages',
+	'compactWrap',
+	'restoreOnClose',
+	'compactOnlyUsed',
+	'compactWingPage',
+	'compactHold',
+	'compactHoldPages',
+]
+
 /** Full and Rack: the selected user layer. A Get answers the ascii 1..16 (WRP p.72 fn 66). */
 export const LAYER_SELECT_PATH = '/$ctl/user/sel'
 /** Compact: the mode of the 16 buttons, USER/DCA/MAIN/BUS (WRP p.64). */
@@ -74,14 +85,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#listener: InputListener | null = null
 
 	#claims: ControlClaims | null = null
-	/**
-	 * WING and Rack, and the Compact with "Take over only used buttons": a control is taken over only while
-	 * Companion uses it (see `isUsedDisplay`) or it is a page button. Else the Compact takes over every control
-	 * of the chosen views.
-	 */
-	#takeOnUse = false
-	/** By part path: the page buttons, which are the plugin's own and so always used */
-	readonly #reserved = new Set<string>()
+	/** The plugin's own, so always used */
+	#pageButtonPaths = new Set<string>()
+	readonly #awaitingDraw = new Set<string>()
 	#onWingPage = new Set<string>()
 	/** The `…/val` paths of the controls taken over; events on any other control are ignored */
 	#claimedValPaths = new Set<string>()
@@ -125,17 +131,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	/** Apply settings that need no reconnect. Returns false if the change needs a new connection. */
 	updateConfig(config: ConnectionConfig): boolean {
 		const reconnectKey = (c: ConnectionConfig) =>
-			JSON.stringify({
-				...c,
-				startPage: 0,
-				compactPages: {},
-				compactWrap: true,
-				restoreOnClose: false,
-				compactOnlyUsed: false,
-				compactWingPage: false,
-				compactHold: 'ends',
-				compactHoldPages: 0,
-			})
+			JSON.stringify(Object.entries(c).filter(([key]) => !LIVE_SETTINGS.includes(key as keyof ConnectionConfig)))
 		if (reconnectKey(config) !== reconnectKey(this.#config)) return false
 		this.#config = config
 		if (!hasWingPage(config)) this.#onWingPage = new Set()
@@ -197,32 +193,45 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/**
 	 * Called by the surface when Companion draws one of its controls. On a WING or Rack this also decides whether
-	 * the control is taken over: a used control is (originals first), an empty one is given back at once. A
-	 * `reserved` control (a page button) counts as used whatever it shows. Ignored once stopping, so nothing is
-	 * taken over again after the restore.
+	 * the control is taken over: a used control is (originals first), an empty one is given back at once. A page
+	 * button counts as used whatever it shows. Ignored once stopping, so nothing is taken over again after the
+	 * restore.
 	 */
-	draw(
-		bank: Bank,
-		column: number,
-		part: ControlPart,
-		display: PartDisplay,
-		options: DrawOptions,
-		reserved = false,
-	): void {
+	draw(bank: Bank, column: number, part: ControlPart, display: PartDisplay, options: DrawOptions): void {
 		if (this.#stopped) return
 		this.#display.set(partPath(bank, column, part), display)
-		if (reserved) this.#reserved.add(partPath(bank, column, part))
-		else this.#reserved.delete(partPath(bank, column, part))
+		this.#awaitingDraw.delete(partPath(bank, column, part))
 		this.#drawOptions.set(partPath(bank, column, part), { names: options.names, colors: options.colors })
-		const control = this.#perControl ? this.#claims?.control(bank, column, part) : undefined
+		const control = this.#takesOverControlByControl ? this.#claims?.control(bank, column, part) : undefined
 		if (control) {
-			const used = this.#isUsed(control)
+			const used = this.#isUsed(control) === true
 			// The last warning control given back ends its column's warning
 			const ended = !used && this.#takeBacks.release(bank, column, part)
-			this.#setUsed(control, used, options, ended)
+			this.#setUsed(control, used, ended)
 			return
 		}
 		this.#writeColumn(bank, column, options)
+	}
+
+	/** Takes the page buttons over at once, in every view, shown or not. */
+	setPageButtons(buttons: ReadonlyArray<{ bank: Bank; column: number }>): void {
+		this.#pageButtonPaths = new Set(buttons.map(({ bank, column }) => partPath(bank, column, 'bu')))
+		this.#reconcile()
+	}
+
+	/**
+	 * Call when the surface goes to another page of a view. Until Companion draws each control of the view again, a
+	 * change of WING page or settings leaves it as it is, rather than judging it by the old page's draw.
+	 */
+	awaitDraws(viewIndex: number): void {
+		for (const bank of this.#views[viewIndex]?.banks ?? []) {
+			for (let column = 1; column <= COLUMN_COUNT; column++) {
+				for (const part of bank.parts) {
+					const path = partPath(bank, column, part)
+					if (this.#display.has(path)) this.#awaitingDraw.add(path)
+				}
+			}
+		}
 	}
 
 	/**
@@ -236,7 +245,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const changed = new Set([...ids, ...this.#onWingPage].filter((id) => ids.has(id) !== this.#onWingPage.has(id)))
 		if (changed.size === 0) return
 		this.#onWingPage = ids
-		this.#reconcile((control) => changed.has(this.#viewOf(control)?.id ?? ''))
+		this.#reconcile((control) => changed.has(this.#viewIdOf(control)))
 	}
 
 	/** Called by the surface when Companion blanks it. Turns the LEDs of the shown view off but keeps the labels. */
@@ -313,14 +322,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#written.clear()
 		this.#claimedValPaths = new Set()
 		this.#takeBacks.follow([])
-		this.#takeOnUse = info.model !== 'compact' || this.config.compactOnlyUsed
 		this.#onWingPage = new Set(hasWingPage(this.config) ? views.map((v) => v.id) : [])
 
 		// The Compact: every control, unless it takes over only what is used. Else only what was taken over before a
 		// reconnect; the rest follows Companion's draws
-		await (this.#perControl ? this.#claims.claim(this.#claims.taken) : this.#claims.claim())
+		await (this.#takesOverControlByControl ? this.#claims.claim(this.#claims.taken) : this.#claims.claim())
 		if (this.#stopped) return
-		if (this.#perControl) this.#reconcile()
+		if (this.#takesOverControlByControl) this.#reconcile()
 		this.#startSource()
 		this.#onTakenChanged()
 		await this.readActiveViewNow()
@@ -336,35 +344,45 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.emit('ready', info, views)
 	}
 
-	/** Whether each control is decided on its own, rather than every control of the chosen views being taken over. */
-	get #perControl(): boolean {
+	/**
+	 * WING and Rack, and the Compact with "Take over only used buttons": a control is taken over only while
+	 * Companion uses it (see `isUsedDisplay`) or it is a page button. Else the Compact takes over every control
+	 * of the chosen views.
+	 */
+	get #takeOnUse(): boolean {
+		return this.#claims !== null && (this.#config.model !== 'compact' || this.#config.compactOnlyUsed)
+	}
+
+	get #takesOverControlByControl(): boolean {
 		return this.#takeOnUse || hasWingPage(this.#config)
 	}
 
-	#isUsed(control: ClaimedControl): boolean {
-		if (this.#reserved.has(control.path)) return true
-		if (this.#onWingPage.has(this.#viewOf(control)?.id ?? '')) return false
+	/** undefined: not known until the control's next draw */
+	#isUsed(control: ClaimedControl): boolean | undefined {
+		if (this.#pageButtonPaths.has(control.path)) return true
+		if (this.#onWingPage.has(this.#viewIdOf(control))) return false
 		if (!this.#takeOnUse) return true
+		if (this.#awaitingDraw.has(control.path)) return undefined
 		const display = this.#display.get(control.path)
 		return display !== undefined && isUsedDisplay(display)
 	}
 
-	#viewOf(control: ClaimedControl): View | undefined {
-		return this.#views.find((v) => v.banks.includes(control.bank))
+	#viewIdOf(control: ClaimedControl): string {
+		return this.#views.find((v) => v.banks.includes(control.bank))?.id ?? ''
 	}
 
 	/** Does nothing before the console answers: connecting applies it then. */
 	#reconcile(filter: (control: ClaimedControl) => boolean = () => true): void {
 		const claims = this.#claims
 		if (!claims || this.#client.info?.model !== 'compact' || !this.#client.isConnected) return
-		this.#takeOnUse = this.#config.compactOnlyUsed
 		for (const control of claims.controls) {
 			if (!filter(control)) continue
 			const { bank, column, part } = control
 			const used = this.#isUsed(control)
+			if (used === undefined) continue
 			if (used === claims.isTaken(control) && !claims.isPending(control)) continue
 			const ended = !used && this.#takeBacks.release(bank, column, part)
-			this.#setUsed(control, used, this.#drawOptionsOf(bank, column, part), ended)
+			this.#setUsed(control, used, ended)
 		}
 	}
 
@@ -372,7 +390,6 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#refuse(): void {
 		this.#stopSource()
 		this.#claims = null
-		this.#takeOnUse = false
 		this.#onWingPage = new Set()
 		this.#claimedValPaths = new Set()
 		this.#takeBacks.follow([])
@@ -417,10 +434,11 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	}
 
 	/**
-	 * Take a control over (`used`) or give it back, then write its column when that is done. `warningEnded`: the
-	 * column's warning ended with this give-back, so the rest of the column shows what it did before.
+	 * Take a control over (`used`) or give it back, then write its column, as its latest draw asks, when that is
+	 * done. `warningEnded`: the column's warning ended with this give-back, so the rest of the column shows what it
+	 * did before.
 	 */
-	#setUsed(control: ClaimedControl, used: boolean, options: DrawOptions, warningEnded: boolean): void {
+	#setUsed(control: ClaimedControl, used: boolean, warningEnded: boolean): void {
 		const claims = this.#claims
 		if (!claims) return
 		claims
@@ -432,7 +450,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 				if (!claims.isTaken(control)) delete this.#written.get(path)?.names[control.part]
 				if (!claims.isColumnTaken(control.bank, control.column)) this.#written.delete(path)
 				if (warningEnded) this.#takeBacks.endWarning(control.bank, control.column)
-				this.#writeColumn(control.bank, control.column, options)
+				this.#writeColumn(control.bank, control.column, this.#drawOptionsOf(control.bank, control.column, control.part))
 			})
 			.catch((e) => this.#logger.warn(`Taking over ${control.path} failed: ${e}`))
 	}

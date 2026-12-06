@@ -620,7 +620,6 @@
 				return tabs
 			}
 
-			/** The 16 physical buttons of a view in number order: 1..16, left to right, then top to bottom. */
 			function compactButtons(view) {
 				return [...state.compactLayout[view]].sort((a, b) => a.number - b.number)
 			}
@@ -646,7 +645,6 @@
 				return entry
 			}
 
-			/** One of the Compact's buttons: pale while the column's `led` is off, warm orange while it is on. */
 			function compactButton(button) {
 				if (!button.bank) return el('div', 'hw-btn blank', String(button.number))
 				const columnPath = `${ROOT}/${button.bank}/${button.column}`
@@ -763,13 +761,11 @@
 					else e.textContent = l.text || ' '
 					e.classList.toggle('inverted', l.inverted)
 				}
-				// The Compact's display: the number box and name in the `col` colour, whatever the LED does
 				for (const e of main.querySelectorAll('[data-text-colour]')) {
 					e.style.color = compactTextCss(colour(`${e.dataset.textColour}/col`, `${e.dataset.textColour}/led`))
 				}
 				for (const e of main.querySelectorAll('[data-colour]')) {
 					const c = colour(`${e.dataset.colour}/col`, `${e.dataset.colour}/led`)
-					// Full and Rack: LED off shows no colour at all
 					e.style.background = c.lit ? rgbCss(c.rgb, 1) : ''
 					if (e.classList.contains('hw-btn')) {
 						e.style.boxShadow = c.lit ? `0 0 14px ${rgbCss(c.rgb, 0.7)}, 0 3px 0 #111` : ''

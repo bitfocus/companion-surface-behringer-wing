@@ -11,7 +11,7 @@ import { pageButtonDisplay, type PartDisplay } from './wing/display.js'
 import type { View } from './wing/banks.js'
 import type { ControlInput } from './events/decoder.js'
 import type { PageButton, SurfaceGrid } from './grid.js'
-import { holdPage, PageFollower } from './page-follower.js'
+import { defaultSetTimer, holdPage, PageFollower, type SetTimer } from './page-follower.js'
 import { DEFAULT_SURFACE_CONFIG, pageRangeOf, parseSurfaceConfig, type SurfaceConfig } from './config.js'
 
 /** A page button that goes to a page is white: the WING's light grey, `col` 18. */
@@ -22,6 +22,8 @@ const PAGE_BUTTON_COLOR = '#ffffff'
  */
 const PAGE_BUTTON_OFF = '#000000'
 const HOLD_MS = 600
+
+const pageButtonKey = (bankId: string, column: number) => `${bankId}/${column}`
 
 /**
  * One WING as a Companion surface. The grid shows whatever the console shows (a user layer, or the Compact's
@@ -39,19 +41,27 @@ export class WingSurface implements SurfaceInstance {
 	readonly #drawn = new Map<number | undefined, Map<string, PartDisplay>>()
 	/** Held buttons, by console control, so a release goes to the button that was pressed even if the layer changed */
 	readonly #held = new Map<string, string>()
-	/** Held page buttons, each with the cancel of its hold timer */
-	readonly #heldPageButtons = new Map<string, () => void>()
+	readonly #heldPageButtons = new Map<string, { view: number; cancelHold: () => void }>()
+	readonly #setTimer: SetTimer
 	#config: SurfaceConfig = DEFAULT_SURFACE_CONFIG
 	#wingPages: string | undefined
 	#detach: (() => void) | undefined
 
-	constructor(surfaceId: string, productName: string, wing: WingConsole, grid: SurfaceGrid, context: SurfaceContext) {
+	constructor(
+		surfaceId: string,
+		productName: string,
+		wing: WingConsole,
+		grid: SurfaceGrid,
+		context: SurfaceContext,
+		setTimer: SetTimer = defaultSetTimer,
+	) {
 		this.surfaceId = surfaceId
 		this.productName = productName
 		this.#console = wing
 		this.#grid = grid
 		this.#context = context
 		this.#logger = createModuleLogger(`Surface/${surfaceId}`)
+		this.#setTimer = setTimer
 		this.#pages = new PageFollower({
 			rangeOf: (view) => pageRangeOf(wing.config, view),
 			// WING and Rack take a control over only once its page is drawn, so draw every layer's page at start.
@@ -93,13 +103,21 @@ export class WingSurface implements SurfaceInstance {
 			onLost()
 			return
 		}
+		this.#console.setPageButtons(
+			this.#console.views.flatMap((view) =>
+				this.#grid.pageButtons.flatMap(({ bankIndex, column }) => {
+					const bank = view.banks[bankIndex]
+					return bank ? [{ bank, column }] : []
+				}),
+			),
+		)
 		this.#onViewChanged(this.#console.activeView)
 	}
 
 	async close(): Promise<void> {
 		this.#detach?.()
 		this.#detach = undefined
-		for (const cancel of this.#heldPageButtons.values()) cancel()
+		for (const { cancelHold } of this.#heldPageButtons.values()) cancelHold()
 		this.#heldPageButtons.clear()
 		this.#pages.close()
 	}
@@ -157,7 +175,9 @@ export class WingSurface implements SurfaceInstance {
 	 * the surface cannot change page, what is on the page it is stuck on).
 	 */
 	#writeKnown(): void {
-		if (this.#pages.targetPage === undefined) return
+		const index = this.#console.activeView
+		if (this.#pages.targetPage === undefined || index === null) return
+		this.#console.awaitDraws(index)
 		const known = this.#drawn.get(this.#pages.pageToShow)
 		for (const [controlId, display] of known ?? []) this.#write(controlId, display)
 		this.#writePageButtons()
@@ -168,19 +188,19 @@ export class WingSurface implements SurfaceInstance {
 	 * written whatever the surface's name and colour settings say. A view without the bank (Main/Matrix with
 	 * the bottom buttons) has none.
 	 */
-	#writePageButtons(): void {
-		const index = this.#console.activeView
-		const page = this.#pages.shownPage
+	#writePageButtons(index = this.#console.activeView): void {
 		const view = index === null ? undefined : this.#console.views[index]
-		if (index === null || !view || page === undefined) return
+		if (index === null || !view) return
+		const page = this.#pages.pageOf(index)
 		const range = pageRangeOf(this.#console.config, index)
 		for (const button of this.#grid.pageButtons) {
 			const bank = view.banks[button.bankIndex]
 			if (!bank) continue
-			const held = this.#heldPageButtons.has(`${bank.id}/${button.column}`)
-			const { text, goes, led } = pageButtonDisplay(button.forward, page, range, held)
+			const { text, goes } = pageButtonDisplay(button.forward, page, range)
+			// Lit while held even if the step left it going nowhere: only a press that went somewhere is held
+			const led = this.#heldPageButtons.has(pageButtonKey(bank.id, button.column))
 			const display = { text, color: goes ? PAGE_BUTTON_COLOR : PAGE_BUTTON_OFF, led }
-			this.#console.draw(bank, button.column, 'bu', display, { names: true, colors: true }, true)
+			this.#console.draw(bank, button.column, 'bu', display, { names: true, colors: true })
 		}
 	}
 
@@ -231,17 +251,17 @@ export class WingSurface implements SurfaceInstance {
 
 	#onInput(input: ControlInput): void {
 		const key = `${input.ref.bankId}/${input.ref.column}/${input.ref.part}`
+		const holdKey = pageButtonKey(input.ref.bankId, input.ref.column)
 		if (input.type === 'up') {
-			const pageButtonKey = `${input.ref.bankId}/${input.ref.column}`
-			const cancelHold = this.#heldPageButtons.get(pageButtonKey)
-			if (cancelHold) {
-				cancelHold()
-				this.#heldPageButtons.delete(pageButtonKey)
-				this.#writePageButtons()
+			const held = this.#heldPageButtons.get(holdKey)
+			if (held) {
+				held.cancelHold()
+				this.#heldPageButtons.delete(holdKey)
+				this.#writePageButtons(held.view)
 			}
-			const held = this.#held.get(key)
+			const heldId = this.#held.get(key)
 			this.#held.delete(key)
-			if (held) this.#context.keyUpById(held)
+			if (heldId) this.#context.keyUpById(heldId)
 			return
 		}
 
@@ -259,10 +279,9 @@ export class WingSurface implements SurfaceInstance {
 				const page = this.#pages.shownPage
 				const range = pageRangeOf(this.#console.config, index ?? 0)
 				if (page !== undefined && pageButtonDisplay(pageButton.forward, page, range).goes) {
-					const pageButtonKey = `${input.ref.bankId}/${input.ref.column}`
-					this.#heldPageButtons.get(pageButtonKey)?.()
-					const timer = setTimeout(() => this.#onHold(index ?? 0, page, pageButton.forward), HOLD_MS)
-					this.#heldPageButtons.set(pageButtonKey, () => clearTimeout(timer))
+					this.#heldPageButtons.get(holdKey)?.cancelHold()
+					const cancelHold = this.#setTimer(() => this.#onHold(index ?? 0, page, pageButton.forward), HOLD_MS)
+					this.#heldPageButtons.set(holdKey, { view: index ?? 0, cancelHold })
 				}
 				this.#pages.step(pageButton.forward)
 				this.#followWingPages()
