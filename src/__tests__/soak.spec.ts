@@ -105,6 +105,20 @@ vi.mock('osc', async (importOriginal) => {
 	return { default: { ...real, UDPPort: MemUDPPort } }
 })
 
+const claimRecords = vi.hoisted(() => ({ latest: undefined as undefined | { taken: { path: string }[] } }))
+
+// Whether a control is ours comes from the claim records, not its mode: the engineer may use our MIDI mode too
+vi.mock('../claims.js', async (importOriginal) => {
+	const real = await importOriginal<typeof import('../claims.js')>()
+	class RecordedClaims extends real.ControlClaims {
+		constructor(...args: ConstructorParameters<typeof real.ControlClaims>) {
+			super(...args)
+			claimRecords.latest = this
+		}
+	}
+	return { ...real, ControlClaims: RecordedClaims }
+})
+
 import { WingRemoteService } from '../remote.js'
 import { WingSurface } from '../surface.js'
 import { createGrid, type SurfaceGrid } from '../grid.js'
@@ -561,6 +575,7 @@ export async function run(
 	options: { stopAtFirst?: boolean } = {},
 ): Promise<RunResult> {
 	net.reset()
+	claimRecords.latest = undefined
 	errors.length = 0
 	const violations: Violation[] = []
 	const log: string[] = []
@@ -667,15 +682,11 @@ export async function run(
 	const checkSettled = (step: number) => {
 		const c = configOf()
 		// Untaken parts and columns hold the engineer's values
+		const taken = (claimRecords.latest?.taken ?? []).map((c) => c.path)
 		for (const path of settingPaths(wing.values)) {
 			const parts = path.split('/')
-			const column = parts.slice(0, 5).join('/')
-			const columnTaken = ['enc', 'bu', 'bd'].some((p) => MIDI_MODE.test(wing.values.get(`${column}/${p}/mode`) ?? ''))
-			const partMode = parts.length === 7 ? wing.values.get(`${parts.slice(0, 6).join('/')}/mode`) : undefined
-			const ours =
-				parts.length === 7
-					? MIDI_MODE.test(partMode ?? '') && !MIDI_MODE.test(truth.get(`${parts.slice(0, 6).join('/')}/mode`) ?? '')
-					: columnTaken
+			const owner = parts.slice(0, parts.length === 7 ? 6 : 5).join('/')
+			const ours = taken.some((p) => p === owner || p.startsWith(`${owner}/`))
 			if (ours) continue
 			if (wing.values.get(path) !== truth.get(path))
 				fail(
@@ -1242,6 +1253,26 @@ describe('soak findings', () => {
 		expect(messages(violations)).toEqual([])
 	})
 
+	it("F10: a control already in the engineer's own MIDICCP mode gets its label, channel and CC back", async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{
+				wing: {
+					'/$ctl/user/sel': '1',
+					'/$ctl/user/1/1/bu/mode': 'MIDICCP',
+					'/$ctl/user/1/1/bu/name': 'DAW PLAY',
+					'/$ctl/user/1/1/bu/ch': '3',
+					'/$ctl/user/1/1/bu/cc': '20',
+				},
+			},
+		)
+		const { violations, values } = await run(s, [{ t: 'settle' }])
+		expect([values.get('/$ctl/user/1/1/bu/ch'), values.get('/$ctl/user/1/1/bu/cc')]).toEqual(['3', '20'])
+		expect(messages(violations)).toEqual([])
+	})
 	it('F11: an edit made while the takeover is still reading originals survives close', async () => {
 		fakeTime()
 		// U1/1 was in a MIDI mode, so its takeover also reads ch/cc/note/val; the missing ones time out (1 s each)
