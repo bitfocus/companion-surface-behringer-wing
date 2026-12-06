@@ -145,7 +145,6 @@ export function pageRangeOf(config: ConnectionConfig, view: number, act = 0): Pa
 /** Acts and the home page apply to the Compact's User mode only. */
 export const COMPACT_USER = 'U'
 
-/** The index of the Home layer's view, after the chosen layers; undefined without a Home layer. */
 export function homeViewOf(config: ConnectionConfig): number | undefined {
 	return config.homeLayer === null ? undefined : config.views.length
 }
@@ -210,7 +209,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		label: '',
 		value:
 			'Acts must not overlap or contain the home page. Any text in Acts hides First page, even text that is not ' +
-			'an act; problems are listed in the log and shown as SETUP? on the console',
+			'an act, and its default is then used; problems are listed in the log and shown as SETUP? on the console',
 	},
 	{
 		id: 'compactViewsInfo',
@@ -555,7 +554,7 @@ export function parseLayerList(text: string): { layers: string[]; ignored: strin
 	}
 }
 
-/** A typed number from 1 to `max`. `ignored`: the text typed, when it is not empty and cannot be read. */
+/** `ignored`: the text typed, when it is not empty and cannot be read. */
 function parseNumberText(value: unknown, max: number): { number: number | null; ignored: string | null } {
 	const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : ''
 	const n = /^\d+$/.test(text) ? Number(text) : NaN
@@ -571,7 +570,10 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		return n >= min && n <= max ? n : fallback
 	}
 	const model = WING_MODELS.includes(raw.model as WingModel) ? (raw.model as WingModel) : d.model
-	const acts = parseActList(typeof raw.acts === 'string' ? raw.acts : '')
+	const actsText = typeof raw.acts === 'string' ? raw.acts : ''
+	const acts = parseActList(actsText)
+	// Matches HAS_NO_ACTS: the First page hidden by any text in Acts must not be the one used
+	const firstPageHidden = acts.acts.length === 0 && actsText.trim() !== ''
 	const typedHomeLayer =
 		model === 'compact' ? { number: null, ignored: null } : parseNumberText(raw.homeLayer, LAYER_COUNT)
 	const homeLayer = typedHomeLayer.number === null ? null : String(typedHomeLayer.number)
@@ -594,7 +596,7 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		nativePort: int(raw.nativePort, d.nativePort, 1, 65535),
 		views: typed.layers.filter((layer) => layer !== homeLayer),
 		ignoredLayers: typed.ignored,
-		startPage: page('startPage', d.startPage, 1),
+		startPage: firstPageHidden ? d.startPage : page('startPage', d.startPage, 1),
 		acts: acts.acts,
 		ignoredActs: acts.ignored,
 		homePage: homePage.number,
@@ -606,6 +608,7 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		compactPages: Object.fromEntries(
 			VIEW_CHECKBOXES.map((c) => {
 				const pages = d.compactPages[c.view]
+				if (firstPageHidden && c.view === COMPACT_USER) return [c.view, pages]
 				const first = page(firstPageId(c), pages.first, 1)
 				const last = page(lastPageId(c), pages.last ?? 0, 0)
 				return [c.view, { first, last: last === 0 ? null : last }]
@@ -668,7 +671,7 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		const userPages = user.last === null ? `${user.first} and on` : `${user.first}-${user.last}`
 		if (noActRead && config.views.includes(COMPACT_USER)) {
 			problems.push(
-				`"Acts" has no act that can be read, so User mode uses its "First page" and "Last page" (${userPages}), which are hidden while Acts has text.`,
+				`"Acts" has no act that can be read, so User mode uses pages ${userPages}, the defaults, as its "First page" and "Last page" are hidden while Acts has text.`,
 			)
 		}
 		if (home !== null && config.acts.length === 0 && home >= user.first && (user.last === null || home <= user.last)) {
@@ -686,7 +689,7 @@ export function setupProblems(config: ConnectionConfig): string[] {
 	}
 	if (noActRead) {
 		problems.push(
-			`"Acts" has no act that can be read, so the layers start on "First page" ${config.startPage}, which is hidden while Acts has text.`,
+			`"Acts" has no act that can be read, so the layers start on page ${config.startPage}, the default, as "First page" is hidden while Acts has text.`,
 		)
 	}
 	if (config.homeLayerInLayers) {

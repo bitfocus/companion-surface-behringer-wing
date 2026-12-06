@@ -65,7 +65,6 @@ export class TakeBackWarnings {
 		this.#output.led(bank, column, this.#ledOn)
 	}
 
-	/** What the blink last wrote to every warning column */
 	get ledOn(): boolean {
 		return this.#ledOn
 	}

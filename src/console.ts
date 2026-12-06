@@ -1,6 +1,6 @@
 import EventEmitter from 'node:events'
 import { createModuleLogger, type ModuleLogger } from '@companion-surface/base'
-import { WingOscClient } from './wing/osc-client.js'
+import { GET_TIMEOUT_MS, LOST_AFTER_MS, WingOscClient } from './wing/osc-client.js'
 import {
 	columnPath,
 	compactViewForMode,
@@ -95,6 +95,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	readonly #awaitingDraw = new Set<string>()
 	#onWingPage = new Set<string>()
 	#claimedValPaths = new Set<string>()
+	readonly #confirmingHeld = new Set<string>()
 	/** Controls taken over for the setup warning whether Companion uses them or not, by path */
 	#setupHolds = new Set<string>()
 	/** Since the connection started or the settings were last saved */
@@ -133,7 +134,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		})
 		this.#client.on('lost', () => this.#onLost())
 		// The release of a held control may be lost with it: Companion must not keep the key down
-		this.#client.on('interrupted', () => this.#releaseHeld())
+		this.#client.on('interrupted', () => this.#confirmHeld())
 	}
 
 	get config(): ConnectionConfig {
@@ -231,6 +232,11 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			// The last warning control given back ends its column's warning
 			const ended = !used && this.#takeBacks.release(bank, column, part)
 			this.#setUsed(control, used, ended)
+			return
+		}
+		const unreadable = this.#claims?.control(bank, column, part)
+		if (unreadable && this.#claims?.isUnreadable(unreadable)) {
+			this.#setUsed(unreadable, true, false)
 			return
 		}
 		this.#writeColumn(bank, column, options)
@@ -412,7 +418,12 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		// reconnect; the rest follows Companion's draws
 		await (this.#takesOverControlByControl ? claims.claim(claims.taken) : claims.claim())
 		if (this.#stopped) return
-		if (this.#takesOverControlByControl) this.#reconcile()
+		if (resumed) this.#takeBacks.endStoppedWarnings()
+		else this.#takeBacks.forgetStoppedWarnings()
+		if (this.#takesOverControlByControl) {
+			this.#reconcile()
+			this.#reconcileControls((control) => claims.isUnreadable(control))
+		}
 		this.#startSource()
 		this.#onTakenChanged()
 		// The engineer may have edited the console during the drop: their values become the originals
@@ -542,6 +553,30 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	#releaseHeld(): void {
 		for (const ref of this.#decoder.releaseAll()) this.#listener?.onInput({ type: 'up', ref })
+	}
+
+	/** Releases in Companion what reads as released, or cannot be read before the console counts as lost. */
+	#confirmHeld(): void {
+		const deadline = Date.now() + LOST_AFTER_MS
+		for (const valPath of this.#decoder.heldValPaths) {
+			if (this.#confirmingHeld.has(valPath)) continue
+			this.#confirmingHeld.add(valPath)
+			this.#confirmHeldControl(valPath, deadline)
+				.catch((e) => this.#logger.warn(`Reading ${valPath} failed: ${e}`))
+				.finally(() => this.#confirmingHeld.delete(valPath))
+		}
+	}
+
+	async #confirmHeldControl(valPath: string, deadline: number): Promise<void> {
+		// Bounded by count too: a Get with no socket answers at once
+		for (let read = 0; read < LOST_AFTER_MS / GET_TIMEOUT_MS; read++) {
+			const value = await this.#client.get(valPath)
+			if (this.#stopped || !this.#decoder.heldValPaths.includes(valPath)) return
+			if (value !== undefined && Number(value) > 0) return
+			if (value !== undefined || Date.now() >= deadline) break
+		}
+		const ref = this.#decoder.release(valPath)
+		if (ref) this.#listener?.onInput({ type: 'up', ref })
 	}
 
 	#releaseSetupHolds(bank: Bank, column: number): void {

@@ -57,7 +57,7 @@ export interface TakeBackHost {
 	writeCompanion(bank: Bank, column: number, what: { parts: readonly ControlPart[]; colors: boolean }): void
 	/** `edit` is what was changed on the WING */
 	tookBack(takeBack: TakeBack, edit: WingEdit): void
-	/** A warning's time ran out, after its end writes */
+	/** After the warning's end writes */
 	warningEnded(bank: Bank, column: number): void
 }
 
@@ -72,6 +72,8 @@ const REPEAT_WINDOW = 2000
  * Companion's own label and colour are written from its draws instead.
  */
 interface WarningRestore {
+	bank: Bank
+	column: number
 	/** The controls that showed the warning */
 	parts: Set<ControlPart>
 	names: Partial<Record<ControlPart, string>>
@@ -233,10 +235,26 @@ export class TakeBacks {
 		return this.#warnings.endAll()
 	}
 
-	/** End every warning without writing anything: the connection was lost, or another console answered. */
+	/**
+	 * End every warning without writing anything: the connection was lost, or another console answered. What each
+	 * column is to show again is kept for `endStoppedWarnings`.
+	 */
 	stopWarnings(): void {
 		this.#warnings.stopAll()
-		this.#restores.clear()
+	}
+
+	/** Back on the same claims: write the ends of the warnings stopped while the console could not be reached. */
+	endStoppedWarnings(): void {
+		for (const { bank, column } of [...this.#restores.values()]) {
+			if (!this.#warnings.parts(bank, column)) this.endWarning(bank, column)
+		}
+	}
+
+	/** New claims: the warnings stopped before belong to the old ones. */
+	forgetStoppedWarnings(): void {
+		for (const [path, { bank, column }] of this.#restores) {
+			if (!this.#warnings.parts(bank, column)) this.#restores.delete(path)
+		}
 	}
 
 	flushLog(): void {
@@ -337,7 +355,7 @@ export class TakeBacks {
 		for (const [setting, value] of found) {
 			// A lost mode takes ch, cc and val with it, which only a take-back writes again; the LED has two values,
 			// both ours while it blinks
-			if (setting === 'led' || (!isColumnWide(setting) && parsePartSetting(setting).key === 'mode')) continue
+			if (setting === 'led' || isModeSetting(setting)) continue
 			const settingPath = `${path}/${setting}`
 			const ours = host.client.ownValues(settingPath).slice(0, -1)
 			if (!ours.some((earlier) => sameValue(setting, value, earlier))) continue
@@ -350,8 +368,7 @@ export class TakeBacks {
 		const changed: ColumnSetting[] = []
 		for (const [setting, value] of found) {
 			// A mode is never changed by the WING itself, so the same mode again is the engineer or a recall again
-			const isMode = !isColumnWide(setting) && parsePartSetting(setting).key === 'mode'
-			if (!isMode && this.#isRepeat(`${path}/${setting}`, value)) {
+			if (!isModeSetting(setting) && this.#isRepeat(`${path}/${setting}`, value)) {
 				this.#acceptUnkept(bank, column, setting, value)
 				continue
 			}
@@ -393,6 +410,8 @@ export class TakeBacks {
 		const running = this.#restores.get(path)
 		const written = host.written.get(path)
 		const restore: WarningRestore = {
+			bank,
+			column,
 			parts: new Set([...(running?.parts ?? []), ...warned]),
 			names: { ...running?.names },
 			col: running?.col,
@@ -534,6 +553,10 @@ export class TakeBacks {
 		if (asked !== undefined) written.unkeptNames = { ...written.unkeptNames, [part]: { asked, kept: value } }
 		written.names[part] = value
 	}
+}
+
+function isModeSetting(setting: ColumnSetting): boolean {
+	return !isColumnWide(setting) && parsePartSetting(setting).key === 'mode'
 }
 
 function addToEdit(edit: WingEdit, setting: ColumnSetting, value: string): void {
