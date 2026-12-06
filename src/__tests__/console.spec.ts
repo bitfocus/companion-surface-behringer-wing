@@ -1179,4 +1179,36 @@ describe('WingConsole on a fake Compact: warns SETUP? on button 1', () => {
 		expect(wing.values.get('/$ctl/user/D1/1/bu/name')).toBe('Orig 1')
 		expect(wing.values.get('/$ctl/user/D1/1/col')).toBe('3')
 	})
+
+	it('gives the borrowed button back when the connection stops during SETUP?, even with Restore when closed off', async () => {
+		wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+		await wing.start()
+		let ready = false
+		console_ = new WingConsole(
+			{
+				...DEFAULT_CONNECTION_CONFIG,
+				model: 'compact',
+				address: '127.0.0.1',
+				oscPort: wing.port,
+				views: ['U'],
+				acts: [{ first: 21, last: 23 }],
+				ignoredActs: [{ act: 'abc', reason: 'unreadable' }],
+				compactPageButtons: 'bottom',
+				restoreOnClose: false,
+			},
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		await waitFor(() => ready && wing.holder !== null)
+		await vi.advanceTimersByTimeAsync(300)
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+
+		console_.showSetupWarning()
+		await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/name') === 'SETUP?')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')
+		await console_.stop()
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Orig 1')
+	})
 })
