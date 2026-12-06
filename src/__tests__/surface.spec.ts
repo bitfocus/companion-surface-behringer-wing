@@ -458,13 +458,14 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-25 and 31-33,
 		expect(wing.setsTo(HOME_NAME)).not.toContain('Home')
 	})
 
-	it('shows no Companion page on the Home layer, and the current set on the other layers', async () => {
+	it("shows the set menu on the Home layer while Companion waits on the set's first page, and the set on the other layers", async () => {
 		wing.consoleSet('/$ctl/user/sel', 2)
 		await waitFor(() => companion.page === 22)
 		await settle()
 		wing.consoleSet('/$ctl/user/sel', 8)
 		await settle()
-		expect(companion.page).toBe(22)
+		expect(companion.page).toBe(21)
+		expect(wing.values.get(HOME_NAME)).toBe('SET 1')
 		expect(wing.setsTo(HOME_NAME)).not.toContain('Home')
 		wing.consoleSet('/$ctl/user/sel', 3)
 		await waitFor(() => companion.page === 23)
@@ -1670,4 +1671,158 @@ describe('WingSurface on a fake WING that cannot change page: PAGE LOCK? after a
 			wing.stop()
 		}
 	}, 20000)
+})
+
+describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headliner 31-33, Home layer 8: the set menu', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	let surface: WingSurface
+	let companion: FakeCompanion
+	const raw = {
+		model: 'full',
+		address: '127.0.0.1',
+		layers: '1-3',
+		sets: '21-23, Headliner 31-33',
+		homeLayer: '8',
+	}
+	const value = (path: string) => wing.values.get(`/$ctl/user/${path}`)
+	const settle = async () => new Promise((r) => setTimeout(r, 1600))
+	const tap = (path: string) => {
+		wing.press(`/$ctl/user/${path}`)
+		wing.release(`/$ctl/user/${path}`)
+	}
+	const presses = () => companion.calls.filter((c) => /^(down|up|rotate) /.test(c))
+
+	async function start(selected: string, extra: Record<string, unknown> = {}) {
+		wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': selected })
+		await wing.start()
+		console_ = new WingConsole(
+			parseConnectionConfig({ ...raw, ...extra, oscPort: wing.port }),
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		let ready = false
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		const pages: Record<number, PageContent> = {}
+		for (const page of [5, 21, 22, 23, 31, 32, 33, 43, 50]) {
+			pages[page] = { 'bu-1': { text: `P${page}` }, 'bd-1': { text: `D${page}` }, 'enc-1': { text: `E${page}` } }
+		}
+		companion = new FakeCompanion(5, pages)
+		const grid = createGrid('full', { grid: '2x8', pageButtons: 'none' })
+		surface = new WingSurface('wing-test', 'WING', console_, grid, companion.context)
+		companion.surface = surface
+		await waitFor(() => ready)
+		await surface.init()
+		await companion.drawPage()
+	}
+
+	async function companionGoesTo(page: number): Promise<void> {
+		companion.page = page
+		await companion.drawPage()
+	}
+
+	afterEach(async () => {
+		await surface.close()
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('at start on the Home layer, shows the menu: upper row then lower row, the current set lit, all else blank', async () => {
+		await start('8', { sets: '21-23, Headliner 31-33, 41, 42, 43, 44' })
+		await waitFor(() => value('8/1/bu/name') === 'SET 1' && value('8/1/bd/name') === 'SET 5')
+		expect([1, 2, 3, 4].map((c) => value(`8/${c}/bu/name`))).toEqual(['SET 1', 'Headliner', 'SET 3', 'SET 4'])
+		expect([1, 2, 3, 4].map((c) => value(`8/${c}/bd/name`))).toEqual(['SET 5', 'SET 6', '', ''])
+		expect(value('8/1/led')).toBe('1')
+		expect(value('8/2/led')).toBe('0')
+		expect(value('8/1/col')).toBe('18')
+		for (const column of [3, 4]) expect(value(`8/${column}/bd/mode`)).toBe('MIDICCP')
+		await settle()
+		expect(companion.page).toBe(21)
+	}, 10000)
+
+	it('on another layer at start, Companion pages never reach the Home layer, which keeps the menu', async () => {
+		await start('2')
+		await waitFor(() => companion.page === 22 && value('2/1/bu/name') === 'P22')
+		await settle()
+		expect(companion.pagesDrawn.filter((page) => page === 21)).toHaveLength(1)
+		expect(wing.setsTo('/$ctl/user/8/1/bu/name').filter((name) => name !== 'SET 1')).toEqual([])
+		expect(value('8/1/bu/name')).toBe('SET 1')
+	}, 10000)
+
+	async function onMenu(extra: Record<string, unknown> = {}) {
+		await start('8', extra)
+		await waitFor(() => value('8/2/bu/name') === 'Headliner')
+		await settle()
+	}
+
+	it('a press on a set enters it at its first page and selects the first layer, never reaching Companion', async () => {
+		await onMenu()
+		tap('8/2/bu')
+		await waitFor(() => value('sel') === '1' && companion.page === 31)
+		await waitFor(() => value('1/1/bu/name') === 'P31')
+		expect(presses()).toEqual([])
+		expect(value('8/2/bu/name')).toBe('Headliner')
+		wing.consoleSet('/$ctl/user/sel', 8)
+		await waitFor(() => value('8/2/led') === '1' && value('8/1/led') === '0')
+	}, 15000)
+
+	it('a set on a lower button lights its column, as the WING has one LED per column', async () => {
+		await onMenu({ sets: '21-23, Headliner 31-33, 41, 42, 43, 44' })
+		tap('8/1/bd')
+		await waitFor(() => value('sel') === '1' && companion.page === 43)
+		wing.consoleSet('/$ctl/user/sel', 8)
+		await waitFor(() => value('8/1/led') === '1')
+		expect(value('8/2/led')).toBe('0')
+		expect(value('8/1/bu/name')).toBe('SET 1')
+	}, 15000)
+
+	it('free buttons and the encoders are blank, and their presses and turns are ignored', async () => {
+		await onMenu()
+		for (const column of [1, 2, 3, 4]) {
+			expect(value(`8/${column}/enc/name`)).toBe('')
+			expect(value(`8/${column}/enc/mode`)).toBe('MIDICC')
+		}
+		tap('8/3/bu')
+		tap('8/1/bd')
+		tap('8/1/enc')
+		wing.consoleSet('/$ctl/user/8/2/enc/val', 70)
+		await new Promise((r) => setTimeout(r, 500))
+		expect(presses()).toEqual([])
+		expect(companion.page).toBe(21)
+		expect(value('sel')).toBe('8')
+	}, 15000)
+
+	it('a Companion jump to a set page enters that set and selects its layer; any other page is pulled back', async () => {
+		await onMenu()
+		await companionGoesTo(50)
+		await waitFor(() => companion.page === 21)
+		await settle()
+		expect(value('sel')).toBe('8')
+		expect(value('8/1/bu/name')).toBe('SET 1')
+		await companionGoesTo(32)
+		await waitFor(() => value('sel') === '2' && value('2/1/bu/name') === 'P32')
+		await settle()
+		expect(companion.page).toBe(32)
+		expect(value('8/2/led')).toBe('1')
+	}, 15000)
+
+	it('gives every borrowed control back on close, encoders included, even without restoring', async () => {
+		await onMenu({ restoreOnClose: false })
+		await surface.close()
+		await console_.stop()
+		for (const column of [1, 2, 3, 4]) {
+			expect(value(`8/${column}/bu/name`)).toBe(`Orig ${column}`)
+			expect(value(`8/${column}/bu/mode`)).toBe('MUTE')
+			expect(value(`8/${column}/bd/mode`)).toBe('OFF')
+			expect(value(`8/${column}/enc/mode`)).toBe('OFF')
+			expect(value(`8/${column}/col`)).toBe('3')
+		}
+	}, 15000)
+
+	it('gives the Home layer back when Sets is emptied', async () => {
+		await onMenu()
+		console_.updateConfig(parseConnectionConfig({ ...raw, sets: '', oscPort: wing.port }))
+		await waitFor(() => value('8/1/bu/name') === 'Orig 1' && value('8/1/enc/mode') === 'OFF')
+		expect(value('8/1/bd/mode')).toBe('OFF')
+	}, 15000)
 })

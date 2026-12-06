@@ -1,4 +1,4 @@
-import type { ControlPart } from './wing/banks.js'
+import { COLUMN_COUNT, type ControlPart } from './wing/banks.js'
 import type { PartDisplay } from './wing/display.js'
 import { compactReadingOrder, type CompactPageButtons } from './wing/compact.js'
 
@@ -21,13 +21,15 @@ const FREE_COLOR = '#000000'
 
 /**
  * The set menu, drawn by the plugin: one button per set, in the order of `slots`. Sets past the last slot are left
- * off. Slots without a set are blank, so nothing of the WING's own shows through.
+ * off. Slots without a set, and the `blank` ones, are blank, so nothing of the WING's own shows through.
  */
 export class SetMenu {
 	readonly #slots: readonly MenuSlot[]
+	readonly #blank: readonly MenuSlot[]
 
-	constructor(slots: readonly MenuSlot[]) {
+	constructor(slots: readonly MenuSlot[], blank: readonly MenuSlot[] = []) {
 		this.#slots = slots
+		this.#blank = blank
 	}
 
 	get capacity(): number {
@@ -35,11 +37,22 @@ export class SetMenu {
 	}
 
 	buttons(setNames: readonly string[], current: number): MenuButton[] {
-		return this.#slots.map((slot, set) =>
-			set < setNames.length
-				? { ...slot, set, display: { text: setNames[set], color: MENU_COLOR, led: set === current } }
-				: { ...slot, set: undefined, display: { text: '', color: FREE_COLOR, led: false } },
-		)
+		const sameColumn = (a: MenuSlot, b: MenuSlot | undefined) => a.bankIndex === b?.bankIndex && a.column === b.column
+		// A WING column has one LED for both its buttons
+		const lit = (slot: MenuSlot) => current < setNames.length && sameColumn(slot, this.#slots[current])
+		const free = (slot: MenuSlot): MenuButton => ({
+			...slot,
+			set: undefined,
+			display: { text: '', color: FREE_COLOR, led: false },
+		})
+		return [
+			...this.#slots.map((slot, set) =>
+				set < setNames.length
+					? { ...slot, set, display: { text: setNames[set], color: MENU_COLOR, led: lit(slot) } }
+					: free(slot),
+			),
+			...this.#blank.map(free),
+		]
 	}
 
 	/** undefined: not a set's button */
@@ -53,4 +66,11 @@ export class SetMenu {
 
 export function compactSetMenu(pageButtons: CompactPageButtons): SetMenu {
 	return new SetMenu(compactReadingOrder(pageButtons).map((button) => ({ ...button, part: 'bu' })))
+}
+
+/** The Home layer of a WING or Rack: the upper buttons, then the lower ones. The encoders are blank. */
+export function layerSetMenu(): SetMenu {
+	const row = (part: ControlPart) =>
+		Array.from({ length: COLUMN_COUNT }, (_, i): MenuSlot => ({ bankIndex: 0, column: i + 1, part }))
+	return new SetMenu([...row('bu'), ...row('bd')], row('enc'))
 }

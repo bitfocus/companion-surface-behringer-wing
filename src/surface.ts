@@ -11,7 +11,7 @@ import { pageButtonDisplay, type PartDisplay } from './wing/display.js'
 import type { View } from './wing/banks.js'
 import type { ControlInput } from './events/decoder.js'
 import type { PageButton, SurfaceGrid, ViewControl } from './grid.js'
-import { compactSetMenu, type SetMenu } from './set-menu.js'
+import type { SetMenu } from './set-menu.js'
 import {
 	defaultSetTimer,
 	holdPage,
@@ -25,9 +25,11 @@ import {
 	setOf,
 	COMPACT_USER,
 	DEFAULT_SURFACE_CONFIG,
+	hasSetMenu,
 	hasWingPage,
 	pageRangeOf,
 	parseSurfaceConfig,
+	setMenuOf,
 	setNames,
 	type SurfaceConfig,
 } from './config.js'
@@ -101,7 +103,7 @@ export class WingSurface implements SurfaceInstance {
 			scanPages: () =>
 				wing.config.model === 'compact' || this.#resumed
 					? []
-					: wing.views.flatMap((_, view) => this.#rangeOf(view)?.first ?? []),
+					: wing.views.flatMap((_, view) => (this.#isOnMenu(view) ? [] : (this.#rangeOf(view)?.first ?? []))),
 			enter: (page) => this.#enterSet(page),
 			changePage: (forward) => this.#context.changePage(forward),
 			onStuck: () => {
@@ -272,7 +274,7 @@ export class WingSurface implements SurfaceInstance {
 
 	#menuOf(): SetMenu | undefined {
 		const config = this.#console.config
-		return config.model === 'compact' ? compactSetMenu(config.compactPageButtons) : undefined
+		return hasSetMenu(config) ? setMenuOf(config) : undefined
 	}
 
 	/** Its spare buttons are given back as on the WING page, by `followWingPages`. */
@@ -340,11 +342,12 @@ export class WingSurface implements SurfaceInstance {
 
 	/** A press on the menu never reaches Companion. */
 	#enterFromMenu(view: number, control: ViewControl): void {
-		const sets = this.#console.config.sets
-		const set = this.#menuOf()?.setAt(control, sets.length)
+		const config = this.#console.config
+		const set = this.#menuOf()?.setAt(control, config.sets.length)
 		if (set === undefined) return
 		this.#setIndex = set
-		this.#pages.goTo(sets[set].first, view)
+		if (config.model === 'compact') this.#pages.goTo(config.sets[set].first, view)
+		else this.#console.selectView(0)
 		this.#followWingPages()
 		this.#writePageButtons()
 	}
@@ -359,7 +362,7 @@ export class WingSurface implements SurfaceInstance {
 	 */
 	#takeOverUnshown(): void {
 		this.#console.views.forEach((view, index) => {
-			if (index === this.#console.activeView) return
+			if (index === this.#console.activeView || this.#isOnMenu(index)) return
 			const range = this.#rangeOf(index)
 			if (!range) return
 			for (const [controlId, display] of this.#drawn.get(range.first) ?? []) {

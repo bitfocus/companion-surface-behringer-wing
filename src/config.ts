@@ -3,7 +3,7 @@ import { modelDisplayName, WING_MODELS, WING_NATIVE_PORT, WING_OSC_PORT, type Wi
 import type { ControlEventSourceKind } from './events/source.js'
 import { COMPACT_GRIDS, COMPACT_PAGE_BUTTONS, type CompactGrid, type CompactPageButtons } from './wing/compact.js'
 import { viewsForModel } from './wing/banks.js'
-import { compactSetMenu } from './set-menu.js'
+import { compactSetMenu, layerSetMenu, type SetMenu } from './set-menu.js'
 import { LAST_COMPANION_PAGE, MENU_PAGE, type PageHold, type PageRange } from './page-follower.js'
 
 export const COMPACT_HOLDS = [
@@ -127,8 +127,12 @@ export function pageRangeOf(config: ConnectionConfig, view: number, set = 0): Pa
 			...(current ? { set: setNames(config)[config.sets.indexOf(current)] } : {}),
 		}
 	}
-	if (view === homeViewOf(config)) return undefined
 	const current = config.sets[set] ?? config.sets[0]
+	if (view === homeViewOf(config)) {
+		return hasSetMenu(config)
+			? { first: current.first, last: current.first, home: MENU_PAGE, homeOnly: true }
+			: undefined
+	}
 	if (!current) {
 		const page = config.startPage + view
 		return page <= PAGE_COUNT ? { first: page, last: page } : undefined
@@ -149,7 +153,12 @@ export function setNames(config: ConnectionConfig): string[] {
 }
 
 export function hasSetMenu(config: ConnectionConfig): boolean {
-	return config.model === 'compact' && config.views.includes(COMPACT_USER) && config.sets.length > 0
+	if (config.sets.length === 0) return false
+	return config.model === 'compact' ? config.views.includes(COMPACT_USER) : config.homeLayer !== null
+}
+
+export function setMenuOf(config: ConnectionConfig): SetMenu {
+	return config.model === 'compact' ? compactSetMenu(config.compactPageButtons) : layerSetMenu()
 }
 
 export function setOf(config: ConnectionConfig, page: number): number | undefined {
@@ -634,19 +643,17 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		)
 	}
 	const noSetRead = config.sets.length === 0 && config.ignoredSets.length > 0
+	const menuSize = setMenuOf(config).capacity
+	if (hasSetMenu(config) && config.sets.length > menuSize) {
+		const one = config.sets.length === menuSize + 1
+		const left = one ? `set ${menuSize + 1} is` : `sets ${menuSize + 1}–${config.sets.length} are`
+		problems.push(
+			`The set menu has buttons for ${menuSize} sets, so ${left} left off it; a page change in Companion still reaches ${one ? 'it' : 'them'}.`,
+		)
+	}
 	if (config.model === 'compact') {
 		if (config.sets.length + config.ignoredSets.length > 0 && !config.views.includes(COMPACT_USER)) {
 			problems.push('"Sets" apply to User mode only, and "Use User mode" is off, so the sets are ignored.')
-		}
-		const menuSize = compactSetMenu(config.compactPageButtons).capacity
-		if (hasSetMenu(config) && config.sets.length > menuSize) {
-			const left =
-				config.sets.length === menuSize + 1
-					? `set ${menuSize + 1} is`
-					: `sets ${menuSize + 1}–${config.sets.length} are`
-			problems.push(
-				`The set menu has buttons for ${menuSize} sets, so ${left} left off it; a page change in Companion still reaches them.`,
-			)
 		}
 		const user = config.compactPages[COMPACT_USER]
 		const userPages = user.last === null ? `${user.first} and on` : `${user.first}-${user.last}`
@@ -666,6 +673,11 @@ export function setupProblems(config: ConnectionConfig): string[] {
 	if (noSetRead) {
 		problems.push(
 			`"Sets" has no set that can be read, so the layers start on page ${config.startPage}, the default, as "First page" is hidden while Sets has text.`,
+		)
+	}
+	if (config.sets.length > 0 && config.homeLayer === null) {
+		problems.push(
+			'The set menu needs a "Home layer", so there is none; a page change in Companion still reaches the sets.',
 		)
 	}
 	if (config.homeLayerInLayers) {

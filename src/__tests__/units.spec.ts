@@ -785,7 +785,7 @@ describe("Companion's last page, 99", () => {
 	})
 
 	it('skips a set past page 99, and says so', () => {
-		expect(setupProblems(parseConnectionConfig({ model: 'full', sets: '11-15, 95-105' }))).toEqual([
+		expect(setupProblems(parseConnectionConfig({ model: 'full', sets: '11-15, 95-105', homeLayer: '16' }))).toEqual([
 			'Set "95-105" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
 		])
 	})
@@ -1342,7 +1342,7 @@ describe('parseConnectionConfig', () => {
 		expect(parseConnectionConfig({ model: 'compact', homeLayer: '5' }).homeLayer).toBe(null)
 	})
 
-	it('makes the Home layer one more view after the chosen layers, with no Companion page in any set', () => {
+	it("makes the Home layer one more view after the chosen layers, always on the set menu, at the current set's first page", () => {
 		const config = parseConnectionConfig({
 			layers: '1-3',
 			homeLayer: '8',
@@ -1351,9 +1351,10 @@ describe('parseConnectionConfig', () => {
 		})
 		expect(config.views).toEqual(['1', '2', '3'])
 		expect(homeViewOf(config)).toBe(3)
-		expect(pageRangeOf(config, 3, 0)).toBe(undefined)
-		expect(pageRangeOf(config, 3, 1)).toBe(undefined)
+		expect(pageRangeOf(config, 3, 0)).toEqual({ first: 21, last: 21, home: MENU_PAGE, homeOnly: true })
+		expect(pageRangeOf(config, 3, 1)).toEqual({ first: 31, last: 31, home: MENU_PAGE, homeOnly: true })
 		expect(pageRangeOf(config, 2, 1)).toEqual({ first: 33, last: 33 })
+		expect(pageRangeOf(parseConnectionConfig({ layers: '1-3', homeLayer: '8' }), 3)).toBe(undefined)
 		expect(homeViewOf(parseConnectionConfig({ layers: '1-3' }))).toBe(undefined)
 	})
 
@@ -1899,7 +1900,9 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 	})
 
 	it('a set that overlaps another set', () => {
-		expect(full({ sets: '11-25, 21-25' })).toEqual(['Set "21-25" overlaps set 11-25, so it is ignored.'])
+		expect(full({ sets: '11-25, 21-25', homeLayer: '16' })).toEqual([
+			'Set "21-25" overlaps set 11-25, so it is ignored.',
+		])
 	})
 
 	it('more sets than the Compact set menu has buttons for', () => {
@@ -1911,8 +1914,25 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 		expect(compact({ compactUser: true, sets: sets(15), compactPageButtons: 'none' })).toEqual([])
 	})
 
+	it('more sets than the WING set menu has buttons for', () => {
+		const sets = (n: number) => Array.from({ length: n }, (_, i) => String(i + 21)).join(', ')
+		expect(full({ homeLayer: '16', sets: sets(8) })).toEqual([])
+		expect(full({ homeLayer: '16', sets: sets(9) })).toEqual([
+			'The set menu has buttons for 8 sets, so set 9 is left off it; a page change in Companion still reaches it.',
+		])
+		expect(setupProblems(parseConnectionConfig({ model: 'rack', homeLayer: '16', sets: sets(10) }))).toEqual([
+			'The set menu has buttons for 8 sets, so sets 9–10 are left off it; a page change in Companion still reaches them.',
+		])
+	})
+
+	it('sets without a Home layer on a WING or Rack', () => {
+		expect(full({ layers: '1-3', sets: 'Opener 21-23, Encore 31-33' })).toEqual([
+			'The set menu needs a "Home layer", so there is none; a page change in Companion still reaches the sets.',
+		])
+	})
+
 	it('a range that cannot be read', () => {
-		expect(full({ sets: 'abc, 11-15, 25-21' })).toEqual([
+		expect(full({ sets: 'abc, 11-15, 25-21', homeLayer: '16' })).toEqual([
 			'Set "abc" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
 			'Set "25-21" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
 		])
