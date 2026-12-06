@@ -192,6 +192,15 @@ fit the other:
 - The names of the controls taken over, and the colour and LED of their columns, are overwritten.
 - These settings are part of the WING show. A snapshot recall can undo them; the surface notices within
   10 seconds and claims the buttons again.
+- When a control taken over is changed on the WING (by an engineer or a snapshot recall), Companion takes it
+  back at once and shows why on the console: for 6 seconds the control's name is **COMPANION**, its column is
+  red and the column's LED blinks. The WING has no blink setting, so the plugin switches the LED on and off
+  itself, twice a second. Then Companion's label and colour come back. The change is kept as the control's
+  original, so it comes back when the button is emptied or the connection closes; the warning itself is never
+  kept. If the control is emptied or the connection closes during the warning, the blinking stops at once.
+- Companion's log gets one line per control taken back, for example "Layer 3, column 1, upper button was changed
+  on the WING; Companion took it back". A snapshot recall that changes many controls at once logs one summary
+  line instead. Companion's own buttons show no warning.
 - With **Restore when closed** on (the default), the original modes, names and colours of the
   controls taken over are written back when the connection is removed or Companion shuts down cleanly. After a
   crash they are not.
