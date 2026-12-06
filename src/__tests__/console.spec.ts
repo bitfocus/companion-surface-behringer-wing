@@ -3,7 +3,7 @@ import { WingConsole } from '../console.js'
 import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import type { ControlInput } from '../events/decoder.js'
-import type { View } from '../wing/banks.js'
+import { banksForModel, type View } from '../wing/banks.js'
 import { compactBankValues, fakeInitialValues, FakeWing } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
@@ -216,14 +216,18 @@ describe('WingConsole on a fake full WING, with layers 1, 2, 4 and 9 chosen', ()
 		return { wing, console_, ready: () => ready }
 	}
 
-	it('claims only the chosen layers, in layer order, and leaves the others untouched', async () => {
+	it('takes over only the chosen layers, in layer order, and leaves the others untouched', async () => {
 		const { wing, console_, ready } = await connect(['1', '2', '4', '9'])
 		try {
 			await waitFor(() => ready() !== null)
 			expect(ready()!.map((v) => v.id)).toEqual(['1', '2', '4', '9'])
+			// A draw for a layer that is not chosen (it can't come from the surface, but must not reach the WING)
+			const opts = { names: true, colors: true }
+			for (const bank of banksForModel('full')) console_.draw(bank, 1, 'bu', { text: 'Go', color: '#ff0000' }, opts)
 			for (const layer of [1, 2, 4, 9]) {
-				expect(wing.values.get(`/$ctl/user/${layer}/1/bu/mode`)).toBe('MIDICCP')
+				await waitFor(() => wing.values.get(`/$ctl/user/${layer}/1/bu/mode`) === 'MIDICCP')
 			}
+			await new Promise((r) => setTimeout(r, 50))
 			const touched = (layer: number) =>
 				wing.received.some((m) => m.address.startsWith(`/$ctl/user/${layer}/`) && m.args.length > 0)
 			for (const layer of [3, 5, 8, 10, 16]) expect(touched(layer)).toBe(false)
@@ -240,6 +244,8 @@ describe('WingConsole on a fake full WING, with layers 1, 2, 4 and 9 chosen', ()
 		console_.attach({ onInput: (i) => inputs.push(i) })
 		try {
 			await waitFor(() => ready() !== null)
+			console_.draw(ready()![0].banks[0], 1, 'enc', { text: 'Gain', color: '#000000' }, { names: true, colors: true })
+			await waitFor(() => wing.values.get('/$ctl/user/1/1/enc/mode') === 'MIDICC')
 			// Near the end of its range, so a claimed encoder would be re-centred
 			wing.consoleSet('/$ctl/user/3/1/enc/val', 120)
 			wing.consoleSet('/$ctl/user/1/1/enc/val', 120)
@@ -265,5 +271,231 @@ describe('WingConsole on a fake full WING, with layers 1, 2, 4 and 9 chosen', ()
 			await console_.stop()
 			wing.stop()
 		}
+	})
+})
+
+describe('WingConsole on a fake full WING: takes over only the controls Companion uses', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	let views: View[]
+	const inputs: ControlInput[] = []
+	const opts = { names: true, colors: true }
+	const writes = (prefix: string) => wing.received.filter((m) => m.address.startsWith(prefix) && m.args.length > 0)
+
+	async function connect(config: Partial<typeof DEFAULT_CONNECTION_CONFIG> = {}) {
+		wing = new FakeWing('ngc-full', {
+			...fakeInitialValues('ngc-full'),
+			'/$ctl/user/1/1/enc/mode': 'GAIN',
+			'/$ctl/user/1/1/enc/name': 'Orig enc',
+		})
+		await wing.start()
+		inputs.length = 0
+		let ready: View[] | null = null
+		console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1', '2'], ...config },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', (_info, v) => (ready = v))
+		console_.attach({ onInput: (i) => inputs.push(i) })
+		console_.start()
+		await waitFor(() => ready !== null)
+		views = ready!
+	}
+
+	afterEach(async () => {
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('writes nothing to the custom controls at start', async () => {
+		await connect()
+		await new Promise((r) => setTimeout(r, 100))
+		expect(writes('/$ctl/user/')).toEqual([])
+	})
+
+	it('takes over a control when its button is used: MIDI CC, then its label and the column colour', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', { text: 'Go', color: '#ff0000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('9')
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
+		// The rest of the column is the engineer's
+		expect(writes('/$ctl/user/1/1/enc/')).toEqual([])
+		expect(writes('/$ctl/user/1/1/bd/')).toEqual([])
+		expect(writes('/$ctl/user/1/2/')).toEqual([])
+	})
+
+	it('leaves an empty control alone: blank text (or spaces) and black', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 2, 'bu', { text: '', color: '#000000' }, opts)
+		console_.draw(layer1, 2, 'bd', { text: '   ', color: '#000000' }, opts)
+		console_.draw(layer1, 2, 'enc', { text: undefined, color: undefined }, opts)
+		await new Promise((r) => setTimeout(r, 100))
+		expect(writes('/$ctl/user/')).toEqual([])
+	})
+
+	it('counts black text-less buttons with a colour, and text on black, as used', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 2, 'bu', { text: '', color: '#00ff00' }, opts)
+		console_.draw(layer1, 3, 'bu', { text: 'X', color: '#000000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/2/bu/mode') === 'MIDICCP')
+		await waitFor(() => wing.values.get('/$ctl/user/1/3/bu/mode') === 'MIDICCP')
+	})
+
+	it('gives a control back at once when its button is emptied, even with "Restore when closed" off', async () => {
+		await connect({ restoreOnClose: false })
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'enc', { text: 'Gain', color: '#ff0000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/enc/name') === 'Gain')
+		expect(wing.values.get('/$ctl/user/1/1/enc/mode')).toBe('MIDICC')
+
+		console_.draw(layer1, 1, 'enc', { text: '', color: '#000000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/enc/mode') === 'GAIN')
+		expect(wing.values.get('/$ctl/user/1/1/enc/name')).toBe('Orig enc')
+		// No control of the column is used any more: its colour and LED are the engineer's again
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('3')
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('0')
+	})
+
+	it("records the originals again on every takeover, so the engineer's latest version comes back", async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', { text: 'Go', color: '#ff0000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		console_.draw(layer1, 1, 'bu', { text: '', color: '#000000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Orig 1')
+
+		// The engineer changes the control while Companion does not use it
+		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Tap tempo')
+		wing.consoleSet('/$ctl/user/1/1/col', '5')
+
+		console_.draw(layer1, 1, 'bu', { text: 'Go again', color: '#ff0000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go again')
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('9')
+		console_.draw(layer1, 1, 'bu', { text: '', color: '#000000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Tap tempo')
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('TAP')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
+	})
+
+	it('ends in the latest state after quick used/empty changes', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		const used = { text: 'Go', color: '#ff0000' }
+		const empty = { text: '', color: '#000000' }
+		console_.draw(layer1, 1, 'bu', used, opts)
+		console_.draw(layer1, 1, 'bu', empty, opts)
+		console_.draw(layer1, 1, 'bu', used, opts)
+		console_.draw(layer1, 2, 'bu', used, opts)
+		console_.draw(layer1, 2, 'bu', empty, opts)
+		await new Promise((r) => setTimeout(r, 200))
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
+		expect(wing.values.get('/$ctl/user/1/2/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/1/2/bu/name')).toBe('Orig 2')
+		expect(wing.values.get('/$ctl/user/1/2/col')).toBe('3')
+	})
+
+	it('lights the column from the upper button if used, else the lower button, else the encoder', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		const col = () => wing.values.get('/$ctl/user/1/1/col')
+		console_.draw(layer1, 1, 'enc', { text: 'Enc', color: '#00cc00' }, opts) // green, 5
+		await waitFor(() => col() === '5')
+		console_.draw(layer1, 1, 'bd', { text: 'Down', color: '#ff8000' }, opts) // orange, 8
+		await waitFor(() => col() === '8')
+		console_.draw(layer1, 1, 'bu', { text: 'Up', color: '#ff0000' }, opts) // red, 9
+		await waitFor(() => col() === '9')
+
+		console_.draw(layer1, 1, 'bu', { text: '', color: '#000000' }, opts)
+		await waitFor(() => col() === '8')
+		console_.draw(layer1, 1, 'bd', { text: '', color: '#000000' }, opts)
+		await waitFor(() => col() === '5')
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
+		console_.draw(layer1, 1, 'enc', { text: '', color: '#000000' }, opts)
+		await waitFor(() => col() === '3')
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('0')
+	})
+
+	it('ignores presses and turns of controls not taken over, and takes them in once taken over', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		wing.press('/$ctl/user/1/2/bu')
+		wing.consoleSet('/$ctl/user/1/2/enc/val', 120)
+		await new Promise((r) => setTimeout(r, 100))
+		expect(inputs).toEqual([])
+		expect(wing.setsTo('/$ctl/user/1/2/enc/val')).toEqual([])
+		wing.release('/$ctl/user/1/2/bu')
+
+		console_.draw(layer1, 2, 'bu', { text: 'Go', color: '#ff0000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/2/bu/mode') === 'MIDICCP')
+		wing.press('/$ctl/user/1/2/bu')
+		await waitFor(() => inputs.length === 1)
+		expect(inputs).toEqual([{ type: 'down', ref: { bankId: '1', column: 2, part: 'bu' } }])
+
+		// Given back: ignored again
+		console_.draw(layer1, 2, 'bu', { text: '', color: '#000000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/2/bu/mode') === 'MUTE')
+		wing.release('/$ctl/user/1/2/bu')
+		wing.press('/$ctl/user/1/2/bu')
+		await new Promise((r) => setTimeout(r, 100))
+		expect(inputs).toHaveLength(1)
+	})
+
+	it('checks only the controls taken over', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', { text: 'Go', color: '#ff0000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		const gets = () => wing.received.filter((m) => m.address.endsWith('/mode') && m.args.length === 0)
+		const before = gets().length
+		await console_.verifyNow()
+		expect(
+			gets()
+				.slice(before)
+				.map((m) => m.address),
+		).toEqual(['/$ctl/user/1/1/bu/mode'])
+	})
+
+	it('restores only the controls taken over when closed with "Restore when closed" on', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', { text: 'Go', color: '#ff0000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		const before = wing.received.length
+		await console_.stop()
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('3')
+		const restored = wing.received.slice(before).filter((m) => m.args.length > 0 && m.address.startsWith('/$ctl/user/'))
+		expect(restored.every((m) => m.address.startsWith('/$ctl/user/1/1/'))).toBe(true)
+		expect(restored.some((m) => m.address.includes('/enc/') || m.address.includes('/bd/'))).toBe(false)
+	})
+
+	it('keeps its controls when Companion blanks the surface, and turns only their LEDs off', async () => {
+		await connect()
+		await waitFor(() => console_.activeView === 0)
+		console_.draw(views[0].banks[0], 1, 'bu', { text: 'Go', color: '#ff0000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/led') === '1')
+		console_.blank()
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/led') === '0')
+		await new Promise((r) => setTimeout(r, 50))
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
+		expect(writes('/$ctl/user/1/2/')).toEqual([])
+	})
+
+	it('leaves the controls taken over in place when closed with "Restore when closed" off', async () => {
+		await connect({ restoreOnClose: false })
+		console_.draw(views[0].banks[0], 1, 'bu', { text: 'Go', color: '#ff0000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await console_.stop()
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
 	})
 })

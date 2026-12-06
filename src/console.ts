@@ -13,8 +13,8 @@ import {
 	type View,
 } from './wing/banks.js'
 import { modelDisplayName, type WingInfo } from './wing/info.js'
-import { toWingColor } from './wing/palette.js'
-import { ControlClaims } from './claims.js'
+import { parseHexColor, toWingColor } from './wing/palette.js'
+import { ControlClaims, type ClaimedControl } from './claims.js'
 import { ControlInputDecoder, ENCODER_CENTRE, type ControlInput } from './events/decoder.js'
 import type { ControlEventSource } from './events/source.js'
 import type { ConnectionConfig } from './config.js'
@@ -80,7 +80,12 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#listener: InputListener | null = null
 
 	#claims: ControlClaims | null = null
-	/** The `…/val` paths of the current claims; events on any other control are ignored */
+	/**
+	 * WING and Rack: a control is taken over only while Companion uses it (see `isUsedDisplay`). The Compact
+	 * takes over every control of the chosen views.
+	 */
+	#takeOnUse = false
+	/** The `…/val` paths of the controls taken over; events on any other control are ignored */
 	#claimedValPaths = new Set<string>()
 	#views: View[] = []
 	#activeView: number | null = null
@@ -143,6 +148,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		if (this.#client.isConnected) this.emit('lost')
 		this.#stopSource()
 		if (this.#claims && this.config.restoreOnClose && this.#client.isConnected) {
+			await this.#claims.settled()
 			this.#claims.restore()
 			await new Promise((resolve) => setTimeout(resolve, 250))
 		}
@@ -157,7 +163,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}
 	}
 
-	/** Called by the surface when Companion draws one of its controls. */
+	/**
+	 * Called by the surface when Companion draws one of its controls. On a WING or Rack this also decides whether
+	 * the control is taken over: a used control is (originals first), an empty one is given back at once.
+	 */
 	draw(
 		bank: Bank,
 		column: number,
@@ -166,6 +175,11 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		options: { names: boolean; colors: boolean },
 	): void {
 		this.#display.set(partPath(bank, column, part), display)
+		const control = this.#takeOnUse ? this.#claims?.control(bank, column, part) : undefined
+		if (control) {
+			this.#use(control, isUsedDisplay(display), options)
+			return
+		}
 		this.#writeColumn(bank, column, options)
 	}
 
@@ -239,7 +253,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}
 
 		const banks = views.flatMap((v) => v.banks)
-		// The same banks are claimed again after a reconnect; the claims keep the first originals
+		// After a reconnect the same claims go on, so they keep the originals and know what was taken over
 		if (!this.#claims || this.#views.map((v) => v.id).join() !== views.map((v) => v.id).join()) {
 			this.#claims = new ControlClaims(this.#client, banks, this.config.midiChannel)
 		}
@@ -247,14 +261,15 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#activeView = null
 		this.#decoder.reset()
 		this.#written.clear()
+		this.#claimedValPaths = new Set()
+		this.#takeOnUse = info.model !== 'compact'
 
-		await this.#claims.claim()
+		// The Compact: every control. WING and Rack: only what was taken over before a reconnect; the rest follows
+		// Companion's draws
+		await (this.#takeOnUse ? this.#claims.claim(this.#claims.taken) : this.#claims.claim())
 		if (this.#stopped) return
-		this.#claimedValPaths = new Set(this.#claims.valPaths)
-		for (const control of this.#claims.controls) {
-			if (control.part === 'enc') this.#decoder.setEncoderValue(`${control.path}/val`, ENCODER_CENTRE)
-		}
-		this.#startSource().setWatchedPaths(this.#watchedPaths())
+		this.#startSource()
+		this.#onTakenChanged()
 		await this.readActiveViewNow()
 
 		this.#clearTimers()
@@ -272,6 +287,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#refuse(): void {
 		this.#stopSource()
 		this.#claims = null
+		this.#takeOnUse = false
 		this.#claimedValPaths = new Set()
 		this.#views = []
 		this.#activeView = null
@@ -310,6 +326,35 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#viewTimer = undefined
 	}
 
+	/** Take a control over or give it back, then write its column when that is done. */
+	#use(control: ClaimedControl, used: boolean, options: { names: boolean; colors: boolean }): void {
+		const claims = this.#claims
+		if (!claims) return
+		claims
+			.use(control, used)
+			.then((changed) => {
+				if (this.#stopped || claims !== this.#claims) return
+				if (changed) this.#onTakenChanged()
+				const path = columnPath(control.bank, control.column)
+				if (!claims.isTaken(control)) delete this.#written.get(path)?.names[control.part]
+				if (!claims.isColumnTaken(control.bank, control.column)) this.#written.delete(path)
+				this.#writeColumn(control.bank, control.column, options)
+			})
+			.catch((e) => this.#logger.warn(`Taking over ${control.path} failed: ${e}`))
+	}
+
+	/** Follow the set of controls taken over: listen to their events, and park newly taken encoders. */
+	#onTakenChanged(): void {
+		const valPaths = new Set(this.#claims?.valPaths ?? [])
+		for (const path of valPaths) {
+			if (!this.#claimedValPaths.has(path) && path.endsWith('/enc/val')) {
+				this.#decoder.setEncoderValue(path, ENCODER_CENTRE)
+			}
+		}
+		this.#claimedValPaths = valPaths
+		this.#source?.setWatchedPaths(this.#watchedPaths())
+	}
+
 	#watchedPaths(): string[] {
 		return [...(this.#claims?.valPaths ?? []), LAYER_SELECT_PATH, COMPACT_MODE_PATH]
 	}
@@ -332,12 +377,19 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	#writeColumn(bank: Bank, column: number, options: { names: boolean; colors: boolean }): void {
 		if (!this.#client.isConnected) return
+		const claims = this.#claims
+		// A column with no control taken over is the engineer's, and so is a control that is not taken over
+		if (!claims?.isColumnTaken(bank, column)) return
+		const taken = bank.parts.filter((part) => {
+			const control = claims.control(bank, column, part)
+			return control !== undefined && claims.isTaken(control)
+		})
 		const path = columnPath(bank, column)
 		const written = this.#written.get(path) ?? { names: {} }
 		this.#written.set(path, written)
 
 		if (options.names) {
-			for (const part of bank.parts) {
+			for (const part of taken) {
 				const name = toWingName(this.#display.get(partPath(bank, column, part))?.text)
 				if (written.names[part] !== name) {
 					written.names[part] = name
@@ -347,8 +399,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}
 
 		if (options.colors) {
-			// One `col`/`led` pair per column (WRP p.76): the upper button's colour drives it
-			const display = this.#display.get(partPath(bank, column, 'bu'))
+			// One `col`/`led` pair per column (WRP p.76): the first control taken over of upper button, lower
+			// button and encoder drives it
+			const source = COLOR_ORDER.find((part) => taken.includes(part))
+			const display = source && this.#display.get(partPath(bank, column, source))
 			const color = toWingColor(display?.color, written.col ?? 1)
 			const led = color.on ? 1 : 0
 			if (written.col !== color.index) {
@@ -362,6 +416,19 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			}
 		}
 	}
+}
+
+/** Which control's colour lights a column: the first of these that is taken over. */
+const COLOR_ORDER: readonly ControlPart[] = ['bu', 'bd', 'enc']
+
+/**
+ * Whether Companion uses a control. Empty is blank text (or only spaces) and a black colour: what Companion 5.1
+ * draws for a slot with no button, a new untouched button and page buttons. There is no other signal.
+ */
+export function isUsedDisplay(display: PartDisplay): boolean {
+	if ((display.text ?? '').trim() !== '') return true
+	const rgb = display.color === undefined ? null : parseHexColor(display.color)
+	return rgb !== null && rgb.some((c) => c !== 0)
 }
 
 /** Companion text to a WING label: one line, at most 16 characters. A typed `\n` is a line break in Companion. */

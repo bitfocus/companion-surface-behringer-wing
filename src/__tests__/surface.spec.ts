@@ -81,7 +81,29 @@ describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21
 		expect(calls.filter((c) => c.startsWith('page'))).toEqual(['page+'])
 	})
 
+	it("takes over the shown layer's used buttons from its page's draws, and leaves the empty ones alone", async () => {
+		await surface.draw(signal, { controlId: 'bu-1', pageNumber: 20, text: 'Go', color: '#ff0000', pressed: false })
+		await surface.draw(signal, { controlId: 'bu-2', pageNumber: 20, text: '', color: '#000000', pressed: false })
+		// Layer 5's page is not shown, so its draw takes nothing over yet
+		await surface.draw(signal, { controlId: 'bu-3', pageNumber: 21, text: 'Later', color: '#ff0000', pressed: false })
+		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/mode') === 'MIDICCP')
+		await new Promise((r) => setTimeout(r, 100))
+		const written = (prefix: string) => wing.received.some((m) => m.address.startsWith(prefix) && m.args.length > 0)
+		expect(written('/$ctl/user/2/2/')).toBe(false)
+		expect(written('/$ctl/user/5/')).toBe(false)
+
+		// The engineer selects layer 5: its known draws take it over
+		wing.consoleSet('/$ctl/user/sel', 5)
+		await waitFor(() => wing.values.get('/$ctl/user/5/3/bu/name') === 'Later')
+		expect(wing.values.get('/$ctl/user/5/3/bu/mode')).toBe('MIDICCP')
+	})
+
 	it('sends presses and turns of the shown layer to the grid, and ignores other layers', async () => {
+		for (const controlId of ['bd-3', 'enc-1']) {
+			await surface.draw(signal, { controlId, pageNumber: 20, text: 'Used', pressed: false })
+		}
+		await waitFor(() => wing.values.get('/$ctl/user/2/1/enc/mode') === 'MIDICC')
+		await waitFor(() => wing.values.get('/$ctl/user/2/3/bd/mode') === 'MIDICCP')
 		wing.press('/$ctl/user/2/3/bd')
 		wing.consoleSet('/$ctl/user/2/1/enc/val', 66)
 		wing.press('/$ctl/user/5/1/bu') // layer 5 is not shown

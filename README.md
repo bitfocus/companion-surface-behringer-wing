@@ -41,7 +41,7 @@ See [docs/research-custom-control-surface.md](./docs/research-custom-control-sur
 
 - `src/remote.ts`: one remote connection per console. It announces one surface per claimed bank.
 - `src/console.ts`: the OSC client, the event source, the claims and the display state of one console.
-- `src/claims.ts`: puts the claimed controls in MIDI CC mode, re-claims them after a snapshot recall, and restores the originals.
+- `src/claims.ts`: takes controls over (MIDI CC mode) one at a time, records and restores their originals, and re-claims them after a snapshot recall. WING and Rack take over only the controls whose Companion button is used; the Compact takes over all.
 - `src/events/`: where presses come from. `osc-subscription.ts` holds `/*S` (exclusive with the Wing module). `native/` uses the native TCP protocol (experimental). `decoder.ts` turns `…/val` changes into presses and turns.
 - `src/wing/`: OSC client, discovery, banks per model, colour palette.
 
