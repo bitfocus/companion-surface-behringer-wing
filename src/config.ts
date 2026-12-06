@@ -68,13 +68,14 @@ export function firstViewChosen(model: WingModel): OptionsObject {
 
 const IS_COMPACT = `$(options:model) == 'compact'`
 const IS_NOT_COMPACT = `$(options:model) != 'compact'`
+const IS_ADVANCED = `$(options:showAdvanced)`
 
 export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	{
 		id: 'model',
 		type: 'dropdown',
 		label: 'Console',
-		description: 'The type of console. A console of another type is not used, and nothing is written to it.',
+		tooltip: 'The type of console. A console of another type is not used, and nothing is written to it.',
 		default: DEFAULT_CONNECTION_CONFIG.model,
 		choices: WING_MODELS.map((m) => ({ id: m, label: modelDisplayName(m) })),
 	},
@@ -88,7 +89,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		id: 'layers',
 		type: 'textinput',
 		label: 'Layers',
-		description:
+		tooltip:
 			'The user layers to give to Companion, for example 1-4, 9. Their buttons are switched to MIDI CC mode, and their names and colours are overwritten. ' +
 			'Other layers keep their own custom controls.',
 		default: DEFAULT_LAYERS,
@@ -115,10 +116,10 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	{
 		id: 'startPage',
 		type: 'number',
-		label: 'Companion page of the first layer',
-		description:
-			'The surface follows the layer selected on the WING: the lowest layer used goes on this page, the next one on the page after, and so on (on a Compact: User, DCA, Main/Matrix). ' +
-			'Allow page changes for the surface in Companion so it can follow.',
+		label: 'First page',
+		tooltip:
+			'The Companion page of the lowest layer used; the next layer goes on the page after, and so on (on a Compact: User, DCA, Main/Matrix). ' +
+			'The surface follows the layer selected on the WING, so allow page changes for the surface in Companion.',
 		default: DEFAULT_CONNECTION_CONFIG.startPage,
 		min: 1,
 		max: 999,
@@ -126,16 +127,24 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	{
 		id: 'compactGrid',
 		type: 'dropdown',
-		label: 'WING Compact: button grid in Companion',
+		label: 'Button grid',
+		tooltip: 'How the WING Compact buttons are laid out in Companion.',
 		default: DEFAULT_CONNECTION_CONFIG.compactGrid,
 		choices: COMPACT_GRIDS.map((g) => ({ id: g.id, label: g.label })),
 		isVisibleExpression: IS_COMPACT,
 	},
 	{
+		id: 'showAdvanced',
+		type: 'checkbox',
+		label: 'Show advanced settings',
+		tooltip: 'Show how button presses are received, the MIDI channel, restoring on close, and the ports.',
+		default: false,
+	},
+	{
 		id: 'eventSource',
 		type: 'dropdown',
-		label: 'How to receive button presses',
-		description:
+		label: 'Receive presses via',
+		tooltip:
 			'OSC Subscription: reliable, but the WING allows only one, so turn off the Behringer Wing module connection to this console. ' +
 			'Native (experimental): works alongside the Wing module, not yet verified on a real console.',
 		default: DEFAULT_CONNECTION_CONFIG.eventSource,
@@ -143,38 +152,45 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 			{ id: 'osc-subscription', label: 'OSC Subscription (exclusive)' },
 			{ id: 'native', label: 'Native TCP (experimental)' },
 		],
+		isVisibleExpression: IS_ADVANCED,
 	},
 	{
 		id: 'midiChannel',
 		type: 'number',
-		label: 'MIDI channel for claimed buttons',
-		description: 'Claimed buttons also send MIDI on this channel. Pick one nothing listens to.',
+		label: 'MIDI channel',
+		tooltip: 'The buttons given to Companion also send MIDI on this channel. Pick one nothing listens to.',
 		default: DEFAULT_CONNECTION_CONFIG.midiChannel,
 		min: 1,
 		max: 16,
+		isVisibleExpression: IS_ADVANCED,
 	},
 	{
 		id: 'restoreOnClose',
 		type: 'checkbox',
-		label: 'Restore the original button settings when the surface is closed',
+		label: 'Restore when closed',
+		tooltip: 'Put back the original button settings on the WING when the surface is closed.',
 		default: DEFAULT_CONNECTION_CONFIG.restoreOnClose,
+		isVisibleExpression: IS_ADVANCED,
 	},
 	{
 		id: 'oscPort',
 		type: 'number',
-		label: 'OSC port (advanced, for testing with an emulator)',
+		label: 'OSC port',
+		tooltip: `The WING's OSC port (${WING_OSC_PORT}). Change it only to test with an emulator.`,
 		default: DEFAULT_CONNECTION_CONFIG.oscPort,
 		min: 1,
 		max: 65535,
+		isVisibleExpression: IS_ADVANCED,
 	},
 	{
 		id: 'nativePort',
 		type: 'number',
-		label: 'Native port (advanced, for testing with an emulator)',
+		label: 'Native port',
+		tooltip: `The WING's native protocol port (${WING_NATIVE_PORT}). Change it only to test with an emulator.`,
 		default: DEFAULT_CONNECTION_CONFIG.nativePort,
 		min: 1,
 		max: 65535,
-		isVisibleExpression: `$(options:eventSource) == 'native'`,
+		isVisibleExpression: `${IS_ADVANCED} && $(options:eventSource) == 'native'`,
 	},
 ]
 
