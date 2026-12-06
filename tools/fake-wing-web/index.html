@@ -236,8 +236,9 @@
 			/*
 			 * Compact: as on the console's custom control section, one narrow vertical strip with a small colour
 			 * display at the top and the 16 buttons below it, 2 wide × 8 high. The display lists one entry per
-			 * button, in the same 2 × 8 order. The Compact's buttons have no colour, only an orange LED that is on or off,
-			 * so the colours show only in the display.
+			 * button, numbered 1..16 left to right, then top to bottom, in the same places as the buttons. Each entry
+			 * has a number box and the name, both in the column's `col` colour whatever the LED does. The buttons
+			 * have no palette colour: pale when the column's LED is off, warm orange when it is on.
 			 */
 			.compact-strip {
 				display: inline-flex;
@@ -251,36 +252,50 @@
 			}
 			.compact-display {
 				display: grid;
-				grid-template-columns: repeat(2, 104px);
-				gap: 2px 4px;
+				grid-template-columns: repeat(2, 112px);
+				gap: 3px 6px;
 				padding: 6px;
-				background: var(--lcd-bg);
+				background: #000;
 				border: 2px solid #000;
 				border-radius: 4px;
 				font-family: ui-monospace, Menlo, monospace;
-				color: var(--lcd-text);
 			}
 			.compact-entry {
 				display: flex;
 				align-items: center;
-				gap: 5px;
-				height: 18px;
+				gap: 4px;
+				height: 28px;
 				overflow: hidden;
-				white-space: nowrap;
+				color: #d9dce2;
 			}
-			.compact-entry .swatch {
-				width: 8px;
+			.compact-entry .number {
+				width: 14px;
 				height: 14px;
+				border: 1px solid currentColor;
 				border-radius: 2px;
 				flex-shrink: 0;
-			}
-			.compact-entry .lcd-row {
-				flex: 1;
-				min-width: 0;
+				font-size: 9px;
+				line-height: 14px;
+				text-align: center;
 			}
 			.compact-entry .label {
-				font-size: 11px;
 				flex: 1;
+				min-width: 0;
+				font-size: 11px;
+				line-height: 13px;
+				text-align: center;
+				white-space: normal;
+				overflow-wrap: anywhere;
+				display: -webkit-box;
+				-webkit-box-orient: vertical;
+				-webkit-line-clamp: 2;
+				line-clamp: 2;
+			}
+			.compact-entry .label.inverted {
+				background: currentColor;
+			}
+			.compact-entry .label.inverted > span {
+				color: #000;
 			}
 			.compact-entry.blank {
 				opacity: 0.3;
@@ -294,24 +309,21 @@
 			.compact-buttons .hw-btn {
 				width: 58px;
 				height: 34px;
-				color: #9aa0a8;
+				background: #dcd8ea;
+				color: #5a5870;
+				align-items: center;
+				padding-bottom: 0;
 			}
-			.compact-buttons .hw-btn .led {
-				position: absolute;
-				top: 5px;
-				left: 50%;
-				width: 18px;
-				height: 5px;
-				margin-left: -9px;
-				border-radius: 3px;
-				background: #4a3318;
-			}
-			.compact-buttons .hw-btn.lit .led {
-				background: #ff9a1f;
-				box-shadow: 0 0 8px 2px rgba(255, 154, 31, 0.75);
+			.compact-buttons .hw-btn.lit {
+				background: #ffa53a;
+				color: #5a3400;
+				box-shadow:
+					0 0 12px 2px rgba(255, 165, 58, 0.7),
+					0 3px 0 #111;
 			}
 			.compact-buttons .hw-btn.blank {
 				background: #2f3238;
+				color: #555;
 				cursor: default;
 			}
 			.layer-display {
@@ -424,7 +436,15 @@
 				const entry = state.palette.find((p) => p.index === Number(v(colPath)))
 				const rgb = entry ? entry.rgb : [90, 90, 90]
 				const lit = v(ledPath) === '1'
-				return { rgb, lit, name: entry ? entry.name : `col ${v(colPath) ?? '?'}` }
+				return { rgb, lit, index: entry?.index, name: entry ? entry.name : `col ${v(colPath) ?? '?'}` }
+			}
+
+			/**
+			 * The text colour of a Compact display entry. `col` 1 (Gray blue), the console's default, shows white/grey
+			 * on the real display, and so does a column with no known `col`.
+			 */
+			function compactTextCss(c) {
+				return c.index === undefined || c.index === 1 ? '#d9dce2' : rgbCss(c.rgb, 1)
 			}
 
 			function rgbCss(rgb, alpha = 1) {
@@ -598,36 +618,40 @@
 				return tabs
 			}
 
-			/** The 16 physical buttons of a view in display order: row by row, left set then right set. */
+			/** The 16 physical buttons of a view in number order: 1..16, left to right, then top to bottom. */
 			function compactButtons(view) {
-				return [...state.compactLayout[view]].sort((a, b) => a.row - b.row || a.set - b.set)
+				return [...state.compactLayout[view]].sort((a, b) => a.number - b.number)
 			}
 
-			/** One entry of the Compact's display: the button's colour and name, with its bank/column as a tooltip. */
+			/**
+			 * One entry of the Compact's display: a number box and the name, on at most two centred lines. Both are
+			 * drawn in the column's `col` colour whatever its LED does. The tooltip gives the bank/column.
+			 */
 			function compactEntry(button) {
 				const entry = el('div', 'compact-entry')
-				const swatch = el('div', 'swatch')
-				entry.append(swatch)
+				entry.append(el('div', 'number', String(button.number)))
 				if (!button.bank) {
 					entry.classList.add('blank')
-					entry.append(el('span', 'label', '—'))
+					entry.title = `${button.number}: no bank in this view`
 					return entry
 				}
 				const columnPath = `${ROOT}/${button.bank}/${button.column}`
-				swatch.dataset.colour = columnPath
-				entry.title = `${button.bank}/${button.column}`
-				entry.append(lcdRow(`${columnPath}/bu`, ''))
+				entry.dataset.textColour = columnPath
+				entry.title = `${button.number}: ${button.bank}/${button.column}`
+				const label = el('span', 'label')
+				label.dataset.label = `${columnPath}/bu`
+				entry.append(label)
 				return entry
 			}
 
-			/** One of the Compact's buttons: dark, with an orange LED that follows the column's `led`, and no colour. */
+			/** One of the Compact's buttons: pale while the column's `led` is off, warm orange while it is on. */
 			function compactButton(button) {
-				if (!button.bank) return el('div', 'hw-btn blank')
+				if (!button.bank) return el('div', 'hw-btn blank', String(button.number))
 				const columnPath = `${ROOT}/${button.bank}/${button.column}`
-				const b = hwButton(`${columnPath}/bu`, columnPath, `${button.bank}/${button.column}`)
+				const b = hwButton(`${columnPath}/bu`, columnPath, String(button.number))
 				delete b.dataset.colour
 				b.dataset.led = columnPath
-				b.append(el('div', 'led'))
+				b.dataset.name = `${button.number}: ${button.bank}/${button.column}`
 				return b
 			}
 
@@ -648,8 +672,9 @@
 					el(
 						'p',
 						'note',
-						'Schematic of the custom control section: the display lists each button with its name and colour, ' +
-							'in the same 2 × 8 order as the buttons. The buttons have no colour, only an orange LED. The view tabs set /$ctl/cfg/cscmode as the console ' +
+						'Schematic of the custom control section: the display lists buttons 1 to 16 (left to right, then ' +
+							'top to bottom) with their names, in the colour of the column, in the same places as the buttons. ' +
+							'The buttons are pale with the LED off and orange with it on. The view tabs set /$ctl/cfg/cscmode as the console ' +
 							'would. Which bank button sits where is an assumption (console check C3): within a bank the ' +
 							'buttons run left to right, then top to bottom, so each bank fills two rows. MAIN has one bank ' +
 							'(MM), so only the top two rows work.',
@@ -732,13 +757,17 @@
 
 				for (const e of main.querySelectorAll('[data-label]')) {
 					const l = labelOf(e.dataset.label)
-					e.textContent = l.text || ' '
+					if (e.closest('.compact-entry')) e.replaceChildren(el('span', '', l.text || ' '))
+					else e.textContent = l.text || ' '
 					e.classList.toggle('inverted', l.inverted)
+				}
+				// The Compact's display: the number box and name in the `col` colour, whatever the LED does
+				for (const e of main.querySelectorAll('[data-text-colour]')) {
+					e.style.color = compactTextCss(colour(`${e.dataset.textColour}/col`, `${e.dataset.textColour}/led`))
 				}
 				for (const e of main.querySelectorAll('[data-colour]')) {
 					const c = colour(`${e.dataset.colour}/col`, `${e.dataset.colour}/led`)
-					// LED off: show no colour at all. The plugin keeps the last `col` when Companion's colour is black,
-					// so tinting by `col` here would show a previous page's colour.
+					// Full and Rack: LED off shows no colour at all
 					e.style.background = c.lit ? rgbCss(c.rgb, 1) : ''
 					if (e.classList.contains('hw-btn')) {
 						e.style.boxShadow = c.lit ? `0 0 14px ${rgbCss(c.rgb, 0.7)}, 0 3px 0 #111` : ''
@@ -748,7 +777,7 @@
 				for (const e of main.querySelectorAll('[data-led]')) {
 					const lit = v(`${e.dataset.led}/led`) === '1'
 					e.classList.toggle('lit', lit)
-					e.title = `${e.dataset.button}, LED ${lit ? 'on' : 'off'}`
+					e.title = `${e.dataset.name ?? e.dataset.button}, LED ${lit ? 'on' : 'off'}`
 				}
 				const held = new Set(state.held ?? [])
 				for (const e of main.querySelectorAll('[data-button]')) {

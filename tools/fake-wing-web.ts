@@ -22,7 +22,7 @@ import http from 'node:http'
 import { parseArgs } from 'node:util'
 import { fakeInitialValues, FakeWing } from '../src/__tests__/fake-wing.ts'
 import { banksForModel } from '../src/wing/banks.ts'
-import { compactBankColumn, COMPACT_BUTTON_COUNT, COMPACT_SET_SIZE } from '../src/wing/compact.ts'
+import { compactBankColumn, COMPACT_BUTTON_COUNT } from '../src/wing/compact.ts'
 import { parseModel } from '../src/wing/info.ts'
 import { PALETTE } from '../src/wing/palette.ts'
 
@@ -55,6 +55,8 @@ const ENCODER_PATH = /^\/\$ctl\/user\/[^/]+\/[1-4]\/enc$/
 const FLUSH_DELAY = 50
 
 interface CompactButton {
+	/** 1..16, left to right, then top to bottom, as the console's display numbers its entries */
+	number: number
 	set: number
 	row: number
 	/** The bank this button drives in the view, or null for a blank button. */
@@ -63,16 +65,16 @@ interface CompactButton {
 }
 
 /**
- * For each Compact view, the 16 physical buttons (left set top to bottom, then the right set) and the bank column
- * each one drives. Uses the mapping in src/wing/compact.ts, so the page follows it.
+ * For each Compact view, the 16 physical buttons in number order (1..16, left to right, then top to bottom) and the
+ * bank column each one drives. Uses the mapping in src/wing/compact.ts, so the page follows it.
  */
 function compactLayout(): Record<string, CompactButton[]> {
 	const layout: Record<string, CompactButton[]> = {}
 	for (const [view, viewBanks] of Object.entries(COMPACT_VIEWS)) {
 		layout[view] = Array.from({ length: COMPACT_BUTTON_COUNT }, (_, i) => {
-			const position = { set: i < COMPACT_SET_SIZE ? (0 as const) : (1 as const), row: i % COMPACT_SET_SIZE }
+			const position = { set: (i % 2) as 0 | 1, row: Math.floor(i / 2) }
 			const { bankIndex, column } = compactBankColumn(position)
-			return { ...position, bank: viewBanks[bankIndex] ?? null, column }
+			return { number: i + 1, ...position, bank: viewBanks[bankIndex] ?? null, column }
 		})
 	}
 	return layout
