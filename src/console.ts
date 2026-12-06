@@ -211,7 +211,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/**
 	 * Called by the surface when Companion draws one of its controls. On a WING or Rack this also decides whether
-	 * the control is taken over: a used control is (originals first), an empty one is given back at once.
+	 * the control is taken over: a used control is (originals first), an empty one is given back at once. Ignored
+	 * once stopping, so nothing is taken over again after the restore.
 	 */
 	draw(
 		bank: Bank,
@@ -220,6 +221,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		display: PartDisplay,
 		options: { names: boolean; colors: boolean },
 	): void {
+		if (this.#stopped) return
 		this.#display.set(partPath(bank, column, part), display)
 		const control = this.#takeOnUse ? this.#claims?.control(bank, column, part) : undefined
 		if (control) {

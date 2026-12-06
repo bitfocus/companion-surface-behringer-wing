@@ -489,6 +489,20 @@ describe('WingConsole on a fake full WING: takes over only the controls Companio
 		expect(restored.some((m) => m.address.includes('/enc/') || m.address.includes('/bd/'))).toBe(false)
 	})
 
+	it('takes nothing over once it is stopping: a draw during the restore leaves the control as it was', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', { text: 'Go', color: '#ff0000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		const stopping = console_.stop()
+		console_.draw(layer1, 2, 'bu', { text: 'Late', color: '#ff0000' }, opts)
+		await stopping
+		await new Promise((r) => setTimeout(r, 100))
+		expect(wing.values.get('/$ctl/user/1/2/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/1/2/bu/name')).toBe('Orig 2')
+		expect(writes('/$ctl/user/1/2/')).toEqual([])
+	})
+
 	it('keeps its controls when Companion blanks the surface, and turns only their LEDs off', async () => {
 		await connect()
 		await waitFor(() => console_.activeView === 0)
