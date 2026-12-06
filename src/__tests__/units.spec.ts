@@ -422,12 +422,16 @@ describe('PageFollower', () => {
 })
 
 describe('toWingColor', () => {
-	it('maps primaries and turns black off', () => {
+	it('maps primaries', () => {
 		expect(toWingColor('#ff0000')).toEqual({ index: 9, on: true })
 		expect(toWingColor('#00ff00')).toEqual({ index: 5, on: true })
 		expect(toWingColor('#800000')).toEqual({ index: 9, on: true })
-		expect(toWingColor('#000000', 7)).toEqual({ index: 7, on: false })
-		expect(toWingColor(undefined, 4)).toEqual({ index: 4, on: false })
+	})
+
+	it('maps black (or no colour) to the neutral col 1 with the LED off, so no old colour stays on the display', () => {
+		expect(toWingColor('#000000')).toEqual({ index: 1, on: false })
+		expect(toWingColor('#0a0a0a')).toEqual({ index: 1, on: false })
+		expect(toWingColor(undefined)).toEqual({ index: 1, on: false })
 	})
 })
 

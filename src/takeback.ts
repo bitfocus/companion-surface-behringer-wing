@@ -34,8 +34,6 @@ export interface ColumnWritten {
 	names: Partial<Record<ControlPart, string>>
 	col?: number
 	led?: number
-	/** Companion's colour index, kept while a warning shows red: black keeps it */
-	color?: number
 }
 
 /** What Companion writes of a control: its label, and the colour and LED of its column. As last drawn. */

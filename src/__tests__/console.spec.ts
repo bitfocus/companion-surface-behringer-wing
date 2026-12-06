@@ -117,7 +117,8 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 
 		console_.draw(bank, 3, 'bu', { text: 'Play', color: '#000000' }, opts)
 		await waitFor(() => wing.values.get('/$ctl/user/U1/3/led') === '0')
-		expect(wing.values.get('/$ctl/user/U1/3/col')).toBe('9')
+		// Black is the neutral col 1, which the display shows white/grey, not the old red
+		expect(wing.values.get('/$ctl/user/U1/3/col')).toBe('1')
 	})
 
 	it('claims a control again when the console changes its mode (snapshot recall)', async () => {
@@ -592,7 +593,7 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 
 	it("keeps the WING's change as the original, restored when the button is emptied", async () => {
 		await connect()
-		// Black: Companion's LED is off, so the engineer's LED on is a change
+		// Black: Companion's LED is off and its col is the neutral 1, so the engineer's col 5 and LED on are changes
 		console_.draw(views[0].banks[0], 1, 'bu', { text: 'Go', color: '#000000' }, opts)
 		await waitFor(() => wing.values.get('/$ctl/user/1/1/led') === '0')
 		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
@@ -605,7 +606,7 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 			() =>
 				wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP' &&
 				wing.values.get('/$ctl/user/1/1/bu/name') === 'Go' &&
-				wing.values.get('/$ctl/user/1/1/col') === '9' &&
+				wing.values.get('/$ctl/user/1/1/col') === '1' &&
 				wing.values.get('/$ctl/user/1/1/led') === '0',
 		)
 		console_.draw(views[0].banks[0], 1, 'bu', empty, opts)
@@ -796,6 +797,18 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		const after = wing.setsTo(LED).length
 		await vi.advanceTimersByTimeAsync(2000)
 		expect(wing.setsTo(LED).length).toBe(after)
+	})
+
+	it('gives a black button the neutral col 1 back after the warning, not the red', async () => {
+		await connect()
+		console_.draw(layer1, 1, 'bu', { text: 'Go', color: '#000000' }, opts)
+		await waitFor(() => wing.values.get(COL) === '1' && wing.values.get(LED) === '0')
+		wing.consoleSet(NAME, 'Talk')
+		await waitFor(() => wing.values.get(NAME) === 'COMPANION' && wing.values.get(COL) === '9')
+		await vi.advanceTimersByTimeAsync(6100)
+		await waitFor(() => wing.values.get(NAME) === 'Go')
+		expect(wing.values.get(COL)).toBe('1')
+		expect(wing.values.get(LED)).toBe('0')
 	})
 
 	it('restarts the 6 s on another take-back during the warning, without flicker', async () => {

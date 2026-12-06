@@ -452,8 +452,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			// button and encoder drives it
 			const source = colorSource(taken)
 			const display = source && this.#display.get(partPath(bank, column, source))
-			const color = toWingColor(display?.color, written.color ?? written.col ?? 1)
-			written.color = color.index
+			const color = toWingColor(display?.color)
 			const col = warning ? WARNING_COLOR : color.index
 			const led = color.on ? 1 : 0
 			if (options.force || written.col !== col) {

@@ -37,13 +37,17 @@ export function parseHexColor(hex: string): [number, number, number] | null {
 	return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff]
 }
 
+/** `col` for black: Gray blue, the console's default, which the display shows white/grey like an unset control. */
+export const NEUTRAL_INDEX = 1
+
 /**
  * Map a Companion colour to the nearest WING palette entry.
- * Black (or near-black) turns the LED off and keeps the previous colour index, so `previousIndex` is returned.
+ * Black (or near-black) turns the LED off and gives the neutral `col`, because the display shows the colour next
+ * to the name whatever the LED does: keeping the old index would leave a stale colour there.
  */
-export function toWingColor(hex: string | undefined, previousIndex = 1): WingColor {
+export function toWingColor(hex: string | undefined): WingColor {
 	const rgb = hex ? parseHexColor(hex) : null
-	if (!rgb || Math.max(...rgb) < OFF_THRESHOLD) return { index: previousIndex, on: false }
+	if (!rgb || Math.max(...rgb) < OFF_THRESHOLD) return { index: NEUTRAL_INDEX, on: false }
 
 	// Compare normalised colours, so a dim red still maps to red rather than to a dark palette entry
 	const max = Math.max(...rgb)
