@@ -7,12 +7,12 @@ const SCAN_QUIET_MS = 250
 /** ...or this long after it first came, whichever is sooner. */
 const SCAN_MAX_MS = 2000
 
-/** The Companion pages a view may show. A one-page range locks the view to that page. */
+/** A one-page range locks the view to that page. */
 export interface PageRange {
 	first: number
 	/** null: no limit */
 	last: number | null
-	/** false: stop at the first and last page instead of going round. Default true */
+	/** Default true */
 	wrap?: boolean
 	wingPage?: boolean
 	hold?: PageHold
@@ -32,7 +32,6 @@ export interface PageFollowerOptions {
 	scanPages?: () => number[]
 	/** Called once if a step did not land, which means page changes are not allowed for the surface */
 	onStuck: () => void
-	/** Called when the start scan has visited every page */
 	onScanned?: () => void
 	now?: () => number
 	setTimer?: SetTimer
@@ -41,17 +40,12 @@ export interface PageFollowerOptions {
 /** As `setTimeout`, returning a cancel function */
 export type SetTimer = (fn: () => void, ms: number) => () => void
 
-/** The visit of every page at start. */
 interface Scan {
-	/** The pages to visit, in order */
 	readonly pages: number[]
 	/** Where the surface was before the scan, to return to if the console shows no chosen view */
 	readonly origin: number
-	/** The index into `pages` being visited */
 	index: number
-	/** The page the surface is on (the last one visited) */
-	from: number
-	/** When the page being visited was first drawn, if it was */
+	currentPage: number
 	landedAt: number | undefined
 	cancelTimer: (() => void) | undefined
 }
@@ -129,7 +123,6 @@ export class PageFollower {
 	#scan: Scan | undefined
 	#reportedPage: number | undefined
 	#view: number | null = null
-	/** The last used page of each view */
 	readonly #lastUsed = new Map<number, number>()
 	#target: number | undefined
 	#steppedAt = -Infinity
@@ -141,7 +134,6 @@ export class PageFollower {
 		this.#setTimer = options.setTimer ?? defaultSetTimer
 	}
 
-	/** Stop any timer. */
 	close(): void {
 		this.#scan?.cancelTimer?.()
 		this.#scan = undefined
@@ -190,7 +182,7 @@ export class PageFollower {
 		return this.#warned && !this.#scan ? this.#reportedPage : this.targetPage
 	}
 
-	/** Call for every draw. The first one tells us where the surface is, so it can move to the right page. */
+	/** The first draw tells us where the surface is, so it can move to the right page. */
 	onDraw(page: number | undefined): void {
 		if (page === undefined) return
 		const first = this.#reportedPage === undefined
@@ -201,7 +193,7 @@ export class PageFollower {
 		}
 		const pages = first ? (this.#options.scanPages?.() ?? []) : []
 		if (pages.length > 0) {
-			this.#scan = { pages, origin: page, index: 0, from: page, landedAt: undefined, cancelTimer: undefined }
+			this.#scan = { pages, origin: page, index: 0, currentPage: page, landedAt: undefined, cancelTimer: undefined }
 			this.#scanStep(this.#scan)
 			return
 		}
@@ -226,7 +218,6 @@ export class PageFollower {
 		if (!this.#warned || this.#now() - this.#steppedAt > RETRY_MS) this.#align()
 	}
 
-	/** Go to the next or previous page of the active view's range, wrapping at its limits. */
 	step(forward: boolean): void {
 		const shown = this.shownPage
 		if (this.#view === null || shown === undefined) return
@@ -240,7 +231,7 @@ export class PageFollower {
 		this.#align()
 	}
 
-	/** Call when the page ranges change. A scan still going is given up. */
+	/** A scan still going is given up. */
 	realign(): void {
 		if (this.#scan) this.#endScan(this.#scan)
 		this.#align()
@@ -259,7 +250,7 @@ export class PageFollower {
 		scan.cancelTimer?.()
 		const wait = Math.max(0, Math.min(SCAN_QUIET_MS, scan.landedAt + SCAN_MAX_MS - now))
 		scan.cancelTimer = this.#setTimer(() => {
-			scan.from = scan.pages[scan.index]
+			scan.currentPage = scan.pages[scan.index]
 			scan.index++
 			scan.landedAt = undefined
 			this.#scanStep(scan)
@@ -271,16 +262,16 @@ export class PageFollower {
 		const page = scan.pages[scan.index]
 		if (page === undefined) {
 			this.#endScan(scan)
-			this.#step(scan.from, this.targetPage ?? scan.origin)
+			this.#step(scan.currentPage, this.targetPage ?? scan.origin)
 			this.#options.onScanned?.()
 			return
 		}
 		// Already on it (the first page): its draws are coming, so wait for them to stop
-		if (page === scan.from) {
+		if (page === scan.currentPage) {
 			this.#onScanDraw(scan, page)
 			return
 		}
-		this.#step(scan.from, page)
+		this.#step(scan.currentPage, page)
 		scan.cancelTimer = this.#setTimer(() => {
 			if (scan.landedAt !== undefined) return
 			// Page changes are not allowed: stay where the surface is, as without a scan

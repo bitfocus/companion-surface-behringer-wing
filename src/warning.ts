@@ -2,34 +2,28 @@ import { columnPath, type Bank, type ControlPart } from './wing/banks.js'
 import { isColumnWide, parsePartSetting, type ColumnSetting } from './wing/column.js'
 import type { TakeBack } from './takeback.js'
 
-/** The label a control shows while it is warning that Companion took it back. */
 export const WARNING_NAME = 'COMPANION'
 /** Red (`col` 9, see PALETTE). */
 export const WARNING_COLOR = 9
-/** How long the warning shows. */
+/** ms */
 export const WARNING_DURATION = 6000
 /**
- * How often the warning LED is switched: on and off twice a second. The WING has no blink setting, so this is
- * one `led` Set per warning column per tick, shared by all columns, so a recall cannot flood the console.
+ * ms. The WING has no blink setting, so this is one `led` Set per warning column per tick, shared by all
+ * columns, so a recall cannot flood the console.
  */
 export const BLINK_INTERVAL = 250
 
 interface Warning {
 	bank: Bank
 	column: number
-	/** The controls that show {@link WARNING_NAME} */
 	parts: Set<ControlPart>
 	timer: NodeJS.Timeout
 }
 
-/**
- * Where the warnings go: the console's OSC client and the take-backs. `TakeBackWarnings` only keeps time; these
- * do the writing.
- */
+/** `TakeBackWarnings` only keeps time; these do the writing. */
 export interface WarningOutput {
-	/** Switch the LED of a warning column */
 	led(bank: Bank, column: number, on: boolean): void
-	/** A warning ran out: write Companion's label, colour and LED again */
+	/** Write Companion's label, colour and LED again */
 	ended(bank: Bank, column: number): void
 }
 
@@ -67,7 +61,6 @@ export class TakeBackWarnings {
 		this.#output.led(bank, column, this.#ledOn)
 	}
 
-	/** The controls of a column that show the warning, or undefined if it shows none. */
 	parts(bank: Bank, column: number): ReadonlySet<ControlPart> | undefined {
 		return this.#warnings.get(keyOf(bank, column))?.parts
 	}
@@ -127,12 +120,10 @@ function keyOf(bank: Bank, column: number): string {
 	return columnPath(bank, column)
 }
 
-/** Take-backs this close together are one burst, such as a snapshot recall. */
+/** ms. Take-backs this close together are one burst, such as a snapshot recall. */
 export const BURST_WINDOW = 1000
-/** A burst of this many controls or more is logged as one summary line. */
 const BURST_SUMMARY_FROM = 4
 
-/** What the log needs of a take-back. */
 export type LoggedTakeBack = Pick<TakeBack, 'bank' | 'column' | 'parts' | 'settings'>
 
 /**

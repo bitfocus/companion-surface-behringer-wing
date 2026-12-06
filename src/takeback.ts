@@ -21,7 +21,7 @@ import { changedParts, TakeBackLog, TakeBackWarnings, WARNING_COLOR, WARNING_NAM
 export interface TakeBack {
 	bank: Bank
 	column: number
-	/** The controls of the column taken over now */
+	/** Taken over now */
 	parts: ControlPart[]
 	/** What was changed on the WING */
 	settings: ColumnSetting[]
@@ -29,7 +29,7 @@ export interface TakeBack {
 	foundBy: 'event' | 'check'
 }
 
-/** What was last written to a column, so unchanged values are not sent again. */
+/** So unchanged values are not sent again. */
 export interface ColumnWritten {
 	names: Partial<Record<ControlPart, string>>
 	col?: number
@@ -42,7 +42,6 @@ export interface DrawOptions {
 	colors: boolean
 }
 
-/** What the take-backs need of the console. */
 export interface TakeBackHost {
 	readonly client: Pick<WingOscClient, 'get' | 'set' | 'setRecently' | 'isConnected'>
 	readonly logger: ModuleLogger
@@ -51,18 +50,17 @@ export interface TakeBackHost {
 	/** The current claims; a change means a new connection, and a check under the old ones is dropped */
 	claims(): ControlClaims | null
 	stopped(): boolean
-	/** What the last draw of a control wrote */
 	drawOptions(bank: Bank, column: number, part: ControlPart): DrawOptions
 	/** Write Companion's labels of `parts`, and its colour and LED if `colors`, even if written before */
 	writeCompanion(bank: Bank, column: number, what: { parts: readonly ControlPart[]; colors: boolean }): void
-	/** A column was taken back; `edit` is what was changed on the WING */
+	/** `edit` is what was changed on the WING */
 	tookBack(takeBack: TakeBack, edit: WingEdit): void
 }
 
-/** How long to wait before reading again a value that may be a late report of our own Set. */
+/** ms. How long to wait before reading again a value that may be a late report of our own Set. */
 const CONFIRM_DELAY = 100
 
-/** A take-back of the same value within this time means the WING does not keep what is written. */
+/** ms. A take-back of the same value within this time means the WING does not keep what is written. */
 const REPEAT_WINDOW = 2000
 
 /**
@@ -84,15 +82,13 @@ interface WarningRestore {
  */
 export class TakeBacks {
 	readonly #host: TakeBackHost
-	/** The mode, name, `col` and `led` paths of what is taken over, and the column each belongs to */
 	#settingPaths = new Map<string, { bank: Bank; column: number }>()
 	/** Columns being checked after a change event; `again` when another event came meanwhile */
 	readonly #checks = new Map<string, { again: boolean }>()
 	/** The latest take-back of each setting path, to stop when the WING does not keep what is written */
 	readonly #recent = new Map<string, { value: string; at: number }>()
-	/** Columns showing that Companion took them back */
 	readonly #warnings: TakeBackWarnings
-	/** By column path, while the column warns */
+	/** Only while the column warns */
 	readonly #restores = new Map<string, WarningRestore>()
 	/** One line per control taken back, or one for a burst */
 	readonly #log: TakeBackLog
@@ -106,12 +102,10 @@ export class TakeBacks {
 		this.#log = new TakeBackLog((line) => host.logger.info(line))
 	}
 
-	/** The paths to watch for changes. */
 	get settingPaths(): Iterable<string> {
 		return this.#settingPaths.keys()
 	}
 
-	/** Watch the settings of these controls, the ones taken over now. */
 	follow(taken: readonly ClaimedControl[]): void {
 		const settingPaths = new Map<string, { bank: Bank; column: number }>()
 		for (const control of taken) {
@@ -135,13 +129,12 @@ export class TakeBacks {
 		return true
 	}
 
-	/** Check every column taken over, as a fallback for change events that did not come. */
+	/** A fallback for change events that did not come. */
 	async checkAll(): Promise<void> {
 		const columns = new Map((this.#host.claims()?.taken ?? []).map((c) => [columnPath(c.bank, c.column), c]))
 		await Promise.all([...columns.values()].map(async (c) => this.#checkColumn(c.bank, c.column, 'check')))
 	}
 
-	/** The controls of a column that show the warning, or undefined if it shows none. */
 	warningParts(bank: Bank, column: number): ReadonlySet<ControlPart> | undefined {
 		return this.#warnings.parts(bank, column)
 	}
@@ -193,7 +186,7 @@ export class TakeBacks {
 		}
 	}
 
-	/** End every warning now, with its end writes. Returns whether any was shown. */
+	/** With its end writes. Returns whether any was shown. */
 	endAll(): boolean {
 		return this.#warnings.endAll()
 	}
@@ -204,7 +197,6 @@ export class TakeBacks {
 		this.#restores.clear()
 	}
 
-	/** Log what is collected now. */
 	flushLog(): void {
 		this.#log.stop()
 	}
@@ -375,7 +367,7 @@ export class TakeBacks {
 		return restore
 	}
 
-	/** Show the warning's label on the controls that warn, and its red on the column. The LED is the blink's. */
+	/** The LED is left to the blink. */
 	#writeWarning(bank: Bank, column: number): void {
 		const host = this.#host
 		const parts = this.#warnings.parts(bank, column)
@@ -423,7 +415,6 @@ export class TakeBacks {
 	}
 }
 
-/** Add a value read from the WING to an edit. */
 function addToEdit(edit: WingEdit, setting: ColumnSetting, value: string): void {
 	if (isColumnWide(setting)) {
 		edit[setting] = value

@@ -22,7 +22,7 @@ import { hasWingPage, type ConnectionConfig } from './config.js'
 import { WARNING_COLOR, WARNING_NAME } from './warning.js'
 import { TakeBacks, type ColumnWritten, type DrawOptions, type TakeBack } from './takeback.js'
 
-/** How often to check that the claimed controls are still ours (a snapshot recall can undo the claim). */
+/** ms. A snapshot recall can undo the claim. */
 const VERIFY_INTERVAL = 10000
 /**
  * How often to read which layer the console shows. Changes also arrive as events, but whether the console
@@ -47,29 +47,23 @@ export const LAYER_SELECT_PATH = '/$ctl/user/sel'
 export const COMPACT_MODE_PATH = '/$ctl/cfg/cscmode'
 
 export interface WingConsoleEvents {
-	/** The console answered and its views are claimed: open the surface */
+	/** Views are claimed by now */
 	ready: [info: WingInfo, views: View[]]
-	/** The console stopped answering: close the surface */
 	lost: []
-	/** The console now shows another view: an index into the ready views, or null for one that is not used */
+	/** null: a view that is not used */
 	viewChanged: [index: number | null]
-	/** Settings that apply without a reconnect changed (pages, restore) */
+	/** Only settings that apply without a reconnect (pages, restore) */
 	configChanged: []
-	/** A taken-over control was changed on the WING, and Companion took it back (see {@link TakeBack}) */
 	takenBack: [takeBack: TakeBack]
 }
 
-/** Makes the event source for a console. The OSC client is passed for sources that share it. */
+/** The OSC client is passed for sources that share it. */
 export type EventSourceFactory = (config: ConnectionConfig, client: WingOscClient) => ControlEventSource
 
 export interface InputListener {
 	onInput(input: ControlInput): void
 }
 
-/**
- * One WING: the OSC client, the event source, the claimed views, which view the console shows, and the display
- * state of every column.
- */
 export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#config: ConnectionConfig
 	readonly #logger: ModuleLogger
@@ -80,7 +74,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	readonly #decoder: ControlInputDecoder
 	readonly #display = new Map<string, PartDisplay>()
 	readonly #written = new Map<string, ColumnWritten>()
-	/** By part path: whether the last draw of the control wrote its label and colour (the surface's settings) */
+	/** Whether the last draw wrote label and colour (the surface's settings) */
 	readonly #drawOptions = new Map<string, DrawOptions>()
 	#listener: InputListener | null = null
 
@@ -89,9 +83,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#pageButtonPaths = new Set<string>()
 	readonly #awaitingDraw = new Set<string>()
 	#onWingPage = new Set<string>()
-	/** The `…/val` paths of the controls taken over; events on any other control are ignored */
 	#claimedValPaths = new Set<string>()
-	/** Notices when what is taken over is changed on the WING, takes it back and warns */
 	readonly #takeBacks: TakeBacks
 	#views: View[] = []
 	#activeView: number | null = null
@@ -128,7 +120,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		return this.#config
 	}
 
-	/** Apply settings that need no reconnect. Returns false if the change needs a new connection. */
+	/** Returns false if the change needs a new connection. */
 	updateConfig(config: ConnectionConfig): boolean {
 		const reconnectKey = (c: ConnectionConfig) =>
 			JSON.stringify(Object.entries(c).filter(([key]) => !LIVE_SETTINGS.includes(key as keyof ConnectionConfig)))
@@ -144,7 +136,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		return this.#client.info
 	}
 
-	/** Whether `stop()` was called: the console emits nothing more, `lost` included. */
+	/** Once true, the console emits nothing more, `lost` included. */
 	get stopped(): boolean {
 		return this.#stopped
 	}
@@ -153,17 +145,17 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		return this.#views
 	}
 
-	/** The index of the view the console shows, or null if it shows one that is not used (or is unknown). */
+	/** null: a view that is not used, or not known yet */
 	get activeView(): number | null {
 		return this.#activeView
 	}
 
-	/** Start talking to the console. The event source starts once the console is known to be the configured type. */
+	/** The event source starts once the console is known to be the configured type. */
 	start(): void {
 		this.#client.start()
 	}
 
-	/** Restore the originals if configured, then stop. Waits briefly so the restore is actually sent. */
+	/** Restores the originals if configured. Waits briefly so the restore is actually sent. */
 	async stop(): Promise<void> {
 		if (this.#stopped) return
 		this.#stopped = true
@@ -192,10 +184,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	}
 
 	/**
-	 * Called by the surface when Companion draws one of its controls. On a WING or Rack this also decides whether
-	 * the control is taken over: a used control is (originals first), an empty one is given back at once. A page
-	 * button counts as used whatever it shows. Ignored once stopping, so nothing is taken over again after the
-	 * restore.
+	 * On a WING or Rack this also decides whether the control is taken over: a used control is (originals first),
+	 * an empty one is given back at once. A page button counts as used whatever it shows. Ignored once stopping, so
+	 * nothing is taken over again after the restore.
 	 */
 	draw(bank: Bank, column: number, part: ControlPart, display: PartDisplay, options: DrawOptions): void {
 		if (this.#stopped) return
@@ -248,7 +239,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#reconcile((control) => changed.has(this.#viewIdOf(control)))
 	}
 
-	/** Called by the surface when Companion blanks it. Turns the LEDs of the shown view off but keeps the labels. */
+	/** Turns the LEDs of the shown view off but keeps the labels. */
 	blank(): void {
 		const view = this.#activeView === null ? null : this.#views[this.#activeView]
 		for (const bank of view?.banks ?? []) {
@@ -260,15 +251,12 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}
 	}
 
-	/**
-	 * Check every taken-over column now, as a fallback for change events that did not come; normally run every
-	 * 10 s. Public for tests.
-	 */
+	/** A fallback for change events that did not come; normally run every 10 s. Public for tests. */
 	async verifyNow(): Promise<void> {
 		await this.#takeBacks.checkAll()
 	}
 
-	/** Read which view the console shows now; normally run every second. Public for tests. */
+	/** Normally run every second. Public for tests. */
 	async readActiveViewNow(): Promise<void> {
 		const info = this.#client.info
 		if (!info || this.#views.length === 0) return
@@ -473,12 +461,11 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		return [...(this.#claims?.valPaths ?? []), ...this.#takeBacks.settingPaths, LAYER_SELECT_PATH, COMPACT_MODE_PATH]
 	}
 
-	/** What the last draw of a control wrote: nothing when it was not drawn. */
 	#drawOptionsOf(bank: Bank, column: number, part: ControlPart): DrawOptions {
 		return this.#drawOptions.get(partPath(bank, column, part)) ?? { names: false, colors: false }
 	}
 
-	/** A column was taken back: let its encoder and the native source follow a changed mode, and tell the surface. */
+	/** Lets its encoder and the native source follow a changed mode. */
 	#onTakenBack(takeBack: TakeBack, edit: WingEdit): void {
 		const modes = Object.values(edit.parts).some((values) => values.mode !== undefined)
 		if (modes) {
@@ -509,8 +496,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/**
 	 * `force`: write even what was written before, because the WING changed it. `parts`: write only these labels.
-	 * A column showing the take-back
-	 * warning gets the warning's label and red instead, and its LED is left to the blink.
+	 * A column showing the take-back warning gets the warning's label and red instead, and its LED is left to the
+	 * blink.
 	 */
 	#writeColumn(
 		bank: Bank,

@@ -13,9 +13,8 @@ export const COMPACT_HOLDS = [
 
 export type CompactHold = (typeof COMPACT_HOLDS)[number]['id']
 
-/** Settings of one remote connection to a console. */
 export interface ConnectionConfig {
-	/** The console type this connection is for; a console that reports another model is refused */
+	/** A console that reports another model is refused */
 	model: WingModel
 	address: string
 	oscPort: number
@@ -25,18 +24,16 @@ export interface ConnectionConfig {
 	 * Only these are claimed.
 	 */
 	views: string[]
-	/** The parts of the typed layer list that are not a layer or a range of layers, as typed; skipped */
 	ignoredLayers: string[]
 	/** WING and Rack: the Companion page of the first view; the n-th view goes on page (startPage + n - 1) */
 	startPage: number
-	/** Compact: the pages of each mode, by view id (`U`, `D`, `MM`), whether it is used or not */
+	/** By view id (`U`, `D`, `MM`), used or not */
 	compactPages: Record<string, PageRange>
-	/** Compact: whether the page buttons go round from the last page to the first and back; else they stop there */
 	compactWrap: boolean
 	compactHold: CompactHold
 	compactHoldPages: number
 	compactGrid: CompactGrid
-	/** Compact: the two buttons that flip pages (left = previous, right = next); they are not on the grid */
+	/** Left = previous, right = next; not on the grid */
 	compactPageButtons: CompactPageButtons
 	compactOnlyUsed: boolean
 	compactWingPage: boolean
@@ -67,21 +64,17 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	restoreOnClose: true,
 }
 
-/** A Compact mode's checkbox and page range fields */
 interface ViewCheckbox {
 	/** The config field id, kept stable because saved connections use it */
 	id: string
 	view: string
-	/** The mode's name, as on the WING */
 	name: string
-	/** Only User mode is used by default */
 	default: boolean
 }
 
-/** The field ids of the Compact's modes, by view id */
 const COMPACT_CHECKBOX_IDS: Record<string, string> = { U: 'compactUser', D: 'compactDca', MM: 'compactMain' }
 
-/** One checkbox per Compact mode, in view order. WING and WING Rack type their layers in the Layers field. */
+/** WING and WING Rack type their layers in the Layers field instead. */
 const VIEW_CHECKBOXES: readonly ViewCheckbox[] = viewsForModel('compact').map((v) => ({
 	id: COMPACT_CHECKBOX_IDS[v.id],
 	view: v.id,
@@ -92,15 +85,13 @@ const VIEW_CHECKBOXES: readonly ViewCheckbox[] = viewsForModel('compact').map((v
 const firstPageId = (c: ViewCheckbox) => `${c.id}FirstPage`
 const lastPageId = (c: ViewCheckbox) => `${c.id}LastPage`
 
-/** The typed layer list of a new WING or WING Rack connection */
 export const DEFAULT_LAYERS = '1'
 
-/** The config that chooses only the first view of a console type, for a newly discovered console. */
 export function firstViewChosen(model: WingModel): OptionsObject {
 	return model === 'compact' ? { [VIEW_CHECKBOXES[0].id]: true } : { layers: DEFAULT_LAYERS }
 }
 
-/** The pages the n-th used view may show: one page per WING or Rack layer, a range per Compact mode. */
+/** One page per WING or Rack layer, a range per Compact mode. */
 export function pageRangeOf(config: ConnectionConfig, view: number): PageRange {
 	if (config.model === 'compact') {
 		const pages = config.compactPages[config.views[view]] ?? { first: 1, last: null }
@@ -405,7 +396,7 @@ export function parseLayerList(text: string): { layers: string[]; ignored: strin
 	}
 }
 
-/** Read a stored config, falling back to the defaults for anything missing or invalid. */
+/** Falls back to the defaults for anything missing or invalid. */
 export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	const d = DEFAULT_CONNECTION_CONFIG
 	const int = (v: unknown, fallback: number, min: number, max: number) => {
@@ -447,7 +438,6 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	}
 }
 
-/** Settings of one surface (one bank). */
 export interface SurfaceConfig {
 	writeNames: boolean
 	writeColors: boolean
