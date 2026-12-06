@@ -125,6 +125,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			this.#onConnected(info).catch((e) => this.#logger.error(`Failed to set up the console: ${e}`))
 		})
 		this.#client.on('lost', () => this.#onLost())
+		// The release of a held control may be lost with it: Companion must not keep the key down
+		this.#client.on('interrupted', () => this.#releaseHeld())
 	}
 
 	get config(): ConnectionConfig {
@@ -504,9 +506,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#takeBacks.stopWarnings()
 		this.#takeBacks.flushLog()
 		// Release anything held, so Companion does not keep a button pressed forever
-		for (const ref of this.#decoder.heldControls()) this.#listener?.onInput({ type: 'up', ref })
+		this.#releaseHeld()
 		this.#decoder.reset()
 		this.emit('lost')
+	}
+
+	#releaseHeld(): void {
+		for (const ref of this.#decoder.releaseAll()) this.#listener?.onInput({ type: 'up', ref })
 	}
 
 	#releaseSetupHolds(bank: Bank, column: number): void {

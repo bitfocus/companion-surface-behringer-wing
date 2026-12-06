@@ -3,8 +3,11 @@ import osc from 'osc'
 import { createModuleLogger, type ModuleLogger } from '@companion-surface/base'
 import { parseInfoReply, WING_OSC_PORT, type WingInfo } from './info.js'
 
-/** `/?` is both the keep-alive and how we notice the console (WRP p.14). */
-const IDENTIFY_INTERVAL_MS = 3000
+/**
+ * `/?` is both the keep-alive and how we notice the console (WRP p.14). Often, so an unanswered one shows a short
+ * network drop, whose Sets may be lost.
+ */
+const IDENTIFY_INTERVAL_MS = 1000
 /** The console drops idle clients after 10 s. */
 const LOST_AFTER_MS = 10000
 const GET_TIMEOUT_MS = 1000
@@ -18,6 +21,8 @@ export interface WingOscClientEvents {
 	/** The console answered `/?` for the first time, or again after it was lost, or a different console answered */
 	connected: [info: WingInfo]
 	lost: []
+	/** A `/?` went unanswered: Sets sent from shortly before may be lost. Once until the console answers again. */
+	interrupted: []
 	/** Any message other than the `/?` reply */
 	message: [address: string, args: osc.MetaArgument[]]
 }
@@ -42,6 +47,8 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	#ready = false
 	#info: WingInfo | null = null
 	#lastReceived = 0
+	#identifyPendingSince: number | undefined
+	#interrupted = false
 	#identifyTimer: NodeJS.Timeout | undefined
 
 	#queue: osc.OscMessage[] = []
@@ -112,6 +119,8 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 			this.#udp = null
 		}
 		this.#ready = false
+		this.#identifyPendingSince = undefined
+		this.#interrupted = false
 
 		if (this.#info) {
 			this.#info = null
@@ -205,6 +214,11 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	}
 
 	#identify(): void {
+		if (this.#identifyPendingSince !== undefined && this.#info && !this.#interrupted) {
+			this.#interrupted = true
+			this.emit('interrupted')
+		}
+		this.#identifyPendingSince ??= Date.now()
 		this.sendRaw('/?')
 	}
 
@@ -236,6 +250,8 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 			(msg.address === '/*' && typeof args[0]?.value === 'string' && args[0].value.startsWith('WING,'))
 		) {
 			const reply = args[0]?.type === 's' ? parseInfoReply(args[0].value, this.host) : null
+			this.#identifyPendingSince = undefined
+			this.#interrupted = false
 			if (reply && this.#info && (reply.serial !== this.#info.serial || reply.modelString !== this.#info.modelString)) {
 				this.#logger.info(`A different console answers: ${reply.modelString} ${reply.serial}`)
 				this.#info = null
