@@ -190,7 +190,7 @@ fit the other:
 - A control that is taken over is switched to **MIDI CC (push)** (buttons) or **MIDI CC** (encoders) on the
   **MIDI channel** (16 by default). This is how the WING reports a press over the network. The buttons also
   send real MIDI on that channel, so pick a channel nothing listens to.
-- The names of the controls taken over, and the colour and LED of their columns, are overwritten.
+- The names of the controls taken over, and the colour and LED of their columns, are overwritten, unless you turn off **Write button text as WING labels** or **Write button colours to the WING** in the surface settings.
 - These settings are part of the WING show. A snapshot recall can undo them; the surface takes the buttons
   back at once (see below). It also checks every 10 seconds, in case the WING did not report a change.
 - When a control taken over is changed on the WING (by an engineer or a snapshot recall), Companion takes it
