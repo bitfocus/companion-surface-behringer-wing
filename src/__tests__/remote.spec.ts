@@ -285,6 +285,29 @@ describe('saving a remote connection', () => {
 		}
 	})
 
+	it('applies a changed live setting (Acts, Home page, Wrap around) on Save without closing the surface', async () => {
+		await companion.save('c1', { ...config, acts: '21-25', homePage: '1', compactWrap: true })
+		await new Promise((r) => setTimeout(r, 300))
+		expect(companion.log).not.toContain('closed wing-S0001')
+	})
+
+	it('closes the surface and gives the controls back when the connection is disabled', async () => {
+		await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/mode') === 'MIDICCP')
+		await WingPlugin.remote!.stopConnections(['c1'])
+		expect(companion.log).toContain('closed wing-S0001')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+	})
+
+	it('gives the controls back at once when Companion shuts down', async () => {
+		await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/mode') === 'MIDICCP')
+		WingPlugin.remote!.stopConnections(['c1']).catch(() => undefined)
+		const start = performance.now()
+		await WingPlugin.destroy()
+		expect(performance.now() - start).toBeLessThan(600)
+		expect(companion.log).toContain('closed wing-S0001')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+	})
+
 	it('keeps the controls taken over after the restart', async () => {
 		await companion.save('c1', { ...config, compactGrid: '8x2' })
 		await waitFor(() => companion.log.filter((l) => l === 'opened wing-S0001').length === 2)
