@@ -368,7 +368,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const views = ids.flatMap((id) => viewsForModel(info.model).find((v) => v.id === id) ?? [])
 		if (views.length === 0) {
 			this.#logger.warn(
-				'No layers are chosen, so nothing is claimed. Type layers under "Layers" (WING, WING Rack) or tick views (WING Compact) in the connection settings.',
+				'No layers or modes are chosen, so nothing is claimed. Type layers under "Layers" (WING, WING Rack) or tick "Use User mode", "Use DCA mode" or "Use Main/Matrix mode" (WING Compact) in the connection settings.',
 			)
 			return
 		}
