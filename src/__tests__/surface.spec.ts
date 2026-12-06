@@ -1359,7 +1359,7 @@ describe('WingSurface on a fake WING Compact, with a host that pages like Compan
 	}, 10000)
 })
 
-describe('WingSurface on a fake WING Compact, User mode with sets 21-23 and 31-33 and home page 10', () => {
+describe('WingSurface on a fake WING Compact, User mode with sets 21-23 and Encore 31-33 and home page 10', () => {
 	let wing: FakeWing
 	let console_: WingConsole
 	let surface: WingSurface
@@ -1385,7 +1385,7 @@ describe('WingSurface on a fake WING Compact, User mode with sets 21-23 and 31-3
 		compactPageButtons: 'bottom',
 		compactWrap: false,
 		compactWingPage: true,
-		sets: '21-23, 31-33',
+		sets: '21-23, Encore 31-33',
 		homePage: '10',
 	}
 	const name = (path: string) => wing.values.get(`/$ctl/user/${path}/bu/name`)
@@ -1509,7 +1509,7 @@ describe('WingSurface on a fake WING Compact, User mode with sets 21-23 and 31-3
 		expect(labels().join()).toBe('HOLD HOME,PAGE 1 >')
 		expect(holds.size).toBe(0)
 		await holdBack()
-		await waitFor(() => companion.page === 10 && labels().join() === ',SET 2 >')
+		await waitFor(() => companion.page === 10 && labels().join() === ',Encore >')
 		// On home, back goes nowhere
 		await settle()
 		tap('U4/3')

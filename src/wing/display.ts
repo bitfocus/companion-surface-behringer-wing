@@ -20,9 +20,9 @@ export function isUsedDisplay(display: PartDisplay): boolean {
 }
 
 /** A typed `\n` is a line break in Companion; the WING label is one line. */
-export function toWingName(text: string | undefined): string {
+export function toWingName(text: string | undefined, length = MAX_NAME_LENGTH): string {
 	const line = (text ?? '').replace(/\\n/g, ' ').replace(/\s+/g, ' ').trim()
-	return [...line].slice(0, MAX_NAME_LENGTH).join('').trimEnd()
+	return [...line].slice(0, length).join('').trimEnd()
 }
 
 /**
@@ -35,7 +35,7 @@ export function toWingName(text: string | undefined): string {
 export function pageButtonDisplay(forward: boolean, page: number, range: PageRange): { text: string; goes: boolean } {
 	if (page === range.home) {
 		if (!forward) return { text: '', goes: false }
-		return { text: range.set === undefined ? 'USER >' : `SET ${range.set} >`, goes: true }
+		return { text: `${toWingName(range.set ?? 'USER', MAX_NAME_LENGTH - ' >'.length)} >`, goes: true }
 	}
 	if (!forward && range.home !== undefined && holdPage(page, forward, range) === range.home)
 		return { text: 'HOLD HOME', goes: true }

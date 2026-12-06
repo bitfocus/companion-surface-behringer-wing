@@ -127,7 +127,7 @@ export function pageRangeOf(config: ConnectionConfig, view: number, set = 0): Pa
 			hold,
 			...(hasWingPage(config) ? { wingPage: true } : {}),
 			...(user && config.homePage !== null ? { home: config.homePage } : {}),
-			...(current ? { set: config.sets.indexOf(current) + 1 } : {}),
+			...(current ? { set: current.name ?? `SET ${config.sets.indexOf(current) + 1}` } : {}),
 		}
 	}
 	if (view === homeViewOf(config)) {
@@ -196,7 +196,9 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		type: 'textinput',
 		label: 'Sets',
 		tooltip:
-			'Blocks of Companion pages 1-99, one per set, for example 11-15, 21-25, 31-35. The chosen layers show the pages of ' +
+			'Blocks of Companion pages 1-99, one per set, separated by commas, each with an optional name before its ' +
+			'pages, for example Opener 11-15, Headliner 21-25, Encore 40. The name (no commas) labels the set on the ' +
+			'console; a set without one is shown as SET 1, SET 2 and so on. The chosen layers show the pages of ' +
 			'the current set: the first layer its first page, the second layer its second page, and so on. A page change ' +
 			'in Companion onto a page of a set makes that set current and selects the matching layer on the WING. ' +
 			'On the WING Compact, sets apply to User mode only: the current set replaces its First and Last page. ' +
@@ -208,8 +210,9 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		type: 'static-text',
 		label: '',
 		value:
-			'Sets must not overlap or contain the home page. Any text in Sets hides First page, even text that is not ' +
-			'a set, and its default is then used; problems are listed in the log and shown as SETUP? on the console',
+			'For example Opener 11-15, Headliner 21-25. Sets must not overlap or contain the home page. Any text in Sets ' +
+			'hides First page, even text that is not a set, and its default is then used; problems are listed in the ' +
+			'log and shown as SETUP? on the console',
 	},
 	{
 		id: 'compactViewsInfo',
@@ -279,8 +282,8 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		type: 'textinput',
 		label: 'Home page',
 		tooltip:
-			'A Companion page to go home to, for example 1, typically with one button per set that uses "Surface: Set to ' +
-			'page" to jump to the first page of the set. WING and WING Rack: shown on the Home layer, where the ' +
+			'A Companion page to go home to, for example 1, typically with one button per set that jumps to the first page of ' +
+			'the set. WING and WING Rack: shown on the Home layer, where the ' +
 			'connection starts. WING Compact: User mode only; User mode starts there, and holding the left page button ' +
 			'on the WING page (or the first page) goes there. Leave empty for none.',
 		default: '',
@@ -301,7 +304,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		label: 'Wrap around',
 		tooltip:
 			"Page buttons go round: from a mode's last page to its first (or its WING page), and back the other way " +
-			'(with a last page set). Unticked, they stop at the last page and at the first page (or the WING page): ' +
+			'(when there is a last page). Unticked, they stop at the last page and at the first page (or the WING page): ' +
 			'there the button has no label and no light. ' +
 			'A page change made in Companion is kept within the same limits.',
 		default: DEFAULT_CONNECTION_CONFIG.compactWrap,
@@ -313,10 +316,10 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		label: 'Hold a page button',
 		tooltip:
 			'Holding a page button for 0.6 s jumps instead of stepping one page, counted from the page the press started on. ' +
-			'Back goes to the first page (or the WING page), forward to the last page; with no last page set, holding ' +
+			'Back goes to the first page (or the WING page), forward to the last page; without a last page, holding ' +
 			'forward does nothing. A jump by N pages stops at the first and the last page, even with Wrap around. ' +
 			'Nothing: a hold steps one page, as a press does. With a Home page, holding back on the WING page (or the ' +
-			'first page) goes home, whatever this is set to.',
+			'first page) goes home, whatever is chosen here.',
 		default: DEFAULT_CONNECTION_CONFIG.compactHold,
 		choices: COMPACT_HOLDS.map((h) => ({ id: h.id, label: h.label })),
 		isVisibleExpression: IS_COMPACT,
@@ -338,7 +341,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		tooltip:
 			"Each used mode gets a WING page before its first Companion page. On it, every button keeps the engineer's own " +
 			'function, only the page buttons are taken over. The connection starts there (User mode with a Home page ' +
-			'starts on the home page), and so does the first visit to a mode. No effect with Page buttons set to None.',
+			'starts on the home page), and so does the first visit to a mode. No effect when Page buttons is None.',
 		default: DEFAULT_CONNECTION_CONFIG.compactWingPage,
 		isVisibleExpression: IS_COMPACT,
 	},
@@ -356,7 +359,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		type: 'dropdown',
 		label: 'Page buttons',
 		tooltip:
-			'Two WING Compact buttons that flip pages: the top or the bottom button of each set. The left one goes to ' +
+			'Two WING Compact buttons that flip pages: the top or the bottom button of each column. The left one goes to ' +
 			"the previous page, the right one to the next, within the mode's pages. They are not on the Companion grid, " +
 			'so a page has 14 buttons. Main/Matrix has only the top row: with Bottom it has no page buttons. None: all ' +
 			'16 buttons are on the grid, and pages change only from Companion.',
@@ -489,36 +492,46 @@ function listParts(text: string): string[] {
 }
 
 export interface PageSet {
+	name?: string
 	first: number
 	last: number
 }
 
 export type IgnoredSet = { set: string; reason: 'unreadable' } | { set: string; reason: 'overlaps'; other: string }
 
-const setText = (set: PageSet) => (set.first === set.last ? String(set.first) : `${set.first}-${set.last}`)
+const setText = (set: PageSet) => {
+	const pages = set.first === set.last ? String(set.first) : `${set.first}-${set.last}`
+	return set.name === undefined ? pages : `${set.name} ${pages}`
+}
 
-/** Read a typed set list such as `11-15, 21-25`. Sets keep the order typed; a set overlapping an earlier one is skipped. */
+/**
+ * Read a typed set list such as `Opener 11-15, 21-25`: comma-separated entries, each a page or a range after an
+ * optional name. Sets keep the order typed; a set overlapping an earlier one is skipped.
+ */
 export function parseSetList(text: string): { sets: PageSet[]; ignored: IgnoredSet[] } {
 	const sets: PageSet[] = []
 	const ignored: IgnoredSet[] = []
-	const page = (part: string | undefined) => {
-		const n = part !== undefined && /^\d+$/.test(part) ? Number(part) : NaN
+	const page = (digits: string) => {
+		const n = Number(digits)
 		return n >= 1 && n <= PAGE_COUNT ? n : null
 	}
-	for (const part of listParts(text)) {
-		const ends = part.split('-')
-		const first = page(ends[0])
-		const last = ends.length === 1 ? first : ends.length === 2 ? page(ends[1]) : null
-		if (first === null || last === null || first > last) {
-			ignored.push({ set: part, reason: 'unreadable' })
+	for (const entry of text.split(',').map((e) => e.trim())) {
+		if (entry === '') continue
+		const match = /^(.*?)\s*(\d+)(?:\s*[-–—]\s*(\d+))?$/.exec(entry)
+		const name = match?.[1].trim() ?? ''
+		const first = match ? page(match[2]) : null
+		const last = match?.[3] === undefined ? first : page(match[3])
+		// A name of only numbers is more likely a missing comma, as in `11-15 21-25`
+		if (!match || /^[\d\s\-–—]+$/.test(name) || first === null || last === null || first > last) {
+			ignored.push({ set: entry, reason: 'unreadable' })
 			continue
 		}
-		const other = sets.find((a) => a.first <= last && first <= a.last)
+		const other = sets.find((s) => s.first <= last && first <= s.last)
 		if (other) {
-			ignored.push({ set: part, reason: 'overlaps', other: setText(other) })
+			ignored.push({ set: entry, reason: 'overlaps', other: setText(other) })
 			continue
 		}
-		sets.push({ first, last })
+		sets.push({ ...(name === '' ? {} : { name }), first, last })
 	}
 	return { sets, ignored }
 }
@@ -644,7 +657,7 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		problems.push(
 			ignored.reason === 'overlaps'
 				? `Set "${ignored.set}" overlaps set ${ignored.other}, so it is ignored.`
-				: `Set "${ignored.set}" is not a page 1–${PAGE_COUNT} or a range such as 11-15, so it is ignored.`,
+				: `Set "${ignored.set}" is not a page 1–${PAGE_COUNT} or a range such as 11-15, with or without a name before it, so it is ignored.`,
 		)
 	}
 	const noSetRead = config.sets.length === 0 && config.ignoredSets.length > 0

@@ -787,7 +787,7 @@ describe("Companion's last page, 99", () => {
 
 	it('skips a set or a home page past page 99, and says so', () => {
 		expect(setupProblems(parseConnectionConfig({ model: 'full', sets: '11-15, 95-105', homePage: '100' }))).toEqual([
-			'Set "95-105" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+			'Set "95-105" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
 			'"100" in "Home page" is not a page 1–99, so there is no home page.',
 		])
 	})
@@ -876,7 +876,7 @@ describe('isUsedDisplay', () => {
 })
 
 describe('page buttons with a home page before the first page', () => {
-	const set = { first: 21, last: 25, wrap: false, home: 10, set: 2 }
+	const set = { first: 21, last: 25, wrap: false, home: 10, set: 'SET 2' }
 	const withWing = { ...set, wingPage: true }
 
 	it('never steps home: back from the WING page stays, or wraps round to the last page', () => {
@@ -906,6 +906,18 @@ describe('page buttons with a home page before the first page', () => {
 		expect(pageButtonDisplay(true, 25, { ...withWing, wrap: true })).toEqual({ text: 'WING >', goes: true })
 		expect(pageButtonDisplay(true, 10, set)).toEqual({ text: 'SET 2 >', goes: true })
 		expect(pageButtonDisplay(false, 10, set)).toEqual({ text: '', goes: false })
+	})
+
+	it("names a named set on home, cut to fit the WING's 16-character label", () => {
+		expect(pageButtonDisplay(true, 10, { ...set, set: 'Opener' })).toEqual({ text: 'Opener >', goes: true })
+		expect(pageButtonDisplay(true, 10, { ...set, set: 'The Second Half Encore' })).toEqual({
+			text: 'The Second Hal >',
+			goes: true,
+		})
+		expect(pageButtonDisplay(true, 10, { ...set, set: 'Encore Number  Two' })).toEqual({
+			text: 'Encore Number >',
+			goes: true,
+		})
 	})
 
 	it('names User mode on home without sets', () => {
@@ -1102,7 +1114,7 @@ describe('parseLayerList', () => {
 
 describe('parseSetList', () => {
 	it('reads blocks of pages and single pages, in the order typed', () => {
-		expect(parseSetList('11-15, 21-25 31 - 35, 40')).toEqual({
+		expect(parseSetList('11-15, 21-25, 31 - 35, 40')).toEqual({
 			sets: [
 				{ first: 11, last: 15 },
 				{ first: 21, last: 25 },
@@ -1112,6 +1124,33 @@ describe('parseSetList', () => {
 			ignored: [],
 		})
 		expect(parseSetList('')).toEqual({ sets: [], ignored: [] })
+	})
+
+	it('reads a name before the pages: everything before the last page or range', () => {
+		expect(parseSetList('Opener 11-15, Headliner 21 – 25,Part 2 31—35 , Encore 40, 50')).toEqual({
+			sets: [
+				{ name: 'Opener', first: 11, last: 15 },
+				{ name: 'Headliner', first: 21, last: 25 },
+				{ name: 'Part 2', first: 31, last: 35 },
+				{ name: 'Encore', first: 40, last: 40 },
+				{ first: 50, last: 50 },
+			],
+			ignored: [],
+		})
+	})
+
+	it('skips a named set it cannot read, naming the whole entry, and one whose name is only numbers', () => {
+		expect(parseSetList('Opener, Headliner 0-3, Encore 25-21, 11-15 21-25, 1-2-3, Opener 11-15, Headliner 14-18')).toEqual({
+			sets: [{ name: 'Opener', first: 11, last: 15 }],
+			ignored: [
+				{ set: 'Opener', reason: 'unreadable' },
+				{ set: 'Headliner 0-3', reason: 'unreadable' },
+				{ set: 'Encore 25-21', reason: 'unreadable' },
+				{ set: '11-15 21-25', reason: 'unreadable' },
+				{ set: '1-2-3', reason: 'unreadable' },
+				{ set: 'Headliner 14-18', reason: 'overlaps', other: 'Opener 11-15' },
+			],
+		})
 	})
 
 	it('skips a set it cannot read, and a set that overlaps an earlier one, saying why', () => {
@@ -1267,8 +1306,8 @@ describe('parseConnectionConfig', () => {
 		expect(config.ignoredSets.map((a) => a.set)).toEqual(['abc', '14-18'])
 		expect(parseConnectionConfig({}).sets).toEqual([])
 		expect(defaultConnectionOptions().sets).toBe('')
-		const noActs = parseConnectionConfig({ layers: '1-2', sets: '', startPage: 5 })
-		expect(pageRangeOf(noActs, 1, 0)).toEqual({ first: 6, last: 6 })
+		const noSets = parseConnectionConfig({ layers: '1-2', sets: '', startPage: 5 })
+		expect(pageRangeOf(noSets, 1, 0)).toEqual({ first: 6, last: 6 })
 	})
 
 	it('reads the Home page and the Home layer, empty by default', () => {
@@ -1306,12 +1345,12 @@ describe('parseConnectionConfig', () => {
 			compactDcaLastPage: 0,
 			compactWrap: false,
 			compactWingPage: true,
-			sets: '21-25, 31-33',
+			sets: '21-25, Encore 31-33',
 			homePage: '10',
 		})
 		expect(config.views).toEqual(['U', 'D'])
-		expect(pageRangeOf(config, 0, 0)).toMatchObject({ first: 21, last: 25, home: 10, set: 1, wingPage: true })
-		expect(pageRangeOf(config, 0, 1)).toMatchObject({ first: 31, last: 33, home: 10, set: 2 })
+		expect(pageRangeOf(config, 0, 0)).toMatchObject({ first: 21, last: 25, home: 10, set: 'SET 1', wingPage: true })
+		expect(pageRangeOf(config, 0, 1)).toMatchObject({ first: 31, last: 33, home: 10, set: 'Encore' })
 		const dca = pageRangeOf(config, 1, 1)
 		expect(dca).toMatchObject({ first: 50, last: null })
 		expect(dca?.home).toBe(undefined)
@@ -1508,12 +1547,13 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 		])
 	})
 
-	it('hints under Sets what a wrong setup is, and where its problems are listed', () => {
+	it('hints under Sets a named example, what a wrong setup is, and where its problems are listed', () => {
 		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'setsHint')).toMatchObject({
 			type: 'static-text',
 			value:
-				'Sets must not overlap or contain the home page. Any text in Sets hides First page, even text that is not ' +
-				'a set, and its default is then used; problems are listed in the log and shown as SETUP? on the console',
+				'For example Opener 11-15, Headliner 21-25. Sets must not overlap or contain the home page. Any text in Sets ' +
+				'hides First page, even text that is not a set, and its default is then used; problems are listed in the ' +
+				'log and shown as SETUP? on the console',
 		})
 	})
 
@@ -1863,18 +1903,18 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 
 	it('a range that cannot be read', () => {
 		expect(full({ sets: 'abc, 11-15, 25-21' })).toEqual([
-			'Set "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
-			'Set "25-21" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+			'Set "abc" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
+			'Set "25-21" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
 		])
 	})
 
 	it('Sets with no set that can be read, which hides First page, so its default is used', () => {
 		expect(full({ sets: 'abc', startPage: 20 })).toEqual([
-			'Set "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+			'Set "abc" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
 			'"Sets" has no set that can be read, so the layers start on page 1, the default, as "First page" is hidden while Sets has text.',
 		])
 		expect(compact({ sets: 'abc', compactUserFirstPage: 30, compactUserLastPage: 35 })).toEqual([
-			'Set "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+			'Set "abc" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
 			'"Sets" has no set that can be read, so User mode uses pages 11-15, the defaults, as its "First page" and "Last page" are hidden while Sets has text.',
 		])
 	})

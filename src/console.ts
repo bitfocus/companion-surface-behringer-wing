@@ -130,7 +130,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		})
 
 		this.#client.on('connected', (info) => {
-			this.#onConnected(info).catch((e) => this.#logger.error(`Failed to set up the console: ${e}`))
+			this.#onConnected(info).catch((e) => this.#logger.error(`Failed to prepare the console: ${e}`))
 		})
 		this.#client.on('lost', () => this.#onLost())
 		// The release of a held control may be lost with it: Companion must not keep the key down

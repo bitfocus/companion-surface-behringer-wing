@@ -205,7 +205,7 @@ describe('saving a remote connection', () => {
 				{ connectionId: 'c2', config: { ...full, sets: '11-15, abc, 14-18' } },
 			])
 			expect(warnings).toEqual([
-				'c2: Set "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+				'c2: Set "abc" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
 				'c2: Set "14-18" overlaps set 11-15, so it is ignored.',
 			])
 			warnings.length = 0
