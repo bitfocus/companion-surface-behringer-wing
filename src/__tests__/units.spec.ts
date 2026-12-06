@@ -12,7 +12,7 @@ import {
 	defaultConnectionOptions,
 	homeViewOf,
 	pageRangeOf,
-	parseActList,
+	parseSetList,
 	parseConnectionConfig,
 	parseLayerList,
 	sameSetup,
@@ -383,23 +383,23 @@ describe('PageFollower', () => {
 		expect(follower.targetPage).toBe(10)
 	})
 
-	describe('with acts', () => {
-		let act = 0
-		const acts = [
+	describe('with sets', () => {
+		let set = 0
+		const sets = [
 			{ first: 21, last: 25 },
 			{ first: 31, last: 32 },
 		]
 		const rangeOf = (view: number) => {
-			const page = acts[act].first + view
-			return page <= acts[act].last ? { first: page, last: page } : undefined
+			const page = sets[set].first + view
+			return page <= sets[set].last ? { first: page, last: page } : undefined
 		}
 
 		it('offers a page change made in Companion outside the range to enter, and stays if it is taken', () => {
-			act = 0
+			set = 0
 			const offered: number[] = []
 			const { follower, steps, advance } = setupRanges(rangeOf, [], (page) => {
 				offered.push(page)
-				act = 1
+				set = 1
 				follower.onViewChanged(page - 31)
 				return true
 			})
@@ -414,7 +414,7 @@ describe('PageFollower', () => {
 		})
 
 		it('pulls back a page enter does not take, and offers nothing for redraws of the same page', () => {
-			act = 0
+			set = 0
 			const offered: number[] = []
 			const { follower, steps, advance } = setupRanges(rangeOf, [], (page) => offered.push(page) < 0)
 			follower.onDraw(21)
@@ -429,8 +429,8 @@ describe('PageFollower', () => {
 			expect(steps).toHaveLength(28) // 50 -> 22
 		})
 
-		it('follows a view with no page in the act as a view that is not used', () => {
-			act = 1
+		it('follows a view with no page in the set as a view that is not used', () => {
+			set = 1
 			const { follower, steps } = setupRanges(rangeOf)
 			follower.onDraw(31)
 			follower.onViewChanged(2)
@@ -715,7 +715,7 @@ describe('holdPage: where holding a page button goes, from the page the press st
 		expect(holdPage(WING_PAGE, true, wing)).toBe(14)
 	})
 
-	it('never goes back holding forward from a page before the range, as after the acts changed during the hold', () => {
+	it('never goes back holding forward from a page before the range, as after the sets changed during the hold', () => {
 		const range: PageRange = { first: 41, last: 45, home: 10, wingPage: true, hold: { jump: 5 } }
 		expect(holdPage(22, true, range)).toBe(45)
 	})
@@ -785,9 +785,9 @@ describe("Companion's last page, 99", () => {
 		])
 	})
 
-	it('skips an act or a home page past page 99, and says so', () => {
-		expect(setupProblems(parseConnectionConfig({ model: 'full', acts: '11-15, 95-105', homePage: '100' }))).toEqual([
-			'Act "95-105" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+	it('skips a set or a home page past page 99, and says so', () => {
+		expect(setupProblems(parseConnectionConfig({ model: 'full', sets: '11-15, 95-105', homePage: '100' }))).toEqual([
+			'Set "95-105" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
 			'"100" in "Home page" is not a page 1–99, so there is no home page.',
 		])
 	})
@@ -876,8 +876,8 @@ describe('isUsedDisplay', () => {
 })
 
 describe('page buttons with a home page before the first page', () => {
-	const act = { first: 21, last: 25, wrap: false, home: 10, act: 2 }
-	const withWing = { ...act, wingPage: true }
+	const set = { first: 21, last: 25, wrap: false, home: 10, set: 'SET 2' }
+	const withWing = { ...set, wingPage: true }
 
 	it('never steps home: back from the WING page stays, or wraps round to the last page', () => {
 		expect(stepPage(21, false, withWing)).toBe(WING_PAGE)
@@ -887,28 +887,40 @@ describe('page buttons with a home page before the first page', () => {
 	})
 
 	it('without the WING page, back from the first page stays, or wraps round to the last page', () => {
-		expect(stepPage(21, false, act)).toBe(21)
-		expect(stepPage(21, false, { ...act, wrap: true })).toBe(25)
-		expect(stepPage(10, true, act)).toBe(21)
+		expect(stepPage(21, false, set)).toBe(21)
+		expect(stepPage(21, false, { ...set, wrap: true })).toBe(25)
+		expect(stepPage(10, true, set)).toBe(21)
 	})
 
 	it('does not step onto a home page just before the first page', () => {
-		expect(stepPage(21, false, { ...act, home: 20 })).toBe(21)
-		expect(stepPage(21, false, { ...act, home: 20, wrap: true })).toBe(25)
+		expect(stepPage(21, false, { ...set, home: 20 })).toBe(21)
+		expect(stepPage(21, false, { ...set, home: 20, wrap: true })).toBe(25)
 	})
 
-	it('labels back HOLD HOME where holding it goes home, and names the act on home', () => {
+	it('labels back HOLD HOME where holding it goes home, and names the set on home', () => {
 		expect(pageButtonDisplay(false, WING_PAGE, withWing)).toEqual({ text: 'HOLD HOME', goes: true })
 		expect(pageButtonDisplay(false, WING_PAGE, { ...withWing, wrap: true })).toEqual({ text: 'HOLD HOME', goes: true })
 		expect(pageButtonDisplay(false, 21, withWing)).toEqual({ text: '< WING', goes: true })
-		expect(pageButtonDisplay(false, 21, act)).toEqual({ text: 'HOLD HOME', goes: true })
-		expect(pageButtonDisplay(false, 22, act)).toEqual({ text: '< PAGE 1', goes: true })
+		expect(pageButtonDisplay(false, 21, set)).toEqual({ text: 'HOLD HOME', goes: true })
+		expect(pageButtonDisplay(false, 22, set)).toEqual({ text: '< PAGE 1', goes: true })
 		expect(pageButtonDisplay(true, 25, { ...withWing, wrap: true })).toEqual({ text: 'WING >', goes: true })
-		expect(pageButtonDisplay(true, 10, act)).toEqual({ text: 'ACT 2 >', goes: true })
-		expect(pageButtonDisplay(false, 10, act)).toEqual({ text: '', goes: false })
+		expect(pageButtonDisplay(true, 10, set)).toEqual({ text: 'SET 2 >', goes: true })
+		expect(pageButtonDisplay(false, 10, set)).toEqual({ text: '', goes: false })
 	})
 
-	it('names User mode on home without acts', () => {
+	it("names a named set on home, cut to fit the WING's 16-character label", () => {
+		expect(pageButtonDisplay(true, 10, { ...set, set: 'Opener' })).toEqual({ text: 'Opener >', goes: true })
+		expect(pageButtonDisplay(true, 10, { ...set, set: 'The Second Half Encore' })).toEqual({
+			text: 'The Second Hal >',
+			goes: true,
+		})
+		expect(pageButtonDisplay(true, 10, { ...set, set: 'Encore Number  Two' })).toEqual({
+			text: 'Encore Number >',
+			goes: true,
+		})
+	})
+
+	it('names User mode on home without sets', () => {
 		expect(pageButtonDisplay(true, 10, { first: 21, last: 25, home: 10 })).toEqual({ text: 'USER >', goes: true })
 	})
 
@@ -919,23 +931,23 @@ describe('page buttons with a home page before the first page', () => {
 	})
 
 	it('without the WING page, holds back home only from the first page', () => {
-		expect(holdPage(21, false, { ...act, hold: 'none' })).toBe(10)
-		expect(holdPage(21, false, { ...act, hold: { jump: 2 } })).toBe(10)
+		expect(holdPage(21, false, { ...set, hold: 'none' })).toBe(10)
+		expect(holdPage(21, false, { ...set, hold: { jump: 2 } })).toBe(10)
 	})
 
 	it('holds back elsewhere as without a home page, never home', () => {
-		expect(holdPage(24, false, { ...act, hold: 'ends' })).toBe(21)
+		expect(holdPage(24, false, { ...set, hold: 'ends' })).toBe(21)
 		expect(holdPage(24, false, { ...withWing, hold: 'ends' })).toBe(WING_PAGE)
-		expect(holdPage(24, false, { ...act, hold: { jump: 2 } })).toBe(22)
-		expect(holdPage(22, false, { ...act, hold: { jump: 2 } })).toBe(21)
+		expect(holdPage(24, false, { ...set, hold: { jump: 2 } })).toBe(22)
+		expect(holdPage(22, false, { ...set, hold: { jump: 2 } })).toBe(21)
 		expect(holdPage(22, false, { ...withWing, hold: { jump: 5 } })).toBe(WING_PAGE)
 		expect(holdPage(21, false, { ...withWing, hold: { jump: 1 } })).toBe(WING_PAGE)
-		expect(holdPage(24, false, { ...act, hold: 'none' })).toBeNull()
+		expect(holdPage(24, false, { ...set, hold: 'none' })).toBeNull()
 	})
 
 	it('holds forward from home as from before the first page', () => {
-		expect(holdPage(10, true, { ...act, hold: 'ends' })).toBe(25)
-		expect(holdPage(10, true, { ...act, hold: { jump: 2 } })).toBe(22)
+		expect(holdPage(10, true, { ...set, hold: 'ends' })).toBe(25)
+		expect(holdPage(10, true, { ...set, hold: { jump: 2 } })).toBe(22)
 		expect(holdPage(10, true, { ...withWing, hold: { jump: 1 } })).toBe(WING_PAGE)
 	})
 })
@@ -1092,7 +1104,7 @@ describe('parseLayerList', () => {
 		for (const dash of ['–', '—']) {
 			expect(parseLayerList(`1 ${dash} 4`).layers).toEqual(['1', '2', '3', '4'])
 			expect(parseLayerList(`1${dash}4`).layers).toEqual(['1', '2', '3', '4'])
-			expect(parseActList(`11 ${dash} 15, 21${dash}25`).acts).toEqual([
+			expect(parseSetList(`11 ${dash} 15, 21${dash}25`).sets).toEqual([
 				{ first: 11, last: 15 },
 				{ first: 21, last: 25 },
 			])
@@ -1100,10 +1112,10 @@ describe('parseLayerList', () => {
 	})
 })
 
-describe('parseActList', () => {
+describe('parseSetList', () => {
 	it('reads blocks of pages and single pages, in the order typed', () => {
-		expect(parseActList('11-15, 21-25 31 - 35, 40')).toEqual({
-			acts: [
+		expect(parseSetList('11-15, 21-25, 31 - 35, 40')).toEqual({
+			sets: [
 				{ first: 11, last: 15 },
 				{ first: 21, last: 25 },
 				{ first: 31, last: 35 },
@@ -1111,21 +1123,48 @@ describe('parseActList', () => {
 			],
 			ignored: [],
 		})
-		expect(parseActList('')).toEqual({ acts: [], ignored: [] })
+		expect(parseSetList('')).toEqual({ sets: [], ignored: [] })
 	})
 
-	it('skips an act it cannot read, and an act that overlaps an earlier one, saying why', () => {
-		expect(parseActList('abc, 25-21, 11-15, 0-3, 14-18, 21-25, 25')).toEqual({
-			acts: [
+	it('reads a name before the pages: everything before the last page or range', () => {
+		expect(parseSetList('Opener 11-15, Headliner 21 – 25,Part 2 31—35 , Encore 40, 50')).toEqual({
+			sets: [
+				{ name: 'Opener', first: 11, last: 15 },
+				{ name: 'Headliner', first: 21, last: 25 },
+				{ name: 'Part 2', first: 31, last: 35 },
+				{ name: 'Encore', first: 40, last: 40 },
+				{ first: 50, last: 50 },
+			],
+			ignored: [],
+		})
+	})
+
+	it('skips a named set it cannot read, naming the whole entry, and one whose name is only numbers', () => {
+		expect(parseSetList('Opener, Headliner 0-3, Encore 25-21, 11-15 21-25, 1-2-3, Opener 11-15, Headliner 14-18')).toEqual({
+			sets: [{ name: 'Opener', first: 11, last: 15 }],
+			ignored: [
+				{ set: 'Opener', reason: 'unreadable' },
+				{ set: 'Headliner 0-3', reason: 'unreadable' },
+				{ set: 'Encore 25-21', reason: 'unreadable' },
+				{ set: '11-15 21-25', reason: 'unreadable' },
+				{ set: '1-2-3', reason: 'unreadable' },
+				{ set: 'Headliner 14-18', reason: 'overlaps', other: 'Opener 11-15' },
+			],
+		})
+	})
+
+	it('skips a set it cannot read, and a set that overlaps an earlier one, saying why', () => {
+		expect(parseSetList('abc, 25-21, 11-15, 0-3, 14-18, 21-25, 25')).toEqual({
+			sets: [
 				{ first: 11, last: 15 },
 				{ first: 21, last: 25 },
 			],
 			ignored: [
-				{ act: 'abc', reason: 'unreadable' },
-				{ act: '25-21', reason: 'unreadable' },
-				{ act: '0-3', reason: 'unreadable' },
-				{ act: '14-18', reason: 'overlaps', other: '11-15' },
-				{ act: '25', reason: 'overlaps', other: '21-25' },
+				{ set: 'abc', reason: 'unreadable' },
+				{ set: '25-21', reason: 'unreadable' },
+				{ set: '0-3', reason: 'unreadable' },
+				{ set: '14-18', reason: 'overlaps', other: '11-15' },
+				{ set: '25', reason: 'overlaps', other: '21-25' },
 			],
 		})
 	})
@@ -1245,30 +1284,30 @@ describe('parseConnectionConfig', () => {
 		expect(parseConnectionConfig({ model: 'compact', layers: '1-4, abc' }).ignoredLayers).toEqual([])
 	})
 
-	it("with Acts, shows the n-th layer on the current act's n-th page, and leaves extra layers without a page", () => {
-		const config = parseConnectionConfig({ model: 'full', layers: '1-4, 9', acts: '21-25, 31-33, 41-47', startPage: 5 })
-		expect(config.acts).toEqual([
+	it("with Sets, shows the n-th layer on the current set's n-th page, and leaves extra layers without a page", () => {
+		const config = parseConnectionConfig({ model: 'full', layers: '1-4, 9', sets: '21-25, 31-33, 41-47', startPage: 5 })
+		expect(config.sets).toEqual([
 			{ first: 21, last: 25 },
 			{ first: 31, last: 33 },
 			{ first: 41, last: 47 },
 		])
-		const pages = (act: number) => [0, 1, 2, 3, 4].map((view) => pageRangeOf(config, view, act)?.first)
+		const pages = (set: number) => [0, 1, 2, 3, 4].map((view) => pageRangeOf(config, view, set)?.first)
 		expect(pages(0)).toEqual([21, 22, 23, 24, 25])
 		expect(pages(1)).toEqual([31, 32, 33, undefined, undefined])
 		expect(pages(2)).toEqual([41, 42, 43, 44, 45])
 		expect(pageRangeOf(config, 2, 0)).toEqual({ first: 23, last: 23 })
-		// Before any act is entered, the first act is current
+		// Before any set is entered, the first set is current
 		expect(pageRangeOf(config, 4)).toEqual({ first: 25, last: 25 })
 	})
 
-	it('keeps the unreadable and overlapping acts aside, and uses First page without acts', () => {
-		const config = parseConnectionConfig({ layers: '1-2', acts: 'abc, 11-15, 14-18', startPage: 5 })
-		expect(config.acts).toEqual([{ first: 11, last: 15 }])
-		expect(config.ignoredActs.map((a) => a.act)).toEqual(['abc', '14-18'])
-		expect(parseConnectionConfig({}).acts).toEqual([])
-		expect(defaultConnectionOptions().acts).toBe('')
-		const noActs = parseConnectionConfig({ layers: '1-2', acts: '', startPage: 5 })
-		expect(pageRangeOf(noActs, 1, 0)).toEqual({ first: 6, last: 6 })
+	it('keeps the unreadable and overlapping sets aside, and uses First page without sets', () => {
+		const config = parseConnectionConfig({ layers: '1-2', sets: 'abc, 11-15, 14-18', startPage: 5 })
+		expect(config.sets).toEqual([{ first: 11, last: 15 }])
+		expect(config.ignoredSets.map((a) => a.set)).toEqual(['abc', '14-18'])
+		expect(parseConnectionConfig({}).sets).toEqual([])
+		expect(defaultConnectionOptions().sets).toBe('')
+		const noSets = parseConnectionConfig({ layers: '1-2', sets: '', startPage: 5 })
+		expect(pageRangeOf(noSets, 1, 0)).toEqual({ first: 6, last: 6 })
 	})
 
 	it('reads the Home page and the Home layer, empty by default', () => {
@@ -1283,8 +1322,8 @@ describe('parseConnectionConfig', () => {
 		expect(parseConnectionConfig({ model: 'compact', homeLayer: '5' }).homeLayer).toBe(null)
 	})
 
-	it('shows the home page on the Home layer, a view after the chosen layers, in every act', () => {
-		const config = parseConnectionConfig({ layers: '1-3', homeLayer: '8', homePage: 10, acts: '21-23, 31-33' })
+	it('shows the home page on the Home layer, a view after the chosen layers, in every set', () => {
+		const config = parseConnectionConfig({ layers: '1-3', homeLayer: '8', homePage: 10, sets: '21-23, 31-33' })
 		expect(config.views).toEqual(['1', '2', '3'])
 		expect(homeViewOf(config)).toBe(3)
 		expect(pageRangeOf(config, 3, 0)).toEqual({ first: 10, last: 10 })
@@ -1297,7 +1336,7 @@ describe('parseConnectionConfig', () => {
 		expect(pageRangeOf(noHome, 3)).toBe(undefined)
 	})
 
-	it("on a Compact, gives User mode the current act's pages and the home page; DCA and Main keep their own", () => {
+	it("on a Compact, gives User mode the current set's pages and the home page; DCA and Main keep their own", () => {
 		const config = parseConnectionConfig({
 			model: 'compact',
 			compactUser: true,
@@ -1306,17 +1345,17 @@ describe('parseConnectionConfig', () => {
 			compactDcaLastPage: 0,
 			compactWrap: false,
 			compactWingPage: true,
-			acts: '21-25, 31-33',
+			sets: '21-25, Encore 31-33',
 			homePage: '10',
 		})
 		expect(config.views).toEqual(['U', 'D'])
-		expect(pageRangeOf(config, 0, 0)).toMatchObject({ first: 21, last: 25, home: 10, act: 1, wingPage: true })
-		expect(pageRangeOf(config, 0, 1)).toMatchObject({ first: 31, last: 33, home: 10, act: 2 })
+		expect(pageRangeOf(config, 0, 0)).toMatchObject({ first: 21, last: 25, home: 10, set: 'SET 1', wingPage: true })
+		expect(pageRangeOf(config, 0, 1)).toMatchObject({ first: 31, last: 33, home: 10, set: 'Encore' })
 		const dca = pageRangeOf(config, 1, 1)
 		expect(dca).toMatchObject({ first: 50, last: null })
 		expect(dca?.home).toBe(undefined)
-		expect(dca?.act).toBe(undefined)
-		// A home page without acts: User keeps its own pages
+		expect(dca?.set).toBe(undefined)
+		// A home page without sets: User keeps its own pages
 		const homeOnly = parseConnectionConfig({
 			model: 'compact',
 			compactUserFirstPage: 3,
@@ -1324,7 +1363,7 @@ describe('parseConnectionConfig', () => {
 			homePage: '1',
 		})
 		expect(pageRangeOf(homeOnly, 0)).toMatchObject({ first: 3, last: 4, home: 1 })
-		expect(pageRangeOf(homeOnly, 0)?.act).toBe(undefined)
+		expect(pageRangeOf(homeOnly, 0)?.set).toBe(undefined)
 	})
 
 	it('drops the Home layer from Layers, and notes that it did', () => {
@@ -1508,12 +1547,13 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 		])
 	})
 
-	it('hints under Acts what a wrong setup is, and where its problems are listed', () => {
-		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'actsHint')).toMatchObject({
+	it('hints under Sets a named example, what a wrong setup is, and where its problems are listed', () => {
+		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'setsHint')).toMatchObject({
 			type: 'static-text',
 			value:
-				'Acts must not overlap or contain the home page. Any text in Acts hides First page, even text that is not ' +
-				'an act, and its default is then used; problems are listed in the log and shown as SETUP? on the console',
+				'For example Opener 11-15, Headliner 21-25. Sets must not overlap or contain the home page. Any text in Sets ' +
+				'hides First page, even text that is not a set, and its default is then used; problems are listed in the ' +
+				'log and shown as SETUP? on the console',
 		})
 	})
 
@@ -1561,44 +1601,44 @@ function visibleFieldIds(shown: Record<string, unknown>): string[] {
 }
 
 describe('connection settings as shown', () => {
-	it('shows First page for a WING connection stored before Acts existed', () => {
-		const { acts: _a, homePage: _h, homeLayer: _l, ...stored } = defaultConnectionOptions()
-		expect(parseConnectionConfig({ ...stored, model: 'full' }).acts).toEqual([])
+	it('shows First page for a WING connection stored before Sets existed', () => {
+		const { sets: _a, homePage: _h, homeLayer: _l, ...stored } = defaultConnectionOptions()
+		expect(parseConnectionConfig({ ...stored, model: 'full' }).sets).toEqual([])
 		expect(visibleInCompanion({ ...stored, model: 'full' })).toContain('startPage')
 	})
 
-	it("shows User mode's First and Last page for a Compact connection stored before Acts existed", () => {
-		const { acts: _a, homePage: _h, homeLayer: _l, ...stored } = defaultConnectionOptions()
+	it("shows User mode's First and Last page for a Compact connection stored before Sets existed", () => {
+		const { sets: _a, homePage: _h, homeLayer: _l, ...stored } = defaultConnectionOptions()
 		const shown = visibleInCompanion({ ...stored, model: 'compact' })
 		expect(shown).toContain('compactUserFirstPage')
 		expect(shown).toContain('compactUserLastPage')
 	})
 
-	it('uses the default First page while Acts has text but no act that can be read, as First page is then hidden', () => {
-		for (const acts of ['abc', '11–15x', ',']) {
-			const full = parseConnectionConfig({ ...defaultConnectionOptions(), model: 'full', acts, startPage: 20 })
-			expect(full.acts, acts).toEqual([])
-			expect(visibleInCompanion({ ...defaultConnectionOptions(), model: 'full', acts }), acts).not.toContain(
+	it('uses the default First page while Sets has text but no set that can be read, as First page is then hidden', () => {
+		for (const sets of ['abc', '11–15x', ',']) {
+			const full = parseConnectionConfig({ ...defaultConnectionOptions(), model: 'full', sets, startPage: 20 })
+			expect(full.sets, sets).toEqual([])
+			expect(visibleInCompanion({ ...defaultConnectionOptions(), model: 'full', sets }), sets).not.toContain(
 				'startPage',
 			)
-			expect(pageRangeOf(full, 0), acts).toEqual({ first: 1, last: 1 })
+			expect(pageRangeOf(full, 0), sets).toEqual({ first: 1, last: 1 })
 			const compact = parseConnectionConfig({
 				...defaultConnectionOptions(),
 				model: 'compact',
-				acts,
+				sets,
 				compactUserFirstPage: 30,
 				compactUserLastPage: 35,
 			})
-			expect(compact.compactPages.U, acts).toEqual({ first: 11, last: 15 })
+			expect(compact.compactPages.U, sets).toEqual({ first: 11, last: 15 })
 		}
-		const typed = parseConnectionConfig({ ...defaultConnectionOptions(), model: 'full', acts: ' ', startPage: 20 })
+		const typed = parseConnectionConfig({ ...defaultConnectionOptions(), model: 'full', sets: ' ', startPage: 20 })
 		expect(pageRangeOf(typed, 0)).toEqual({ first: 20, last: 20 })
 	})
 
-	it('shows First page while Acts holds only spaces, and hides it once Acts has an act', () => {
-		expect(visibleFieldIds({ model: 'full', acts: '  ' })).toContain('startPage')
-		expect(visibleFieldIds({ model: 'compact', acts: ' ' })).toContain('compactUserFirstPage')
-		expect(visibleFieldIds({ model: 'full', acts: '11–15' })).not.toContain('startPage')
+	it('shows First page while Sets holds only spaces, and hides it once Sets has a set', () => {
+		expect(visibleFieldIds({ model: 'full', sets: '  ' })).toContain('startPage')
+		expect(visibleFieldIds({ model: 'compact', sets: ' ' })).toContain('compactUserFirstPage')
+		expect(visibleFieldIds({ model: 'full', sets: '11–15' })).not.toContain('startPage')
 	})
 
 	it('shows only the everyday fields, in order, until advanced settings are ticked', () => {
@@ -1606,8 +1646,8 @@ describe('connection settings as shown', () => {
 			'model',
 			'address',
 			'layers',
-			'acts',
-			'actsHint',
+			'sets',
+			'setsHint',
 			'startPage',
 			'homePage',
 			'homeLayer',
@@ -1615,22 +1655,22 @@ describe('connection settings as shown', () => {
 		])
 	})
 
-	it("hides First page while Acts is set, and on a WING Compact User mode's First and Last page", () => {
-		expect(visibleFieldIds({ model: 'full', acts: '11-15' })).toEqual([
+	it("hides First page while Sets is set, and on a WING Compact User mode's First and Last page", () => {
+		expect(visibleFieldIds({ model: 'full', sets: '11-15' })).toEqual([
 			'model',
 			'address',
 			'layers',
-			'acts',
-			'actsHint',
+			'sets',
+			'setsHint',
 			'homePage',
 			'homeLayer',
 			'showAdvanced',
 		])
-		expect(visibleFieldIds({ model: 'compact', compactUser: true, compactDca: true, acts: '11-15' })).toEqual([
+		expect(visibleFieldIds({ model: 'compact', compactUser: true, compactDca: true, sets: '11-15' })).toEqual([
 			'model',
 			'address',
-			'acts',
-			'actsHint',
+			'sets',
+			'setsHint',
 			'compactViewsInfo',
 			'compactUser',
 			'compactDca',
@@ -1654,8 +1694,8 @@ describe('connection settings as shown', () => {
 			'model',
 			'address',
 			'layers',
-			'acts',
-			'actsHint',
+			'sets',
+			'setsHint',
 			'startPage',
 			'homePage',
 			'homeLayer',
@@ -1676,8 +1716,8 @@ describe('connection settings as shown', () => {
 		expect(visibleFieldIds({ ...compact, compactUser: true, compactDca: false, compactMain: true })).toEqual([
 			'model',
 			'address',
-			'acts',
-			'actsHint',
+			'sets',
+			'setsHint',
 			'compactViewsInfo',
 			'compactUser',
 			'compactUserFirstPage',
@@ -1721,7 +1761,7 @@ describe('connection settings as shown', () => {
 			model: 'Console',
 			address: 'IP address',
 			layers: 'Layers',
-			acts: 'Acts',
+			sets: 'Sets',
 			startPage: 'First page',
 			compactGrid: 'Button grid',
 			compactPageButtons: 'Page buttons',
@@ -1841,46 +1881,46 @@ describe('settingsBlockingSave: a stored connection that Companion cannot save',
 	})
 })
 
-describe('setupProblems: what is wrong with the acts and home settings', () => {
+describe('setupProblems: what is wrong with the sets and home settings', () => {
 	const full = (raw: Record<string, unknown>) => setupProblems(parseConnectionConfig({ model: 'full', ...raw }))
 	const compact = (raw: Record<string, unknown>) => setupProblems(parseConnectionConfig({ model: 'compact', ...raw }))
 
 	it('finds nothing wrong in a good setup', () => {
-		expect(full({ layers: '1-3', acts: '21-23, 31-33', homePage: '10', homeLayer: '16' })).toEqual([])
-		expect(compact({ acts: '21-23', homePage: '10' })).toEqual([])
+		expect(full({ layers: '1-3', sets: '21-23, 31-33', homePage: '10', homeLayer: '16' })).toEqual([])
+		expect(compact({ sets: '21-23', homePage: '10' })).toEqual([])
 		expect(full({})).toEqual([])
 	})
 
-	it('an act that overlaps another act', () => {
-		expect(full({ acts: '11-25, 21-25' })).toEqual(['Act "21-25" overlaps act 11-25, so it is ignored.'])
+	it('a set that overlaps another set', () => {
+		expect(full({ sets: '11-25, 21-25' })).toEqual(['Set "21-25" overlaps set 11-25, so it is ignored.'])
 	})
 
-	it('an act that contains the home page', () => {
-		expect(full({ acts: '1-15', homePage: '10', homeLayer: '16' })).toEqual([
-			'Act 1-15 contains the home page 10, so page 10 is the home page and not a page of the act.',
+	it('a set that contains the home page', () => {
+		expect(full({ sets: '1-15', homePage: '10', homeLayer: '16' })).toEqual([
+			'Set 1-15 contains the home page 10, so page 10 is the home page and not a page of the set.',
 		])
 	})
 
 	it('a range that cannot be read', () => {
-		expect(full({ acts: 'abc, 11-15, 25-21' })).toEqual([
-			'Act "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
-			'Act "25-21" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+		expect(full({ sets: 'abc, 11-15, 25-21' })).toEqual([
+			'Set "abc" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
+			'Set "25-21" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
 		])
 	})
 
-	it('Acts with no act that can be read, which hides First page, so its default is used', () => {
-		expect(full({ acts: 'abc', startPage: 20 })).toEqual([
-			'Act "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
-			'"Acts" has no act that can be read, so the layers start on page 1, the default, as "First page" is hidden while Acts has text.',
+	it('Sets with no set that can be read, which hides First page, so its default is used', () => {
+		expect(full({ sets: 'abc', startPage: 20 })).toEqual([
+			'Set "abc" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
+			'"Sets" has no set that can be read, so the layers start on page 1, the default, as "First page" is hidden while Sets has text.',
 		])
-		expect(compact({ acts: 'abc', compactUserFirstPage: 30, compactUserLastPage: 35 })).toEqual([
-			'Act "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
-			'"Acts" has no act that can be read, so User mode uses pages 11-15, the defaults, as its "First page" and "Last page" are hidden while Acts has text.',
+		expect(compact({ sets: 'abc', compactUserFirstPage: 30, compactUserLastPage: 35 })).toEqual([
+			'Set "abc" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
+			'"Sets" has no set that can be read, so User mode uses pages 11-15, the defaults, as its "First page" and "Last page" are hidden while Sets has text.',
 		])
 	})
 
-	it('a First page past the last page, hidden by Acts with no act that can be read, is not reported', () => {
-		expect(full({ acts: 'abc', startPage: 200 })).not.toContainEqual(expect.stringContaining('past page'))
+	it('a First page past the last page, hidden by Sets with no set that can be read, is not reported', () => {
+		expect(full({ sets: 'abc', startPage: 200 })).not.toContainEqual(expect.stringContaining('past page'))
 	})
 
 	it('a Home layer that is also in Layers', () => {
@@ -1908,14 +1948,14 @@ describe('setupProblems: what is wrong with the acts and home settings', () => {
 
 	it('a home page without a Home layer on a WING or WING Rack', () => {
 		const problem =
-			'Home page 10 has no Home layer to show it on the console, so a page change onto it is pulled back like any page outside the acts.'
+			'Home page 10 has no Home layer to show it on the console, so a page change onto it is pulled back like any page outside the sets.'
 		expect(full({ homePage: '10' })).toEqual([problem])
 		expect(setupProblems(parseConnectionConfig({ model: 'rack', homePage: '10' }))).toEqual([problem])
 	})
 
-	it('acts set on the Compact while Use User mode is off', () => {
-		expect(compact({ compactUser: false, compactDca: true, acts: '21-23' })).toEqual([
-			'"Acts" apply to User mode only, and "Use User mode" is off, so the acts are ignored.',
+	it('sets set on the Compact while Use User mode is off', () => {
+		expect(compact({ compactUser: false, compactDca: true, sets: '21-23' })).toEqual([
+			'"Sets" apply to User mode only, and "Use User mode" is off, so the sets are ignored.',
 		])
 	})
 
@@ -1925,7 +1965,7 @@ describe('setupProblems: what is wrong with the acts and home settings', () => {
 		])
 	})
 
-	it('a Compact home page inside User mode pages, without acts, where the pages after it cannot be reached', () => {
+	it('a Compact home page inside User mode pages, without sets, where the pages after it cannot be reached', () => {
 		const range = pageRangeOf(parseConnectionConfig({ model: 'compact', homePage: '12' }), 0)!
 		expect(stepPage(11, true, range)).toBe(12)
 		expect(stepPage(12, true, range)).toBe(WING_PAGE)
@@ -1935,10 +1975,10 @@ describe('setupProblems: what is wrong with the acts and home settings', () => {
 		expect(compact({ homePage: '40', compactUserLastPage: 0 })).toEqual([
 			"Home page 40 is inside User mode's pages 11 and on, so page 40 is the home page and not a page of User mode.",
 		])
-		expect(compact({ homePage: '12', acts: '21-25' })).toEqual([])
+		expect(compact({ homePage: '12', sets: '21-25' })).toEqual([])
 	})
 
-	it('a WING home page that is also a layer page, without acts', () => {
+	it('a WING home page that is also a layer page, without sets', () => {
 		expect(full({ layers: '1-4', startPage: 1, homePage: '2', homeLayer: '16' })).toEqual([
 			'Home page 2 is the page of layer 2, so selecting page 2 in Companion selects the Home layer, not layer 2.',
 		])

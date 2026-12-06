@@ -33,7 +33,7 @@ Only a person runs this session. Agents do not connect to the console.
    | Use User mode, First page, Last page        | on, `10`, `10`                         |
    | Use DCA mode, First page, Last page         | on, `11`, `11`                         |
    | Use Main/Matrix mode, First page, Last page | on, `12`, `12`                         |
-   | Acts                                        | empty                                  |
+   | Sets                                        | empty                                  |
    | Home page                                   | empty                                  |
    | Wrap around                                 | on (C3 step 7 expects it to wrap)      |
    | Start on the WING's own buttons             | off                                    |
@@ -215,7 +215,7 @@ If the result is different:
 
 | Result                                          | What to change                                                                                                                                                                              |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The arrows (`◀ ▶` or `← →`) show correctly      | The page-button labels (`pageButtonDisplay` in `src/wing/display.ts`: `< PAGE 2`, `PAGE 4 >`, `< WING`, `WING >`, `ACT n >`, `USER >`) can use the arrows.                                  |
+| The arrows (`◀ ▶` or `← →`) show correctly      | The page-button labels (`pageButtonDisplay` in `src/wing/display.ts`: `< PAGE 2`, `PAGE 4 >`, `< WING`, `WING >`, `SET n >` or a set name, `USER >`) can use the arrows.                    |
 | Some characters do not show, or the Get differs | `toWingName` in `src/wing/display.ts` must replace those characters with ones that the WING can show (for example `ä` to `a`). Add the characters to "Known limits" in `companion/HELP.md`. |
 | Only plain ASCII shows                          | Keep the ASCII page-button labels. `toWingName` must replace all characters that are not ASCII.                                                                                             |
 

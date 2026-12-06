@@ -33,8 +33,8 @@ const CONSOLE_WARNING_COLUMN = 1
 
 const LIVE_SETTINGS: ReadonlyArray<keyof ConnectionConfig> = [
 	'startPage',
-	'acts',
-	'ignoredActs',
+	'sets',
+	'ignoredSets',
 	'homePage',
 	'compactPages',
 	'compactWrap',
@@ -130,7 +130,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		})
 
 		this.#client.on('connected', (info) => {
-			this.#onConnected(info).catch((e) => this.#logger.error(`Failed to set up the console: ${e}`))
+			this.#onConnected(info).catch((e) => this.#logger.error(`Failed to prepare the console: ${e}`))
 		})
 		this.#client.on('lost', () => this.#onLost())
 		// The release of a held control may be lost with it: Companion must not keep the key down
@@ -264,7 +264,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	}
 
 	/**
-	 * The views (by index) on their WING page (Compact), or with no page in the current act (WING, Rack). Their
+	 * The views (by index) on their WING page (Compact), or with no page in the current set (WING, Rack). Their
 	 * buttons get their own function back, except the page buttons; a view that leaves this set is taken over again.
 	 */
 	setWingPages(views: readonly number[]): void {

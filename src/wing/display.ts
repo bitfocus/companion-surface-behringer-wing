@@ -20,14 +20,14 @@ export function isUsedDisplay(display: PartDisplay): boolean {
 }
 
 /** A typed `\n` is a line break in Companion; the WING label is one line. */
-export function toWingName(text: string | undefined): string {
+export function toWingName(text: string | undefined, length = MAX_NAME_LENGTH): string {
 	const line = (text ?? '').replace(/\\n/g, ' ').replace(/\s+/g, ' ').trim()
-	return [...line].slice(0, MAX_NAME_LENGTH).join('').trimEnd()
+	return [...line].slice(0, length).join('').trimEnd()
 }
 
 /**
  * A page button's WING label, and whether it goes anywhere from `page`. The label names the page the button goes
- * to, counting the mode's pages from 1: `< PAGE 2` and `PAGE 4 >`. On home, forward names the act it goes back to;
+ * to, counting the mode's pages from 1: `< PAGE 2` and `PAGE 4 >`. On home, forward names the set it goes back to;
  * where holding back goes home, back says so.
  * A button that goes nowhere (before the first page without a limit, at a limit without wrapping, or in a range of
  * one page) has an empty label. ASCII until console check C13 shows whether arrows work.
@@ -35,7 +35,7 @@ export function toWingName(text: string | undefined): string {
 export function pageButtonDisplay(forward: boolean, page: number, range: PageRange): { text: string; goes: boolean } {
 	if (page === range.home) {
 		if (!forward) return { text: '', goes: false }
-		return { text: range.act === undefined ? 'USER >' : `ACT ${range.act} >`, goes: true }
+		return { text: `${toWingName(range.set ?? 'USER', MAX_NAME_LENGTH - ' >'.length)} >`, goes: true }
 	}
 	if (!forward && range.home !== undefined && holdPage(page, forward, range) === range.home)
 		return { text: 'HOLD HOME', goes: true }

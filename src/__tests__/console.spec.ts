@@ -990,7 +990,7 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 	})
 })
 
-describe('WingConsole on a fake full WING: warns SETUP? when the acts or home settings are wrong', () => {
+describe('WingConsole on a fake full WING: warns SETUP? when the sets or home settings are wrong', () => {
 	let wing: FakeWing
 	let console_: WingConsole
 	let layer2: Bank
@@ -1076,7 +1076,7 @@ describe('WingConsole on a fake full WING: warns SETUP? when the acts or home se
 		expect(wing.setsTo(`${COLUMN}/bu/mode`)).toEqual([])
 	})
 
-	it('shows it after a Save that changes the acts or home settings, not after one that changes nothing of them', async () => {
+	it('shows it after a Save that changes the sets or home settings, not after one that changes nothing of them', async () => {
 		await connect({})
 		const config = console_.config
 		expect(console_.updateConfig({ ...config, restoreOnClose: false })).toBe(true)
@@ -1160,9 +1160,9 @@ describe('WingConsole on a fake Compact: warns SETUP? on button 1', () => {
 				model: 'compact',
 				address: '127.0.0.1',
 				oscPort: wing.port,
-				// Acts without User mode
+				// Sets without User mode
 				views: ['D'],
-				acts: [{ first: 21, last: 23 }],
+				sets: [{ first: 21, last: 23 }],
 				compactPageButtons: 'bottom',
 			},
 			(_config, client) => new OscSubscriptionSource(client),
@@ -1197,8 +1197,8 @@ describe('WingConsole on a fake Compact: warns SETUP? on button 1', () => {
 				address: '127.0.0.1',
 				oscPort: wing.port,
 				views: ['U'],
-				acts: [{ first: 21, last: 23 }],
-				ignoredActs: [{ act: 'abc', reason: 'unreadable' }],
+				sets: [{ first: 21, last: 23 }],
+				ignoredSets: [{ set: 'abc', reason: 'unreadable' }],
 				compactPageButtons: 'bottom',
 				restoreOnClose: false,
 			},
@@ -1303,7 +1303,7 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.setsTo('/$ctl/user/U1/1/bu/mode')).not.toContain('MUTE')
 	}, 25000)
 
-	it('full WING: a layer with no page in the act is given back after a drop', async () => {
+	it('full WING: a layer with no page in the set is given back after a drop', async () => {
 		await connect()
 		console_.draw(views[0].banks[0], 1, 'bu', go, opts)
 		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
