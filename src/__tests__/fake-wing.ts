@@ -15,6 +15,8 @@ export class FakeWing {
 	port = 0
 	onChange: ((path: string, value: string, source: 'remote' | 'console') => void) | null = null
 	onSubscribe: ((holder: { address: string; port: number }) => void) | null = null
+	/** Runs before the Get reply is sent, so a test can make a change overtake it. */
+	beforeGetReply: ((path: string) => void) | null = null
 
 	readonly model: string
 	readonly serial: string
@@ -68,6 +70,11 @@ export class FakeWing {
 		this.#push(path, typeof value === 'number' ? { type: 'i', value } : { type: 's', value })
 	}
 
+	/** Sends to the `/*S` holder without storing a value, for messages a test shapes by hand. */
+	sendEvent(path: string, ...args: osc.MetaArgument[]): void {
+		if (this.#holder) this.#send({ address: path, args }, this.#holder)
+	}
+
 	#push(path: string, arg: osc.MetaArgument): void {
 		if (!this.#holder) return
 		this.#send({ address: path, args: [arg] }, this.#holder)
@@ -100,7 +107,9 @@ export class FakeWing {
 		}
 		if (args.length === 0) {
 			const value = this.values.get(address)
-			if (value !== undefined) this.#send({ address, args: [{ type: 's', value }] }, sender)
+			if (value === undefined) return
+			this.beforeGetReply?.(address)
+			this.#send({ address, args: getReplyArgs(value) }, sender)
 			return
 		}
 		this.values.set(address, String(args[0].value))
@@ -112,6 +121,17 @@ export class FakeWing {
 		const data = osc.writePacket(msg, { metadata: true })
 		this.#socket?.send(data, to.port, to.address)
 	}
+}
+
+/** In the console's shape: `,sfi` for an int, `,sff` for a float, `,s` for text, with the ascii text first. */
+function getReplyArgs(value: string): osc.MetaArgument[] {
+	const ascii: osc.MetaArgument = { type: 's', value }
+	const n = Number(value)
+	if (value.trim() === '' || !Number.isFinite(n)) return [ascii]
+	const normalized: osc.MetaArgument = { type: 'f', value: Math.min(Math.max(n / 127, 0), 1) }
+	return Number.isInteger(n) && !value.includes('.')
+		? [ascii, normalized, { type: 'i', value: n }]
+		: [ascii, normalized, { type: 'f', value: n }]
 }
 
 export function compactBankValues(bank: string): Record<string, string> {

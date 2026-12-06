@@ -245,14 +245,14 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 		}
 
 		const pending = this.#pendingGets.get(msg.address)
-		if (pending && pending.length > 0) {
+		// A Get reply starts with the ascii text; a change of the same path that overtakes it carries the typed value
+		if (pending && pending.length > 0 && args[0]?.type === 's') {
 			const entry = pending.shift()!
 			if (pending.length === 0) this.#pendingGets.delete(msg.address)
 			clearTimeout(entry.timer)
 			entry.resolve(asciiValue(args))
 			// The answer to our Get, not a change at the console. Passing it on would make a listener that reads on
-			// a change ask again, without end. Each Get takes one message, so a change that arrives first still
-			// gets through: the late answer is then passed on in its place.
+			// a change ask again, without end.
 			return
 		}
 
