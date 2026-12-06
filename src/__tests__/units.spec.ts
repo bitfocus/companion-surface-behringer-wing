@@ -965,6 +965,17 @@ describe('parseLayerList', () => {
 			ignored: ['17', 'x', '5-2', '0', '2-3-4'],
 		})
 	})
+
+	it('reads a range typed with an en dash or an em dash, with or without spaces', () => {
+		for (const dash of ['–', '—']) {
+			expect(parseLayerList(`1 ${dash} 4`).layers).toEqual(['1', '2', '3', '4'])
+			expect(parseLayerList(`1${dash}4`).layers).toEqual(['1', '2', '3', '4'])
+			expect(parseActList(`11 ${dash} 15, 21${dash}25`).acts).toEqual([
+				{ first: 11, last: 15 },
+				{ first: 21, last: 25 },
+			])
+		}
+	})
 })
 
 describe('parseActList', () => {

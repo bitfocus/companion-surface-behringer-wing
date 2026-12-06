@@ -447,7 +447,7 @@ const PAGE_COUNT = 999
 
 function listParts(text: string): string[] {
 	return text
-		.replace(/\s*-\s*/g, '-')
+		.replace(/\s*[-–—]\s*/g, '-')
 		.split(/[\s,]+/)
 		.filter((p) => p !== '')
 }
