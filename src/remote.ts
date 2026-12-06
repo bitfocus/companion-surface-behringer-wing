@@ -18,7 +18,9 @@ import {
 	defaultConnectionOptions,
 	firstViewChosen,
 	parseConnectionConfig,
+	sameSetup,
 	settingsBlockingSave,
+	setupProblems,
 	type ConnectionConfig,
 } from './config.js'
 
@@ -80,10 +82,8 @@ export class WingRemoteService
 			const configKey = JSON.stringify(config)
 			const existing = this.#consoles.get(connectionId)
 			if (existing?.configKey === configKey) continue
-			if (JSON.stringify(config.ignoredActs) !== JSON.stringify(existing?.config.ignoredActs ?? [])) {
-				this.#logIgnoredActs(connectionId, config)
-			}
 			if (existing?.console.updateConfig(config)) {
+				if (!sameSetup(config, existing.config)) this.#logSetupProblems(connectionId, config)
 				existing.config = config
 				existing.configKey = configKey
 				continue
@@ -94,18 +94,7 @@ export class WingRemoteService
 			this.#logger.info(
 				`Starting ${connectionId}: ${modelDisplayName(config.model)} at ${config.address}:${config.oscPort}, layers ${config.views.join(', ') || '(none)'}`,
 			)
-			if (config.ignoredLayers.length > 0) {
-				this.#logger.warn(
-					`${connectionId}: skipped ${config.ignoredLayers.map((p) => `"${p}"`).join(', ')} in "Layers": ` +
-						'use layers 1–16 and ranges such as 1-4, separated by commas or spaces.',
-				)
-			}
-			if (config.homeLayerInLayers) {
-				this.#logger.warn(
-					`${connectionId}: layer ${config.homeLayer} is the Home layer, so it is not used as one of the Layers. ` +
-						'Remove it from "Layers".',
-				)
-			}
+			this.#logSetupProblems(connectionId, config)
 			const blocking = settingsBlockingSave(raw)
 			if (blocking.length > 0) {
 				const labels = new Set(CONNECTION_CONFIG_FIELDS.filter((f) => blocking.includes(f.id)).map((f) => f.label))
@@ -143,12 +132,8 @@ export class WingRemoteService
 		)
 	}
 
-	#logIgnoredActs(connectionId: string, config: ConnectionConfig): void {
-		for (const ignored of config.ignoredActs) {
-			const why =
-				ignored.reason === 'overlaps' ? `it overlaps act ${ignored.other}` : 'use pages and ranges such as 11-15'
-			this.#logger.warn(`${connectionId}: skipped "${ignored.act}" in "Acts": ${why}.`)
-		}
+	#logSetupProblems(connectionId: string, config: ConnectionConfig): void {
+		for (const problem of setupProblems(config)) this.#logger.warn(`${connectionId}: ${problem}`)
 	}
 
 	rejectSurface(surfaceInfo: DetectionSurfaceInfo<WingSurfaceInfo>): void {

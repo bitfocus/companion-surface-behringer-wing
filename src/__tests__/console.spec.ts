@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WingConsole } from '../console.js'
 import type { TakeBack } from '../takeback.js'
-import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
+import { DEFAULT_CONNECTION_CONFIG, type ConnectionConfig } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import type { ControlInput } from '../events/decoder.js'
 import { banksForModel, type Bank, type View } from '../wing/banks.js'
@@ -981,5 +981,202 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		expect(takenBack).toHaveLength(1)
 		expect(wing.setsTo(NAME)).toEqual(['Go', 'COMPANION', 'Go'])
 		expect(wing.setsTo('/$ctl/user/1/1/bu/mode')).toEqual(['MIDICCP'])
+	})
+})
+
+describe('WingConsole on a fake full WING: warns SETUP? when the acts or home settings are wrong', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	let layer2: Bank
+	const opts = { names: true, colors: true }
+	const go = { text: 'Go', color: '#00cc00' } // green: col 14, LED on
+	const COLUMN = '/$ctl/user/2/1'
+	// A home page without a Home layer
+	const wrong = { homePage: 10 }
+	const setupSets = () => wing.setsTo(`${COLUMN}/bu/name`).filter((n) => n === 'SETUP?').length
+
+	async function connect(config: Partial<ConnectionConfig> = wrong) {
+		wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '2' })
+		await wing.start()
+		let ready: View[] | null = null
+		console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1', '2'], ...config },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', (_info, v) => (ready = v))
+		console_.start()
+		await waitFor(() => ready !== null && wing.holder !== null)
+		layer2 = ready![1].banks[0]
+	}
+
+	beforeEach(() => {
+		vi.useFakeTimers({ shouldAdvanceTime: true })
+	})
+
+	afterEach(async () => {
+		vi.useRealTimers()
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('takes column 1 of the layer the WING is on over for 6 s, shows SETUP? in red with a blinking LED, then gives it back', async () => {
+		await connect()
+		console_.showSetupWarning()
+		await waitFor(() => wing.values.get(`${COLUMN}/bu/name`) === 'SETUP?' && wing.values.get(`${COLUMN}/col`) === '9')
+		expect(wing.values.get(`${COLUMN}/enc/name`)).toBe('SETUP?')
+		expect(wing.values.get(`${COLUMN}/bd/name`)).toBe('SETUP?')
+		expect(wing.values.get(`${COLUMN}/bu/mode`)).toBe('MIDICCP')
+		// Layer 1, not shown, is left alone
+		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual([])
+		const ledSets = wing.setsTo(`${COLUMN}/led`).length
+		await vi.advanceTimersByTimeAsync(2000)
+		const blinks = wing.setsTo(`${COLUMN}/led`).slice(ledSets)
+		expect(blinks).toContain('0')
+		expect(blinks).toContain('1')
+
+		await vi.advanceTimersByTimeAsync(4100)
+		await waitFor(() => wing.values.get(`${COLUMN}/bu/mode`) === 'MUTE')
+		expect(wing.values.get(`${COLUMN}/bu/name`)).toBe('Orig 1')
+		expect(wing.values.get(`${COLUMN}/enc/name`)).toBe('')
+		expect(wing.values.get(`${COLUMN}/col`)).toBe('3')
+		expect(wing.values.get(`${COLUMN}/led`)).toBe('0')
+		const after = wing.setsTo(`${COLUMN}/led`).length
+		await vi.advanceTimersByTimeAsync(2000)
+		expect(wing.setsTo(`${COLUMN}/led`).length).toBe(after)
+	})
+
+	it("keeps SETUP? over Companion's draws, then shows Companion's label and colour", async () => {
+		await connect()
+		console_.draw(layer2, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get(`${COLUMN}/col`) === '14')
+		console_.showSetupWarning()
+		await waitFor(() => wing.values.get(`${COLUMN}/bu/name`) === 'SETUP?')
+		console_.draw(layer2, 1, 'bu', { text: 'Stop', color: '#00cc00' }, opts)
+		await vi.advanceTimersByTimeAsync(1000)
+		expect(wing.values.get(`${COLUMN}/bu/name`)).toBe('SETUP?')
+		expect(wing.values.get(`${COLUMN}/col`)).toBe('9')
+		await vi.advanceTimersByTimeAsync(5100)
+		await waitFor(() => wing.values.get(`${COLUMN}/bu/name`) === 'Stop')
+		expect(wing.values.get(`${COLUMN}/col`)).toBe('14')
+		expect(wing.values.get(`${COLUMN}/led`)).toBe('1')
+		expect(wing.values.get(`${COLUMN}/bu/mode`)).toBe('MIDICCP')
+	})
+
+	it('shows nothing when the setup is right', async () => {
+		await connect({})
+		console_.showSetupWarning()
+		await vi.advanceTimersByTimeAsync(500)
+		expect(wing.setsTo(`${COLUMN}/bu/name`)).toEqual([])
+		expect(wing.setsTo(`${COLUMN}/bu/mode`)).toEqual([])
+	})
+
+	it('shows it after a Save that changes the acts or home settings, not after one that changes nothing of them', async () => {
+		await connect({})
+		const config = console_.config
+		expect(console_.updateConfig({ ...config, restoreOnClose: false })).toBe(true)
+		await vi.advanceTimersByTimeAsync(500)
+		expect(setupSets()).toBe(0)
+
+		expect(console_.updateConfig({ ...config, homePage: 10 })).toBe(true)
+		await waitFor(() => wing.values.get(`${COLUMN}/bu/name`) === 'SETUP?')
+		await vi.advanceTimersByTimeAsync(6100)
+		await waitFor(() => wing.values.get(`${COLUMN}/bu/mode`) === 'MUTE')
+
+		expect(console_.updateConfig({ ...console_.config, startPage: 5 })).toBe(true)
+		await vi.advanceTimersByTimeAsync(500)
+		expect(setupSets()).toBe(1)
+	})
+})
+
+describe('WingConsole on a fake full WING: warns PAGE LOCK? when the surface cannot change page', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	const NAME = '/$ctl/user/1/1/bu/name'
+	const shown = () => wing.setsTo(NAME).filter((n) => n === 'PAGE LOCK?').length
+
+	beforeEach(async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true })
+		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		await wing.start()
+		let ready = false
+		console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		await waitFor(() => ready && wing.holder !== null)
+	})
+
+	afterEach(async () => {
+		vi.useRealTimers()
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('shows it once per connection start, and once more after a Save', async () => {
+		console_.showPageLockWarning()
+		await waitFor(() => wing.values.get(NAME) === 'PAGE LOCK?' && wing.values.get('/$ctl/user/1/1/col') === '9')
+		await vi.advanceTimersByTimeAsync(6100)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		console_.showPageLockWarning()
+		await vi.advanceTimersByTimeAsync(500)
+		await new Promise((r) => setTimeout(r, 300))
+		expect(shown()).toBe(1)
+
+		expect(console_.updateConfig({ ...console_.config, startPage: 5 })).toBe(true)
+		console_.showPageLockWarning()
+		await waitFor(() => shown() === 2)
+	})
+})
+
+describe('WingConsole on a fake Compact: warns SETUP? on button 1', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+
+	beforeEach(() => {
+		vi.useFakeTimers({ shouldAdvanceTime: true })
+	})
+
+	afterEach(async () => {
+		vi.useRealTimers()
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('takes button 1 over from the WING page for 6 s, then gives it back', async () => {
+		wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'DCA' })
+		await wing.start()
+		let ready = false
+		console_ = new WingConsole(
+			{
+				...DEFAULT_CONNECTION_CONFIG,
+				model: 'compact',
+				address: '127.0.0.1',
+				oscPort: wing.port,
+				// Acts without User mode
+				views: ['D'],
+				acts: [{ first: 21, last: 23 }],
+				compactPageButtons: 'bottom',
+			},
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		await waitFor(() => ready && wing.holder !== null)
+		expect(console_.activeView).toBe(0)
+		await vi.advanceTimersByTimeAsync(300)
+		// On the WING page: button 1 is the engineer's
+		expect(wing.values.get('/$ctl/user/D1/1/bu/mode')).toBe('MUTE')
+
+		console_.showSetupWarning()
+		await waitFor(() => wing.values.get('/$ctl/user/D1/1/bu/name') === 'SETUP?')
+		expect(wing.values.get('/$ctl/user/D1/1/bu/mode')).toBe('MIDICCP')
+		expect(wing.values.get('/$ctl/user/D1/1/col')).toBe('9')
+		expect(wing.values.get('/$ctl/user/D1/2/bu/name')).toBe('Orig 2')
+		await vi.advanceTimersByTimeAsync(6100)
+		await waitFor(() => wing.values.get('/$ctl/user/D1/1/bu/mode') === 'MUTE')
+		expect(wing.values.get('/$ctl/user/D1/1/bu/name')).toBe('Orig 1')
+		expect(wing.values.get('/$ctl/user/D1/1/col')).toBe('3')
 	})
 })

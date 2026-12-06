@@ -18,8 +18,8 @@ import { isUsedDisplay, toWingName, type PartDisplay } from './wing/display.js'
 import { ControlClaims, type ClaimedControl, type WingEdit } from './claims.js'
 import { ControlInputDecoder, ENCODER_CENTRE, type ControlInput } from './events/decoder.js'
 import type { ControlEventSource } from './events/source.js'
-import { hasWingPage, type ConnectionConfig } from './config.js'
-import { WARNING_COLOR, WARNING_NAME } from './warning.js'
+import { hasWingPage, sameSetup, setupProblems, type ConnectionConfig } from './config.js'
+import { PAGE_LOCK_WARNING_NAME, SETUP_WARNING_NAME, WARNING_COLOR } from './warning.js'
 import { TakeBacks, type ColumnWritten, type DrawOptions, type TakeBack } from './takeback.js'
 
 /** ms. A snapshot recall can undo the claim. */
@@ -29,6 +29,7 @@ const VERIFY_INTERVAL = 10000
  * reports them (and in which form) is unverified, so this is the fallback.
  */
 const VIEW_POLL_INTERVAL = 1000
+const CONSOLE_WARNING_COLUMN = 1
 
 const LIVE_SETTINGS: ReadonlyArray<keyof ConnectionConfig> = [
 	'startPage',
@@ -87,6 +88,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	readonly #awaitingDraw = new Set<string>()
 	#onWingPage = new Set<string>()
 	#claimedValPaths = new Set<string>()
+	/** Controls taken over for the setup warning whether Companion uses them or not, by path */
+	#setupHolds = new Set<string>()
+	/** Since the connection started or the settings were last saved */
+	#pageLockShown = false
 	readonly #takeBacks: TakeBacks
 	#views: View[] = []
 	#activeView: number | null = null
@@ -113,6 +118,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			writeCompanion: (bank, column, what) =>
 				this.#writeColumn(bank, column, { names: true, colors: what.colors, force: true, parts: what.parts }),
 			tookBack: (takeBack, edit) => this.#onTakenBack(takeBack, edit),
+			warningEnded: (bank, column) => this.#releaseSetupHolds(bank, column),
 		})
 
 		this.#client.on('connected', (info) => {
@@ -130,10 +136,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const reconnectKey = (c: ConnectionConfig) =>
 			JSON.stringify(Object.entries(c).filter(([key]) => !LIVE_SETTINGS.includes(key as keyof ConnectionConfig)))
 		if (reconnectKey(config) !== reconnectKey(this.#config)) return false
+		const setupChanged = !sameSetup(config, this.#config)
 		this.#config = config
+		this.#pageLockShown = false
 		if (config.model === 'compact' && !hasWingPage(config)) this.#onWingPage = new Set()
 		this.#reconcile()
 		this.emit('configChanged')
+		if (setupChanged) this.showSetupWarning()
 		return true
 	}
 
@@ -271,6 +280,42 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}
 	}
 
+	/**
+	 * If the setup is wrong (see `setupProblems`), show the setup warning on column 1 of the view shown (the first
+	 * view while none is), taking it over for the warning's time if Companion does not use it.
+	 */
+	showSetupWarning(): void {
+		if (setupProblems(this.#config).length === 0) return
+		this.#showColumnWarning(SETUP_WARNING_NAME).catch((e) =>
+			this.#logger.warn(`Showing the setup warning failed: ${e}`),
+		)
+	}
+
+	/**
+	 * The surface cannot change page, as `showSetupWarning` but labelled PAGE LOCK?: the fix is a surface setting in
+	 * Companion. Once per connection start or Save, not on every retry.
+	 */
+	showPageLockWarning(): void {
+		if (this.#pageLockShown) return
+		this.#pageLockShown = true
+		this.#showColumnWarning(PAGE_LOCK_WARNING_NAME).catch((e) =>
+			this.#logger.warn(`Showing the page lock warning failed: ${e}`),
+		)
+	}
+
+	async #showColumnWarning(name: string): Promise<void> {
+		const claims = this.#claims
+		if (!claims || !this.#client.isConnected) return
+		const bank = this.#views[this.#activeView ?? 0]?.banks[0]
+		if (!bank) return
+		const controls = bank.parts.flatMap((part) => claims.control(bank, CONSOLE_WARNING_COLUMN, part) ?? [])
+		for (const control of controls) this.#setupHolds.add(control.path)
+		const changed = await Promise.all(controls.map(async (control) => claims.use(control, true)))
+		if (this.#stopped || claims !== this.#claims) return
+		if (changed.some(Boolean)) this.#onTakenChanged()
+		await this.#takeBacks.warn(bank, CONSOLE_WARNING_COLUMN, name)
+	}
+
 	/** A fallback for change events that did not come; normally run every 10 s. Public for tests. */
 	async verifyNow(): Promise<void> {
 		await this.#takeBacks.checkAll()
@@ -333,6 +378,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#takeBacks.stopWarnings()
 		this.#written.clear()
 		this.#claimedValPaths = new Set()
+		this.#setupHolds = new Set()
 		this.#takeBacks.follow([])
 		this.#onWingPage = new Set(hasWingPage(this.config) ? views.map((v) => v.id) : [])
 
@@ -372,7 +418,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/** undefined: not known until the control's next draw */
 	#isUsed(control: ClaimedControl): boolean | undefined {
-		if (this.#pageButtonPaths.has(control.path)) return true
+		if (this.#pageButtonPaths.has(control.path) || this.#setupHolds.has(control.path)) return true
 		if (this.#onWingPage.has(this.#viewIdOf(control))) return false
 		if (!this.#takeOnUse) return true
 		if (this.#awaitingDraw.has(control.path)) return undefined
@@ -410,6 +456,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#claims = null
 		this.#onWingPage = new Set()
 		this.#claimedValPaths = new Set()
+		this.#setupHolds = new Set()
 		this.#takeBacks.follow([])
 		this.#views = []
 		this.#activeView = null
@@ -442,6 +489,14 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		for (const ref of this.#decoder.heldControls()) this.#listener?.onInput({ type: 'up', ref })
 		this.#decoder.reset()
 		this.emit('lost')
+	}
+
+	#releaseSetupHolds(bank: Bank, column: number): void {
+		const prefix = `${columnPath(bank, column)}/`
+		const held = [...this.#setupHolds].filter((path) => path.startsWith(prefix))
+		if (held.length === 0) return
+		for (const path of held) this.#setupHolds.delete(path)
+		if (!this.#stopped) this.#reconcileControls((control) => held.includes(control.path))
 	}
 
 	#clearTimers(): void {
@@ -544,12 +599,14 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#written.set(path, written)
 
 		const warning = this.#takeBacks.warningParts(bank, column)
+		const warningName = this.#takeBacks.warningName(bank, column)
 		if (options.names) {
 			for (const part of taken) {
 				if (options.parts && !options.parts.includes(part)) continue
-				const name = warning?.has(part)
-					? WARNING_NAME
-					: toWingName(this.#display.get(partPath(bank, column, part))?.text)
+				const name =
+					warningName !== undefined && warning?.has(part)
+						? warningName
+						: toWingName(this.#display.get(partPath(bank, column, part))?.text)
 				if (options.force || written.names[part] !== name) {
 					written.names[part] = name
 					this.#client.set(`${path}/${part}/name`, name)

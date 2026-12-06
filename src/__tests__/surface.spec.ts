@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SurfaceContext } from '@companion-surface/base'
 import { WingConsole } from '../console.js'
 import { DEFAULT_CONNECTION_CONFIG, parseConnectionConfig } from '../config.js'
@@ -179,11 +179,26 @@ describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21
 		const companion = new FakeCompanion(20, pages, false)
 		await open(companion)
 		await waitFor(() => warnings.some((w) => w.includes(STUCK_WARNING)), 4000)
-		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'Layer 2')
+		// After the 6 s PAGE LOCK? warning
+		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'Layer 2', 8000)
 		await new Promise((r) => setTimeout(r, 300))
 		expect(written('/$ctl/user/5/')).toBe(false)
 		expect(warnings.filter((w) => w.includes(STUCK_WARNING))).toHaveLength(1)
-	})
+	}, 15000)
+
+	it('shows PAGE LOCK? on the console once when page changes are not allowed, in red for 6 s', async () => {
+		const companion = new FakeCompanion(5, pages, false)
+		await open(companion)
+		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'PAGE LOCK?', 4000)
+		expect(wing.values.get('/$ctl/user/2/1/col')).toBe('9')
+		await new Promise((r) => setTimeout(r, 7000))
+		expect(wing.values.get('/$ctl/user/2/1/bu/name')).toBe('Wrong page')
+		const shown = wing.received.filter((m) => m.address.endsWith('/name') && m.args[0]?.value === 'PAGE LOCK?')
+		expect(new Set(shown.map((m) => m.address))).toEqual(
+			new Set(['/$ctl/user/2/1/enc/name', '/$ctl/user/2/1/bu/name', '/$ctl/user/2/1/bd/name']),
+		)
+		expect(shown).toHaveLength(3)
+	}, 15000)
 
 	it('sends presses and turns of the shown layer to the grid, and ignores other layers', async () => {
 		const companion = new FakeCompanion(20, {
@@ -509,6 +524,74 @@ describe('WingSurface on a fake full WING, a home page without acts', () => {
 			wing.stop()
 		}
 	})
+})
+
+describe('WingSurface on a fake full WING whose Layers "1000" left only the Home layer', () => {
+	it('shows SETUP? on column 1 of the Home layer it starts on, and not again after a network drop', async () => {
+		const wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		await wing.start()
+		const port = wing.port
+		const config = parseConnectionConfig({
+			model: 'full',
+			address: '127.0.0.1',
+			oscPort: port,
+			layers: '1000',
+			homePage: '1',
+			homeLayer: '16',
+		})
+		const console_ = new WingConsole(config, (_config, client) => new OscSubscriptionSource(client))
+		let readyCount = 0
+		let lost = false
+		console_.on('ready', () => readyCount++)
+		console_.on('lost', () => (lost = true))
+		console_.start()
+		const companion = new FakeCompanion(1, { 1: { 'bu-1': { text: 'Home' } } })
+		const open = () => {
+			const surface = new WingSurface(
+				'wing-test',
+				'WING',
+				console_,
+				createGrid('full', { grid: '2x8', pageButtons: 'none' }),
+				companion.context,
+			)
+			companion.surface = surface
+			return surface
+		}
+		let surface = open()
+		let again = wing
+		const NAME = '/$ctl/user/16/1/bu/name'
+		try {
+			await waitFor(() => readyCount === 1)
+			await surface.init()
+			await companion.drawPage()
+			await waitFor(() => wing.values.get(NAME) === 'SETUP?' && wing.values.get('/$ctl/user/16/1/col') === '9')
+			expect(wing.values.get('/$ctl/user/sel')).toBe('16')
+			await waitFor(() => wing.values.get(NAME) === 'Home', 8000)
+
+			// The network drops, and the console answers again
+			wing.stop()
+			await new Promise((r) => setTimeout(r, 100))
+			const realNow = Date.now
+			const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 11000)
+			await waitFor(() => lost, 8000)
+			now.mockRestore()
+			await surface.close()
+			again = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '16' })
+			await again.start(port)
+			await waitFor(() => readyCount === 2, 8000)
+			surface = open()
+			await surface.init()
+			await companion.drawPage()
+			await waitFor(() => again.values.get(NAME) === 'Home')
+			await new Promise((r) => setTimeout(r, 300))
+			expect(again.setsTo(NAME)).not.toContain('SETUP?')
+		} finally {
+			await surface.close()
+			await console_.stop()
+			wing.stop()
+			again.stop()
+		}
+	}, 30000)
 })
 
 describe('WingSurface on a fake WING Compact, User on pages 1-3 and DCA from page 10', () => {

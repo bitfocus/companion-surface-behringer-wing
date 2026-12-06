@@ -15,7 +15,7 @@ Needs Companion 5.1 or later.
 3. Choose the layers to give to Companion:
    - WING and WING Rack: type them in **Layers**. Use layer numbers 1–16 and ranges such as `1-4`, separated
      by commas or spaces, for example `1-4, 9`. The default is `1`. Parts that are not a layer or a range
-     (`17`, `abc`, `4-1`) are skipped, and the plugin logs one warning that names them.
+     (`17`, `abc`, `4-1`) are skipped, with a warning for each (see "When the layers, acts or home page are set up wrong").
    - WING Compact: under **Modes to use**, tick **Use User mode** (on by default), **Use DCA mode** and **Use
      Main/Matrix mode**. Every button of a used mode belongs to Companion.
 
@@ -36,7 +36,9 @@ Needs Companion 5.1 or later.
      "The home page on the WING and WING Rack" and "Acts and the home page on the WING Compact" below.
 5. The console appears as one surface. In **Surfaces**, open its settings and **allow page changes**: the
    surface then follows the layer or mode selected on the WING to its page. Without that it stays on one page
-   and logs a warning.
+   and logs a warning, and the console shows **PAGE LOCK?** on column 1 of the layer shown (button 1 on the WING
+   Compact) in red with its LED blinking for 6 seconds, once per connection start or **Save**, like **SETUP?**
+   (see "When the layers, acts or home page are set up wrong").
 
 Each setting has a **?** hint that explains it. The settings you rarely need are hidden: tick **Show advanced
 settings** to see **Receive presses via**, **MIDI channel**, **Restore when closed**, **Take over only used
@@ -70,7 +72,7 @@ layer 4 page 24 and layer 9 page 25.
   they keep the engineer's own custom controls until an act gives them a page. In an act with more pages than
   layers, the extra pages cannot be reached from the WING.
 - A part that is not a page or a range (`abc`, `25-21`), and an act that overlaps an earlier one, is skipped,
-  and the plugin logs a warning that names it.
+  with a warning (see "When the layers, acts or home page are set up wrong").
 - A change to **Acts** applies at once, without a reconnect, and starts again from the first act.
 - With **Acts** empty, **First page** is used as before.
 
@@ -91,8 +93,7 @@ it, for example `16`.
 - **Going home from Companion:** when Companion moves the surface to the home page, the plugin selects the Home
   layer. Going from home into an act selects the act's matching layer, as above. The act you came from stays
   current, so selecting one of the other layers on the WING goes back into it.
-- The Home layer must not be one of the **Layers**. If it is, it is used as the Home layer only, and the plugin
-  logs a warning.
+- The Home layer must not be one of the **Layers**. If it is, it is used as the Home layer only, with a warning.
 - Without a Home layer, the home page has no layer to show it on the WING or WING Rack: it is pulled back like
   any other page outside the acts.
 - Home page and Acts work on their own: a home page without acts gives a page to go home to, and acts without a
@@ -194,6 +195,31 @@ Example: **Acts** `21-23, 31-33`, **Home page** `10`, **Start on the WING's own 
 starts on page 10, and the page buttons show nothing and `ACT 1 >`. The right button goes to act 1's WING page
 (`< HOME`, `PAGE 1 >`), then to page 21. A Companion button on page 10 that sets the surface to page 31 goes into
 act 2; paging back from page 31 goes to act 2's WING page, then home, where the right button shows `ACT 2 >`.
+
+### When the layers, acts or home page are set up wrong
+
+The plugin checks the settings for these problems:
+
+- an act that overlaps another act (the later one is ignored)
+- an act that contains the home page (that page is the home page, not a page of the act)
+- a part of **Acts** that is not a page or a range, such as `abc` or `25-21` (it is ignored)
+- a **Home layer** that is also in **Layers** (it is used as the Home layer only)
+- a **Home layer** without a **Home page** (the layer keeps its own custom controls)
+- a **Home page** without a **Home layer** on a WING or WING Rack (it is pulled back like any page outside the
+  acts)
+- **Acts** on a WING Compact with **Use User mode** off (the acts are ignored)
+- a part of **Layers** that is not a layer 1–16 or a range, such as `17` or `1000` (it is skipped)
+
+Each problem gets one line in Companion's log, saying what is wrong and what the plugin does instead, for
+example `Act "21-25" overlaps act 11-25, so it is ignored.` The console shows it too: for 6 seconds, column 1 of
+the layer the WING shows (button 1 on the WING Compact) shows **SETUP?** in red with its LED blinking, then the
+normal labels come back. If Companion does not use that control (on the WING page, or with **Take over only
+used buttons**), it is taken over for the 6 seconds and given back afterwards. **Write button text as WING
+labels** and **Write button colours to the WING** work as for the take-back warning (see "What it changes on the
+console").
+
+The check runs when the connection starts and after each **Save** that changes these settings, not after a
+network drop.
 
 ## The grid
 

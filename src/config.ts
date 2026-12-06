@@ -193,6 +193,12 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		default: '',
 	},
 	{
+		id: 'actsHint',
+		type: 'static-text',
+		label: '',
+		value: 'Acts must not overlap or contain the home page; problems are listed in the log',
+	},
+	{
 		id: 'compactViewsInfo',
 		type: 'static-text',
 		label: 'Modes to use',
@@ -567,6 +573,67 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		midiChannel: int(raw.midiChannel, d.midiChannel, 1, 16),
 		restoreOnClose: typeof raw.restoreOnClose === 'boolean' ? raw.restoreOnClose : d.restoreOnClose,
 	}
+}
+
+/** What is wrong with the layers, acts and home settings, one sentence per problem, saying what is done instead. */
+export function setupProblems(config: ConnectionConfig): string[] {
+	const problems: string[] = []
+	for (const part of config.ignoredLayers) {
+		problems.push(`"${part}" in "Layers" is not a layer 1–16 or a range such as 1-4, so it is skipped.`)
+	}
+	for (const ignored of config.ignoredActs) {
+		problems.push(
+			ignored.reason === 'overlaps'
+				? `Act "${ignored.act}" overlaps act ${ignored.other}, so it is ignored.`
+				: `Act "${ignored.act}" is not a page or a range such as 11-15, so it is ignored.`,
+		)
+	}
+	const home = config.homePage
+	if (home !== null) {
+		for (const act of config.acts) {
+			if (home < act.first || home > act.last) continue
+			problems.push(
+				`Act ${actText(act)} contains the home page ${home}, so page ${home} is the home page and not a page of the act.`,
+			)
+		}
+	}
+	if (config.model === 'compact') {
+		if (config.acts.length + config.ignoredActs.length > 0 && !config.views.includes(COMPACT_USER)) {
+			problems.push('"Acts" apply to User mode only, and "Use User mode" is off, so the acts are ignored.')
+		}
+		return problems
+	}
+	if (config.homeLayerInLayers) {
+		problems.push(
+			`Layer ${config.homeLayer} is the Home layer and is also in "Layers", so it is used as the Home layer only.`,
+		)
+	}
+	if (config.homeLayer !== null && home === null) {
+		problems.push(
+			`Layer ${config.homeLayer} is the Home layer, but "Home page" is empty, so layer ${config.homeLayer} keeps its own controls.`,
+		)
+	}
+	if (config.homeLayer === null && home !== null) {
+		problems.push(
+			`Home page ${home} has no Home layer to show it on the WING, so the surface leaves it like any page outside the acts.`,
+		)
+	}
+	return problems
+}
+
+export function sameSetup(a: ConnectionConfig, b: ConnectionConfig): boolean {
+	const setup = (c: ConnectionConfig) =>
+		JSON.stringify([
+			c.model,
+			c.views,
+			c.ignoredLayers,
+			c.acts,
+			c.ignoredActs,
+			c.homePage,
+			c.homeLayer,
+			c.homeLayerInLayers,
+		])
+	return setup(a) === setup(b)
 }
 
 export interface SurfaceConfig {
