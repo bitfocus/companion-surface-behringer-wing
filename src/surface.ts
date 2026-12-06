@@ -14,10 +14,7 @@ import type { PageButton, SurfaceGrid } from './grid.js'
 import { PageFollower } from './page-follower.js'
 import { DEFAULT_SURFACE_CONFIG, pageRangeOf, parseSurfaceConfig, type SurfaceConfig } from './config.js'
 
-/**
- * A page button that goes to a page is white. The palette as known has no white, so this lights the column in the
- * nearest entry (Gray blue) until console check C5 confirms the colours.
- */
+/** A page button that goes to a page is white: the WING's light grey, `col` 18. */
 const PAGE_BUTTON_COLOR = '#ffffff'
 /**
  * A page button that goes nowhere (the previous one on the first page without a limit, or either in a range of one

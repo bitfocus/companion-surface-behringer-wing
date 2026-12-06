@@ -351,6 +351,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			expect(name(wing, 'U4/3')).toBe('< PAGE 3')
 			expect(Number(wing.values.get('/$ctl/user/U4/4/led'))).toBe(1)
 			expect(Number(wing.values.get('/$ctl/user/U4/3/led'))).toBe(1)
+			expect(wing.values.get('/$ctl/user/U4/4/col')).toBe('18')
 
 			// Next: a page step, not a Companion press
 			wing.press('/$ctl/user/U4/4/bu')
