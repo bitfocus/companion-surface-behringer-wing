@@ -1227,6 +1227,158 @@ describe('WingSurface on a fake WING Compact, with a host that pages like Compan
 	}, 10000)
 })
 
+describe('WingSurface on a fake WING Compact, User mode with acts 21-23 and 31-33 and home page 10', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	let surface: WingSurface
+	let companion: FakeCompanion
+	const holds = new Set<() => void>()
+	const holdTimer: SetTimer = (fn) => {
+		holds.add(fn)
+		return () => holds.delete(fn)
+	}
+	const fireHolds = () => {
+		for (const fn of holds) {
+			holds.delete(fn)
+			fn()
+		}
+	}
+	const raw = {
+		model: 'compact',
+		address: '127.0.0.1',
+		compactUser: true,
+		compactDca: true,
+		compactDcaFirstPage: 50,
+		compactDcaLastPage: 0,
+		compactPageButtons: 'bottom',
+		compactWrap: false,
+		compactWingPage: true,
+		acts: '21-23, 31-33',
+		homePage: '10',
+	}
+	const name = (path: string) => wing.values.get(`/$ctl/user/${path}/bu/name`)
+	const labels = () => [name('U4/3'), name('U4/4')]
+	const settle = async () => new Promise((r) => setTimeout(r, 1600))
+	const tap = (path: string) => {
+		wing.press(`/$ctl/user/${path}/bu`)
+		wing.release(`/$ctl/user/${path}/bu`)
+	}
+
+	async function start(extra: Record<string, unknown> = {}): Promise<void> {
+		wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+		await wing.start()
+		console_ = new WingConsole(
+			parseConnectionConfig({ ...raw, ...extra, oscPort: wing.port }),
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		let ready = false
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		const pages: Record<number, PageContent> = {}
+		for (const page of [1, 2, 3, 5, 10, 21, 22, 23, 31, 32, 33, 50]) pages[page] = { b1: { text: `P${page}` } }
+		companion = new FakeCompanion(5, pages)
+		const grid = createGrid('compact', { grid: '2x8', pageButtons: 'bottom' })
+		surface = new WingSurface('wing-test', 'WING Compact', console_, grid, companion.context, holdTimer)
+		companion.surface = surface
+		await waitFor(() => ready)
+		await surface.init()
+		await companion.drawPage()
+	}
+
+	async function companionGoesTo(page: number): Promise<void> {
+		companion.page = page
+		await companion.drawPage()
+	}
+
+	afterEach(async () => {
+		holds.clear()
+		await surface.close()
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('starts at home, pages into the act and back home, and back from home to the page left', async () => {
+		await start()
+		await waitFor(() => companion.page === 10 && name('U1/1') === 'P10')
+		await waitFor(() => labels().join() === ',ACT 1 >')
+
+		// Forward from home: the act's WING page, then its pages, counted within the act
+		tap('U4/4')
+		await waitFor(() => labels().join() === '< HOME,PAGE 1 >')
+		await waitFor(() => companion.page === 21)
+		tap('U4/4')
+		await waitFor(() => labels().join() === '< WING,PAGE 2 >')
+		tap('U4/4')
+		await waitFor(() => companion.page === 22 && labels().join() === '< PAGE 1,PAGE 3 >')
+		await settle()
+
+		// Companion goes home: it stays, and forward goes back to the page left
+		await companionGoesTo(10)
+		await waitFor(() => labels().join() === ',ACT 1 >')
+		await settle()
+		expect(companion.page).toBe(10)
+		tap('U4/4')
+		await waitFor(() => companion.page === 22 && labels().join() === '< PAGE 1,PAGE 3 >')
+		await settle()
+
+		// Companion goes into the second act: it lands on that page
+		await companionGoesTo(32)
+		await waitFor(() => labels().join() === '< PAGE 1,PAGE 3 >' && name('U1/1') === 'P32')
+		await settle()
+		expect(companion.page).toBe(32)
+
+		// Back through the act's first page and its WING page to home, without Wrap around
+		tap('U4/3')
+		await waitFor(() => companion.page === 31)
+		tap('U4/3')
+		await waitFor(() => labels().join() === '< HOME,PAGE 1 >')
+		tap('U4/3')
+		await waitFor(() => companion.page === 10 && labels().join() === ',ACT 2 >')
+		// On home, back goes nowhere
+		await settle()
+		tap('U4/3')
+		await new Promise((r) => setTimeout(r, 100))
+		expect(companion.page).toBe(10)
+		expect(Number(wing.values.get('/$ctl/user/U4/3/led'))).toBe(0)
+
+		// A page outside every act is pulled back
+		await companionGoesTo(5)
+		await waitFor(() => companion.page === 31)
+
+		// DCA keeps its own pages in every act
+		wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
+		await waitFor(() => name('D4/4') === 'PAGE 1 >')
+		expect(name('D4/3')).toBe('')
+		await waitFor(() => companion.page === 50)
+	}, 15000)
+
+	it('holds back to home, and forward from home to the last page of the act', async () => {
+		await start({ compactHold: 'ends' })
+		await waitFor(() => companion.page === 10 && labels().join() === ',ACT 1 >')
+		wing.press('/$ctl/user/U4/4/bu')
+		await waitFor(() => labels().join() === '< HOME,PAGE 1 >')
+		fireHolds()
+		wing.release('/$ctl/user/U4/4/bu')
+		await waitFor(() => companion.page === 23 && labels().join() === '< PAGE 2,')
+		await settle()
+		wing.press('/$ctl/user/U4/3/bu')
+		await waitFor(() => companion.page === 22)
+		fireHolds()
+		wing.release('/$ctl/user/U4/3/bu')
+		await waitFor(() => companion.page === 10 && labels().join() === ',ACT 1 >')
+	}, 10000)
+
+	it('without acts, goes home from User mode and back to it', async () => {
+		await start({ acts: '', compactUserFirstPage: 1, compactUserLastPage: 3, compactWingPage: false })
+		await waitFor(() => companion.page === 10 && labels().join() === ',USER >')
+		tap('U4/4')
+		await waitFor(() => companion.page === 1 && labels().join() === '< HOME,PAGE 2 >')
+		await settle()
+		tap('U4/3')
+		await waitFor(() => companion.page === 10 && labels().join() === ',USER >')
+	}, 10000)
+})
+
 describe('WingSurface on a fake WING Compact, flipping from a full page to an empty one', () => {
 	async function flipToEmpty(compactOnlyUsed: boolean, empty: { text?: string; color?: string }) {
 		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })

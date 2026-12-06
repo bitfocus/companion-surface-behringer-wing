@@ -14,6 +14,7 @@ import type { PageButton, SurfaceGrid } from './grid.js'
 import { defaultSetTimer, holdPage, PageFollower, type PageRange, type SetTimer } from './page-follower.js'
 import {
 	actOf,
+	COMPACT_USER,
 	DEFAULT_SURFACE_CONFIG,
 	homeViewOf,
 	pageRangeOf,
@@ -51,7 +52,7 @@ export class WingSurface implements SurfaceInstance {
 	readonly #heldPageButtons = new Map<string, { view: number; cancelHold: () => void }>()
 	readonly #setTimer: SetTimer
 	#config: SurfaceConfig = DEFAULT_SURFACE_CONFIG
-	/** WING and Rack: the index of the current act in the Acts setting */
+	/** The index of the current act in the Acts setting */
 	#act = 0
 	#acts: string
 	#wingPages: string | undefined
@@ -127,7 +128,7 @@ export class WingSurface implements SurfaceInstance {
 			),
 		)
 		// Not after a network drop: the show goes on where it was
-		if (!this.#console.reconnected) this.#goHome()
+		if (!this.#console.reconnected) this.#startAtHome()
 		this.#onViewChanged(this.#console.activeView)
 	}
 
@@ -182,6 +183,17 @@ export class WingSurface implements SurfaceInstance {
 		return pageRangeOf(this.#console.config, view, this.#act)
 	}
 
+	/** The Compact has no layer to select: its User mode starts on the home page instead. */
+	#startAtHome(): void {
+		const config = this.#console.config
+		if (config.model !== 'compact') {
+			this.#goHome()
+			return
+		}
+		const user = config.views.indexOf(COMPACT_USER)
+		if (user >= 0 && config.homePage !== null) this.#pages.goTo(config.homePage, user)
+	}
+
 	/** WING and Rack: selects the Home layer, if there is one and the home page is set. */
 	#goHome(): boolean {
 		const config = this.#console.config
@@ -193,12 +205,18 @@ export class WingSurface implements SurfaceInstance {
 
 	/**
 	 * WING and Rack: the home page selects the Home layer; a page in an act makes it the current act, and selects the
-	 * layer that shows the page.
+	 * layer that shows the page. Compact: a page in an act makes it the current act while User mode is shown.
 	 */
 	#enterAct(page: number): boolean {
 		const config = this.#console.config
+		const act = actOf(config, page)
+		if (config.model === 'compact') {
+			const shown = this.#console.activeView
+			if (act === undefined || shown === null || config.views[shown] !== COMPACT_USER) return false
+			this.#act = act
+			return true
+		}
 		if (page === config.homePage && this.#goHome()) return true
-		const act = config.model === 'compact' ? undefined : actOf(config, page)
 		if (act === undefined) return false
 		this.#act = act
 		const view = page - config.acts[act].first

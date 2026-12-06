@@ -575,6 +575,45 @@ describe('PageFollower', () => {
 			})
 		})
 
+		describe('with a home page', () => {
+			const user: PageRange = { first: 21, last: 25, wrap: false, wingPage: true, home: 10 }
+
+			it('starts at home when told to, and pages from home onto the WING page and back', () => {
+				const { follower, landed } = setupRanges(() => user)
+				follower.onDraw(7)
+				follower.goTo(10, 0)
+				follower.onViewChanged(0)
+				expect(follower.shownPage).toBe(10)
+				expect(landed(7)).toBe(10)
+				follower.step(true)
+				expect(follower.shownPage).toBe(WING_PAGE)
+				follower.step(false)
+				expect(follower.shownPage).toBe(10)
+			})
+
+			it('goes back from home to the page left, and keeps home when Companion goes there', () => {
+				const { follower, steps, advance } = setupRanges(() => user)
+				follower.onDraw(21)
+				follower.onViewChanged(0)
+				follower.goTo(23)
+				advance(2000)
+				follower.onDraw(23)
+				follower.goTo(10)
+				expect(follower.shownPage).toBe(10)
+				follower.step(true)
+				expect(follower.shownPage).toBe(23)
+				advance(2000)
+				follower.onDraw(23)
+				steps.length = 0
+				// Companion goes home: it stays
+				follower.onDraw(10)
+				expect(steps).toEqual([])
+				expect(follower.shownPage).toBe(10)
+				follower.step(true)
+				expect(follower.shownPage).toBe(23)
+			})
+		})
+
 		it('moves to the first page when the range changes and the page is no longer in it', () => {
 			let range: PageRange = { first: 1, last: 3 }
 			const { follower, landed, advance } = setupRanges(() => range)
@@ -708,6 +747,42 @@ describe('isUsedDisplay', () => {
 		expect(isUsedDisplay({ text: 'Go', color: '#000000' })).toBe(true)
 		expect(isUsedDisplay({ text: '', color: '#010000' })).toBe(true)
 		expect(isUsedDisplay({ text: undefined, color: '#00ff00' })).toBe(true)
+	})
+})
+
+describe('page buttons with a home page before the first page', () => {
+	const act = { first: 21, last: 25, wrap: false, home: 10, act: 2 }
+
+	it('goes home from the first page, even without wrapping, and back into the act from home', () => {
+		expect(stepPage(21, false, act)).toBe(10)
+		expect(pageButtonDisplay(false, 21, act)).toEqual({ text: '< HOME', goes: true })
+		expect(pageButtonDisplay(true, 10, act)).toEqual({ text: 'ACT 2 >', goes: true })
+		expect(pageButtonDisplay(false, 10, act)).toEqual({ text: '', goes: false })
+		expect(pageButtonDisplay(false, 22, act)).toEqual({ text: '< PAGE 1', goes: true })
+	})
+
+	it('goes home from the WING page, not round to the last page', () => {
+		const withWing = { ...act, wrap: true, wingPage: true }
+		expect(pageButtonDisplay(false, 21, withWing)).toEqual({ text: '< WING', goes: true })
+		expect(pageButtonDisplay(false, WING_PAGE, withWing)).toEqual({ text: '< HOME', goes: true })
+		expect(pageButtonDisplay(true, 25, withWing)).toEqual({ text: 'WING >', goes: true })
+	})
+
+	it('names User mode on home without acts', () => {
+		expect(pageButtonDisplay(true, 10, { first: 21, last: 25, home: 10 })).toEqual({ text: 'USER >', goes: true })
+	})
+
+	it('holds back to home, and forward from home as from before the first page', () => {
+		expect(holdPage(24, false, { ...act, hold: 'ends' })).toBe(10)
+		expect(holdPage(10, true, { ...act, hold: 'ends' })).toBe(25)
+		expect(holdPage(24, false, { ...act, hold: { jump: 2 } })).toBe(22)
+		expect(holdPage(22, false, { ...act, hold: { jump: 2 } })).toBe(10)
+		expect(holdPage(10, true, { ...act, hold: { jump: 2 } })).toBe(22)
+		const withWing = { ...act, wingPage: true, hold: { jump: 1 } }
+		expect(holdPage(10, true, withWing)).toBe(WING_PAGE)
+		expect(holdPage(21, false, withWing)).toBe(WING_PAGE)
+		expect(holdPage(WING_PAGE, false, withWing)).toBe(10)
+		expect(holdPage(WING_PAGE, false, { ...withWing, hold: 'ends' })).toBe(10)
 	})
 })
 
@@ -1037,6 +1112,36 @@ describe('parseConnectionConfig', () => {
 		expect(pageRangeOf(noHome, 3)).toBe(undefined)
 	})
 
+	it("on a Compact, gives User mode the current act's pages and the home page; DCA and Main keep their own", () => {
+		const config = parseConnectionConfig({
+			model: 'compact',
+			compactUser: true,
+			compactDca: true,
+			compactDcaFirstPage: 50,
+			compactDcaLastPage: 0,
+			compactWrap: false,
+			compactWingPage: true,
+			acts: '21-25, 31-33',
+			homePage: '10',
+		})
+		expect(config.views).toEqual(['U', 'D'])
+		expect(pageRangeOf(config, 0, 0)).toMatchObject({ first: 21, last: 25, home: 10, act: 1, wingPage: true })
+		expect(pageRangeOf(config, 0, 1)).toMatchObject({ first: 31, last: 33, home: 10, act: 2 })
+		const dca = pageRangeOf(config, 1, 1)
+		expect(dca).toMatchObject({ first: 50, last: null })
+		expect(dca?.home).toBe(undefined)
+		expect(dca?.act).toBe(undefined)
+		// A home page without acts: User keeps its own pages
+		const homeOnly = parseConnectionConfig({
+			model: 'compact',
+			compactUserFirstPage: 3,
+			compactUserLastPage: 4,
+			homePage: '1',
+		})
+		expect(pageRangeOf(homeOnly, 0)).toMatchObject({ first: 3, last: 4, home: 1 })
+		expect(pageRangeOf(homeOnly, 0)?.act).toBe(undefined)
+	})
+
 	it('drops the Home layer from Layers, and notes that it did', () => {
 		const config = parseConnectionConfig({ layers: '1-4', homeLayer: '2', homePage: 10 })
 		expect(config.views).toEqual(['1', '3', '4'])
@@ -1259,7 +1364,7 @@ describe('connection settings as shown', () => {
 		])
 	})
 
-	it('hides First page while Acts is set, and Acts on a WING Compact', () => {
+	it("hides First page while Acts is set, and on a WING Compact User mode's First and Last page", () => {
 		expect(visibleFieldIds({ model: 'full', acts: '11-15' })).toEqual([
 			'model',
 			'address',
@@ -1269,7 +1374,24 @@ describe('connection settings as shown', () => {
 			'homeLayer',
 			'showAdvanced',
 		])
-		expect(visibleFieldIds({ model: 'compact', acts: '11-15' })).not.toContain('acts')
+		expect(visibleFieldIds({ model: 'compact', compactUser: true, compactDca: true, acts: '11-15' })).toEqual([
+			'model',
+			'address',
+			'acts',
+			'compactViewsInfo',
+			'compactUser',
+			'compactDca',
+			'compactDcaFirstPage',
+			'compactDcaLastPage',
+			'compactMain',
+			'homePage',
+			'compactWrap',
+			'compactHold',
+			'compactWingPage',
+			'compactGrid',
+			'compactPageButtons',
+			'showAdvanced',
+		])
 		expect(visibleFieldIds({ model: 'compact' })).toContain('homePage')
 		expect(visibleFieldIds({ model: 'compact' })).not.toContain('homeLayer')
 	})
@@ -1300,6 +1422,7 @@ describe('connection settings as shown', () => {
 		expect(visibleFieldIds({ ...compact, compactUser: true, compactDca: false, compactMain: true })).toEqual([
 			'model',
 			'address',
+			'acts',
 			'compactViewsInfo',
 			'compactUser',
 			'compactUserFirstPage',

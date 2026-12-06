@@ -110,9 +110,18 @@ export function firstViewChosen(model: WingModel): OptionsObject {
  */
 export function pageRangeOf(config: ConnectionConfig, view: number, act = 0): PageRange | undefined {
 	if (config.model === 'compact') {
-		const pages = config.compactPages[config.views[view]] ?? { first: 1, last: null }
+		const user = config.views[view] === COMPACT_USER
+		const current = user ? (config.acts[act] ?? config.acts[0]) : undefined
+		const pages = current ?? config.compactPages[config.views[view]] ?? { first: 1, last: null }
 		const hold: PageHold = config.compactHold === 'jump' ? { jump: config.compactHoldPages } : config.compactHold
-		return { ...pages, wrap: config.compactWrap, hold, ...(hasWingPage(config) ? { wingPage: true } : {}) }
+		return {
+			...pages,
+			wrap: config.compactWrap,
+			hold,
+			...(hasWingPage(config) ? { wingPage: true } : {}),
+			...(user && config.homePage !== null ? { home: config.homePage } : {}),
+			...(current ? { act: config.acts.indexOf(current) + 1 } : {}),
+		}
 	}
 	if (view === homeViewOf(config)) {
 		return config.homePage === null ? undefined : { first: config.homePage, last: config.homePage }
@@ -122,6 +131,9 @@ export function pageRangeOf(config: ConnectionConfig, view: number, act = 0): Pa
 	const page = current.first + view
 	return page <= current.last ? { first: page, last: page } : undefined
 }
+
+/** Acts and the home page apply to the Compact's User mode only. */
+export const COMPACT_USER = 'U'
 
 /** The index of the Home layer's view, after the chosen layers; undefined without a Home layer. */
 export function homeViewOf(config: ConnectionConfig): number | undefined {
@@ -176,9 +188,9 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 			'Blocks of Companion pages, one per act, for example 11-15, 21-25, 31-35. The chosen layers show the pages of ' +
 			'the current act: the first layer its first page, the second layer its second page, and so on. A page change ' +
 			'in Companion onto a page of an act makes that act current and selects the matching layer on the WING. ' +
+			'On the WING Compact, acts apply to User mode only: the current act replaces its First and Last page. ' +
 			'Leave empty to use First page instead.',
 		default: '',
-		isVisibleExpression: IS_NOT_COMPACT,
 	},
 	{
 		id: 'compactViewsInfo',
@@ -191,6 +203,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	},
 	...VIEW_CHECKBOXES.flatMap((c): SomeCompanionInputField[] => {
 		const used = `${IS_COMPACT} && $(options:${c.id})`
+		const ownPages = c.view === COMPACT_USER ? `${used} && ${HAS_NO_ACTS}` : used
 		const pages = DEFAULT_CONNECTION_CONFIG.compactPages[c.view]
 		return [
 			{
@@ -211,7 +224,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 				default: pages.first,
 				min: 1,
 				max: 999,
-				isVisibleExpression: used,
+				isVisibleExpression: ownPages,
 			},
 			{
 				id: lastPageId(c),
@@ -223,7 +236,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 				default: pages.last ?? 0,
 				min: 0,
 				max: 999,
-				isVisibleExpression: used,
+				isVisibleExpression: ownPages,
 			},
 		]
 	}),

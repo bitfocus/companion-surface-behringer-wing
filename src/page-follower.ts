@@ -16,6 +16,10 @@ export interface PageRange {
 	wrap?: boolean
 	wingPage?: boolean
 	hold?: PageHold
+	/** A page before the first page (and the WING page): paging back goes there even without wrapping, never past it */
+	home?: number
+	/** The current act's position in the Acts list, from 1, to name it on home */
+	act?: number
 }
 
 export type PageHold = 'ends' | 'none' | { jump: number }
@@ -69,6 +73,7 @@ function lastPage(range: PageRange): number | null {
 }
 
 function inRange(page: number, range: PageRange): boolean {
+	if (page === range.home) return true
 	const last = lastPage(range)
 	return page >= range.first && (last === null || page <= last)
 }
@@ -86,6 +91,10 @@ function wrap(page: number, range: PageRange): number {
 
 /** The page one step from `page` within the range, wrapping at its limits unless it stops there (as a page button goes). */
 export function stepPage(page: number, forward: boolean, range: PageRange): number {
+	if (range.home !== undefined) {
+		if (page === range.home) return forward ? entryPage(range) : page
+		if (!forward && page === entryPage(range)) return range.home
+	}
 	if (!range.wingPage) return wrap(page + (forward ? 1 : -1), range)
 	const last = lastPage(range)
 	const wraps = range.wrap !== false && last !== null
@@ -95,20 +104,26 @@ export function stepPage(page: number, forward: boolean, range: PageRange): numb
 	return wrap(page + (forward ? 1 : -1), range)
 }
 
+function entryPage(range: PageRange): number {
+	return range.wingPage ? WING_PAGE : range.first
+}
+
 /**
  * Where holding a page button goes from `page`, the page the press started on, or null if the hold does nothing.
- * Never wraps: back stops at the WING page (if there is one) or the first page, forward at the last page.
+ * Never wraps: back stops at home, the WING page or the first page (the first of these the range has), forward at
+ * the last page.
  */
 export function holdPage(page: number, forward: boolean, range: PageRange): number | null {
 	const hold = range.hold ?? 'none'
 	if (hold === 'none') return null
 	const last = lastPage(range)
-	const firstEdge = range.wingPage ? WING_PAGE : range.first
-	if (hold === 'ends') return forward ? last : firstEdge
-	// The WING page counts as the page before the first
-	const from = page === WING_PAGE ? range.first - 1 : page
+	if (hold === 'ends') return forward ? last : (range.home ?? entryPage(range))
+	// Home and the WING page count as the pages before the first, in that order
+	const before = [...(range.home === undefined ? [] : [range.home]), ...(range.wingPage ? [WING_PAGE] : [])]
+	const index = before.indexOf(page)
+	const from = index < 0 ? page : range.first - before.length + index
 	const to = from + (forward ? hold.jump : -hold.jump)
-	if (to < range.first) return firstEdge
+	if (to < range.first) return before[Math.max(0, to - range.first + before.length)] ?? range.first
 	return last === null ? to : Math.min(to, last)
 }
 
@@ -132,6 +147,7 @@ export class PageFollower {
 	#reportedPage: number | undefined
 	#view: number | null = null
 	readonly #lastUsed = new Map<number, number>()
+	readonly #leftForHome = new Map<number, number>()
 	#target: number | undefined
 	#steppedAt = -Infinity
 	#landed = false
@@ -226,9 +242,13 @@ export class PageFollower {
 
 		// Companion changed the page: keep it inside the view's range
 		const range = this.#view === null ? undefined : this.#options.rangeOf(this.#view)
-		if (page !== previous && !(range && inRange(page, range)) && this.#options.enter?.(page)) return
+		if (page !== previous && !(range && inRange(page, range)) && this.#options.enter?.(page)) {
+			const entered = this.#view === null ? undefined : this.#options.rangeOf(this.#view)
+			if (this.#view !== null && entered && inRange(page, entered)) this.#use(this.#view, page)
+			return
+		}
 		if (this.#view === null || !range) return
-		if (!this.#warned) this.#lastUsed.set(this.#view, wrap(page, range))
+		if (!this.#warned) this.#use(this.#view, wrap(page, range))
 		if (inRange(page, range)) return
 		if (!this.#warned || this.#now() - this.#steppedAt > RETRY_MS) this.#align()
 	}
@@ -237,14 +257,17 @@ export class PageFollower {
 		const shown = this.shownPage
 		const range = this.#view === null ? undefined : this.#options.rangeOf(this.#view)
 		if (this.#view === null || shown === undefined || !range) return
-		this.#lastUsed.set(this.#view, stepPage(shown, forward, range))
+		const left = this.#leftForHome.get(this.#view)
+		const back = shown === range.home && forward && left !== undefined && this.#isPageOf(left, range)
+		this.#use(this.#view, back ? left : stepPage(shown, forward, range))
 		this.#align()
 	}
 
-	goTo(page: number): void {
-		if (this.#view === null) return
-		this.#lastUsed.set(this.#view, page)
-		this.#align()
+	/** A view that is not shown only remembers the page, for when it is. */
+	goTo(page: number, view = this.#view): void {
+		if (view === null) return
+		this.#use(view, page)
+		if (view === this.#view) this.#align()
 	}
 
 	/** A scan still going is given up. */
@@ -301,6 +324,19 @@ export class PageFollower {
 	#endScan(scan: Scan): void {
 		scan.cancelTimer?.()
 		if (this.#scan === scan) this.#scan = undefined
+	}
+
+	#use(view: number, page: number): void {
+		const range = this.#options.rangeOf(view)
+		const from = this.pageOf(view)
+		if (range?.home !== undefined && page === range.home && from !== undefined && from !== range.home) {
+			this.#leftForHome.set(view, from)
+		}
+		this.#lastUsed.set(view, page)
+	}
+
+	#isPageOf(page: number, range: PageRange): boolean {
+		return page === WING_PAGE ? range.wingPage === true : page !== range.home && inRange(page, range)
 	}
 
 	#settling(): boolean {

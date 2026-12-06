@@ -30,8 +30,10 @@ Needs Companion 5.1 or later.
      hidden.
    - WING Compact: each used mode has its own **First page** and **Last page** (`0` = no limit). See "Pages on
      the WING Compact" below. To start on the console's own buttons, see "The WING page on the WING Compact".
+     **Acts** gives User mode a different block of pages for each part of a show; see "Acts and the home page on
+     the WING Compact".
    - Optional: a **Home page** to go home to, and on the WING and WING Rack a **Home layer** that shows it. See
-     "The home page on the WING and WING Rack" below.
+     "The home page on the WING and WING Rack" and "Acts and the home page on the WING Compact" below.
 5. The console appears as one surface. In **Surfaces**, open its settings and **allow page changes**: the
    surface then follows the layer or mode selected on the WING to its page. Without that it stays on one page
    and logs a warning.
@@ -159,6 +161,39 @@ own function. Only the two page buttons are taken over, so you can go on to the 
 - With **Page buttons** None there is no way on or off the WING page from the console, so the setting does
   nothing.
 - Ticking or unticking it applies at once, without a reconnect.
+
+### Acts and the home page on the WING Compact
+
+On the WING Compact, **Acts** and **Home page** apply to **User mode** only. DCA and Main/Matrix keep their own
+**First page** and **Last page** in every act. Acts need **Use User mode** ticked.
+
+- **Acts:** type one block of Companion pages per act, for example `21-23, 31-33`. User mode pages through the
+  current act: the act's pages replace User mode's **First page** and **Last page**, which are hidden while
+  **Acts** is set. Everything else works as before: the page buttons, **Wrap around**, **Hold a page button**,
+  **Take over only used buttons** and the WING page. With **Start on the WING's own buttons**, each act has its
+  own WING page before its first page.
+- **Entering an act:** when Companion moves the surface to a page of an act while User mode is shown, that act
+  becomes current and the surface stays on that page. A page outside every act is pulled back into the current
+  act, as with **Wrap around** above. At start the first act is current.
+- **The home page** comes before the act's first page (and before its WING page). The connection starts there,
+  in User mode. After a network drop it stays where it was. The home page is never pulled back.
+- **Page buttons in an act:** the page numbers count within the act: `PAGE 1` is the act's first page. Back from
+  the act's first page (or from its WING page) goes home, labelled `< HOME`, also with **Wrap around** unticked.
+- **Page buttons on the home page:** the right button goes back to the act you came from, on the page you left,
+  labelled `ACT n >` (n is the act's place in **Acts**, from 1). The left button goes nowhere: no label, no
+  light.
+- **Holding a page button:** with a home page, holding the left button goes home instead of to the first page.
+  **Jump by N pages** counts home as the page before the first page (or before the WING page). Holding the right
+  button works as before.
+- **A home page without acts:** back from User mode's first page goes home, and the right button on the home
+  page, labelled `USER >`, goes back to the page you left.
+- **Acts without a home page:** User mode pages through the current act; switch acts with Companion buttons or
+  triggers that set the surface's page.
+
+Example: **Acts** `21-23, 31-33`, **Home page** `10`, **Start on the WING's own buttons** ticked. The connection
+starts on page 10, and the page buttons show nothing and `ACT 1 >`. The right button goes to act 1's WING page
+(`< HOME`, `PAGE 1 >`), then to page 21. A Companion button on page 10 that sets the surface to page 31 goes into
+act 2; paging back from page 31 goes to act 2's WING page, then home, where the right button shows `ACT 2 >`.
 
 ## The grid
 
