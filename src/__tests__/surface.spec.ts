@@ -452,6 +452,115 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		}
 	})
 
+	it('with Take over only used buttons, takes over the used buttons of the page shown and the page buttons only', async () => {
+		const { wing, surface, calls, cleanup } = await setup({
+			compactPageButtons: 'bottom',
+			compactUserFirstPage: 1,
+			compactUserLastPage: 2,
+			compactWrap: false,
+			compactOnlyUsed: true,
+		})
+		const mode = (path: string) => wing.values.get(`/$ctl/user/${path}/bu/mode`)
+		const draw = async (page: number, controlId: string, text: string, color = '#000000') =>
+			surface.draw(signal, { controlId, pageNumber: page, text, color, pressed: false })
+		try {
+			// Only the page buttons are taken over before Companion draws
+			await new Promise((r) => setTimeout(r, 100))
+			const modesSet = wing.received.filter((m) => m.address.endsWith('/mode') && m.args.length > 0)
+			expect([...new Set(modesSet.map((m) => m.address))].sort()).toEqual([
+				'/$ctl/user/U4/3/bu/mode',
+				'/$ctl/user/U4/4/bu/mode',
+			])
+
+			// Page 1: b1 (U1/1) used, b9 (U1/2) empty. The previous page button goes nowhere (no label, black), but is taken over
+			await draw(1, 'b1', 'One')
+			await draw(1, 'b9', '')
+			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2 >')
+			await waitFor(() => mode('U1/1') === 'MIDICCP' && mode('U4/3') === 'MIDICCP')
+			expect(name(wing, 'U1/1')).toBe('One')
+			expect(mode('U4/4')).toBe('MIDICCP')
+			expect(name(wing, 'U4/3')).toBe('')
+			expect(mode('U1/2')).toBe('MUTE')
+			expect(name(wing, 'U1/2')).toBe('Orig 2')
+			expect(wing.received.some((m) => m.address.startsWith('/$ctl/user/U1/2/') && m.args.length > 0)).toBe(false)
+
+			// A press of an empty button is not Companion's; a used one is
+			wing.press('/$ctl/user/U1/2/bu')
+			wing.press('/$ctl/user/U1/1/bu')
+			await waitFor(() => calls.includes('down b1'))
+			expect(calls.some((c) => c.includes('b9'))).toBe(false)
+			wing.release('/$ctl/user/U1/1/bu')
+			wing.release('/$ctl/user/U1/2/bu')
+
+			// Adding a button takes it over at once; emptying one gives it back at once
+			await draw(1, 'b9', '', '#ff0000')
+			await waitFor(() => mode('U1/2') === 'MIDICCP')
+			await draw(1, 'b1', '  ')
+			await waitFor(() => mode('U1/1') === 'MUTE' && name(wing, 'U1/1') === 'Orig 1')
+
+			// Page 2: b1 (U1/1) used, b9 (U1/2) empty. Flipping gives b9 back and takes b1 over; the page buttons stay taken
+			wing.press('/$ctl/user/U4/4/bu')
+			wing.release('/$ctl/user/U4/4/bu')
+			await waitFor(() => calls.includes('page+'))
+			await draw(2, 'b1', 'Two')
+			await draw(2, 'b9', '')
+			await waitFor(() => mode('U1/1') === 'MIDICCP' && name(wing, 'U1/1') === 'Two')
+			await waitFor(() => mode('U1/2') === 'MUTE' && name(wing, 'U1/2') === 'Orig 2')
+			await waitFor(() => name(wing, 'U4/3') === '< PAGE 1')
+			expect(name(wing, 'U4/4')).toBe('')
+			expect(mode('U4/3')).toBe('MIDICCP')
+			expect(mode('U4/4')).toBe('MIDICCP')
+		} finally {
+			await cleanup()
+		}
+	})
+
+	it('applies Take over only used buttons without a reconnect, both ways', async () => {
+		const raw = { compactPageButtons: 'bottom', compactDca: true }
+		const { wing, console_, surface, cleanup } = await setup(raw)
+		const mode = (path: string) => wing.values.get(`/$ctl/user/${path}/bu/mode`)
+		const config = (compactOnlyUsed: boolean) =>
+			parseConnectionConfig({ model: 'compact', address: '127.0.0.1', oscPort: wing.port, ...raw, compactOnlyUsed })
+		try {
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
+			await surface.draw(signal, { controlId: 'b9', pageNumber: 1, text: '', color: '#000000', pressed: false })
+			await waitFor(() => name(wing, 'U1/1') === 'One' && name(wing, 'U1/2') === '')
+			expect(mode('D1/1')).toBe('MIDICCP')
+
+			// Ticked: the empty buttons, and those of the mode not shown, get their own function back
+			expect(console_.updateConfig(config(true))).toBe(true)
+			await waitFor(() => mode('U1/2') === 'MUTE' && name(wing, 'U1/2') === 'Orig 2')
+			await waitFor(() => mode('D1/1') === 'MUTE' && mode('U2/1') === 'MUTE')
+			expect(mode('U1/1')).toBe('MIDICCP')
+			expect(name(wing, 'U1/1')).toBe('One')
+			expect(mode('U4/3')).toBe('MIDICCP')
+			expect(name(wing, 'U4/4')).toBe('PAGE 2 >')
+
+			// Unticked: every button of the used modes is Companion's again
+			expect(console_.updateConfig(config(false))).toBe(true)
+			await waitFor(() => mode('U1/2') === 'MIDICCP' && mode('D1/1') === 'MIDICCP' && mode('U2/1') === 'MIDICCP')
+			await waitFor(() => name(wing, 'U1/2') === '')
+			expect(name(wing, 'U1/1')).toBe('One')
+		} finally {
+			await cleanup()
+		}
+	})
+
+	it('with Take over only used buttons and no page buttons, reserves no button', async () => {
+		const { wing, surface, cleanup } = await setup({ compactPageButtons: 'none', compactOnlyUsed: true })
+		const mode = (path: string) => wing.values.get(`/$ctl/user/${path}/bu/mode`)
+		try {
+			await surface.draw(signal, { controlId: 'b16', pageNumber: 1, text: 'Go', pressed: false })
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: '', color: '#000000', pressed: false })
+			await waitFor(() => mode('U4/4') === 'MIDICCP')
+			await new Promise((r) => setTimeout(r, 100))
+			expect(mode('U1/1')).toBe('MUTE')
+			expect(mode('U4/3')).toBe('MUTE')
+		} finally {
+			await cleanup()
+		}
+	})
+
 	it('uses the top buttons (U1/1, U1/2) with Top, and passes every button to Companion with None', async () => {
 		const top = await setup({ compactPageButtons: 'top', compactUserFirstPage: 4, compactUserLastPage: 0 })
 		try {

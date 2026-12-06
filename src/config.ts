@@ -28,6 +28,11 @@ export interface ConnectionConfig {
 	compactGrid: CompactGrid
 	/** Compact: the two buttons that flip pages (left = previous, right = next); they are not on the grid */
 	compactPageButtons: CompactPageButtons
+	/**
+	 * Compact: take over only the buttons Companion uses (and the page buttons), as on WING and Rack; else every
+	 * button of a used mode
+	 */
+	compactOnlyUsed: boolean
 	eventSource: ControlEventSourceKind
 	midiChannel: number
 	restoreOnClose: boolean
@@ -46,6 +51,7 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	// 2 wide, as on the console: a Companion page then looks like the buttons in front of the engineer
 	compactGrid: '2x8',
 	compactPageButtons: 'top',
+	compactOnlyUsed: false,
 	eventSource: 'osc-subscription',
 	midiChannel: 16,
 	restoreOnClose: true,
@@ -218,7 +224,8 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		id: 'showAdvanced',
 		type: 'checkbox',
 		label: 'Show advanced settings',
-		tooltip: 'Show how button presses are received, the MIDI channel, restoring on close, and the ports.',
+		tooltip:
+			'Show how button presses are received, the MIDI channel, restoring on close, which WING Compact buttons are taken over, and the ports.',
 		default: false,
 	},
 	{
@@ -252,6 +259,17 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		tooltip: 'Put back the original button settings on the WING when the surface is closed.',
 		default: DEFAULT_CONNECTION_CONFIG.restoreOnClose,
 		isVisibleExpression: IS_ADVANCED,
+	},
+	{
+		id: 'compactOnlyUsed',
+		type: 'checkbox',
+		label: 'Take over only used buttons',
+		tooltip:
+			'Take over only the WING Compact buttons whose Companion button has text or a colour, on the page shown, and ' +
+			'the page buttons. The other buttons keep their own function. Unticked, every button of a used mode is ' +
+			"Companion's.",
+		default: DEFAULT_CONNECTION_CONFIG.compactOnlyUsed,
+		isVisibleExpression: `${IS_COMPACT} && ${IS_ADVANCED}`,
 	},
 	{
 		id: 'oscPort',
@@ -372,6 +390,7 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		compactPageButtons: COMPACT_PAGE_BUTTONS.some((b) => b.id === raw.compactPageButtons)
 			? (raw.compactPageButtons as CompactPageButtons)
 			: d.compactPageButtons,
+		compactOnlyUsed: typeof raw.compactOnlyUsed === 'boolean' ? raw.compactOnlyUsed : d.compactOnlyUsed,
 		eventSource: raw.eventSource === 'native' ? 'native' : 'osc-subscription',
 		midiChannel: int(raw.midiChannel, d.midiChannel, 1, 16),
 		restoreOnClose: typeof raw.restoreOnClose === 'boolean' ? raw.restoreOnClose : d.restoreOnClose,
