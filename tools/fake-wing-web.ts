@@ -10,7 +10,8 @@
  * default is S + the OSC port (S2223, S2224).
  *
  * `--snapshot` starts the custom controls as a WING / WING Edit snapshot file (.snap, JSON) has them: the
- * mode, name, colour and LED of every control in `ce_data.user`. Other fields of the controls are ignored.
+ * mode, name, colour and LED of every control in `ce_data.user`. Other fields of the controls are ignored; a field
+ * of the wrong type is skipped with a warning.
  *
  * It prints one line (the URL) and then nothing but errors.
  *
@@ -32,6 +33,7 @@ import { banksForModel } from '../src/wing/banks.ts'
 import { compactBankColumn, COMPACT_BUTTON_COUNT } from '../src/wing/compact.ts'
 import { parseModel } from '../src/wing/info.ts'
 import { PALETTE } from '../src/wing/palette.ts'
+import { snapshotValues } from './fake-wing-web/snapshot.ts'
 
 const { values: flags } = parseArgs({
 	options: {
@@ -63,38 +65,6 @@ const ENCODER_PATH = /^\/\$ctl\/user\/[^/]+\/[1-4]\/enc$/
 /** Batches a burst of Sets into one message to the browsers. */
 const FLUSH_DELAY_MS = 50
 
-interface SnapshotPart {
-	mode?: string
-	name?: string
-}
-
-/**
- * The custom control values in a WING snapshot (.snap, JSON): `ce_data.user.<bank>.<column>` with `led`, `col` and
- * `enc`/`bu`/`bd` each with `mode` and `name`. Banks are 1..16 (full console and Rack) and U1..U4, D1..D4, MM
- * (Compact); only those this model has are kept, and only paths the fake already knows, so its state keeps its shape.
- */
-function snapshotValues(json: string): Record<string, string> {
-	const user = (JSON.parse(json) as { ce_data?: { user?: Record<string, unknown> } }).ce_data?.user ?? {}
-	const values: Record<string, string> = {}
-	const known = (path: string) => path in initialValues
-	for (const bank of banks.map((b) => b.id)) {
-		const columns = user[bank] as Record<string, Record<string, unknown>> | undefined
-		if (!columns) continue
-		for (const [column, control] of Object.entries(columns)) {
-			const base = `${USER_PREFIX}${bank}/${column}`
-			if (typeof control.led === 'boolean') values[`${base}/led`] = control.led ? '1' : '0'
-			if (typeof control.col === 'number') values[`${base}/col`] = String(control.col)
-			for (const part of ['enc', 'bu', 'bd']) {
-				const p = control[part] as SnapshotPart | undefined
-				if (!p) continue
-				if (p.mode !== undefined) values[`${base}/${part}/mode`] = p.mode
-				if (p.name !== undefined) values[`${base}/${part}/name`] = p.name
-			}
-		}
-	}
-	return Object.fromEntries(Object.entries(values).filter(([path]) => known(path)))
-}
-
 interface CompactButton {
 	/** 1..16, left to right, then top to bottom, as the console's display numbers its entries */
 	number: number
@@ -120,7 +90,15 @@ function compactLayout(): Record<string, CompactButton[]> {
 
 const initialValues = fakeInitialValues(modelString)
 if (model === 'compact') initialValues[CSCMODE_PATH] = 'USER'
-if (flags.snapshot) Object.assign(initialValues, snapshotValues(fs.readFileSync(flags.snapshot, 'utf8')))
+if (flags.snapshot) {
+	const values = snapshotValues(
+		fs.readFileSync(flags.snapshot, 'utf8'),
+		banks.map((b) => b.id),
+		(path) => path in initialValues,
+		(message) => console.warn(message),
+	)
+	Object.assign(initialValues, values)
+}
 const wing = new FakeWing(modelString, initialValues, flags.serial ?? `S${flags.port}`)
 let lastSubscribe = 0
 /**
