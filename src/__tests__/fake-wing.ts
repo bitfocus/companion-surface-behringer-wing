@@ -17,9 +17,11 @@ export class FakeWing {
 	onSubscribe: ((holder: { address: string; port: number }) => void) | null = null
 
 	readonly model: string
+	readonly serial: string
 
-	constructor(model = 'wing-compact', initial: Record<string, string> = {}) {
+	constructor(model = 'wing-compact', initial: Record<string, string> = {}, serial = 'S0001') {
 		this.model = model
+		this.serial = serial
 		for (const [k, v] of Object.entries(initial)) this.values.set(k, v)
 	}
 
@@ -86,7 +88,7 @@ export class FakeWing {
 		const sender = { address: from.address, port: from.port }
 		if (address === '/?') {
 			this.#send(
-				{ address: '/*', args: [{ type: 's', value: `WING,127.0.0.1,FAKE,${this.model},S0001,3.1.1` }] },
+				{ address: '/*', args: [{ type: 's', value: `WING,127.0.0.1,FAKE,${this.model},${this.serial},3.1.1` }] },
 				sender,
 			)
 			return
