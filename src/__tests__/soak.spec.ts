@@ -559,6 +559,8 @@ interface RunResult {
 	values: Map<string, string>
 	/** How many key downs Companion got */
 	keyDowns: number
+	/** Every Set the WING got, as `path=value` */
+	sets: string[]
 	stats: string
 	violations: Violation[]
 	log: string[]
@@ -909,6 +911,7 @@ export async function run(
 	return {
 		values: new Map(wing.values),
 		keyDowns: host.keyDowns,
+		sets: wing.received.filter((m) => m.args.length > 0).map((m) => `${m.address}=${m.args[0].value}`),
 		violations,
 		log: [...log, ...host.log.slice(-Number(process.env.SOAK_HOSTLOG ?? 40))],
 		stats: `opened=${host.opened} refused=${host.refused} sets=${wing.received.filter((m) => m.args.length > 0).length} pageSteps=${host.log.length}`,
@@ -1308,6 +1311,24 @@ describe('soak findings', () => {
 		expect(messages(violations)).toEqual([])
 	})
 
+	it("F8: page changes not allowed, Companion moves off the page: PAGE LOCK? and the labels of Companion's page", async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Page 1', color: RED } }, 2: { 'bu-1': { text: 'Page 2', color: RED } } },
+			{ wing: { '/$ctl/user/sel': '1' }, canChangePage: false },
+		)
+		const { violations, sets } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'jump', page: 2 },
+			{ t: 'settle' },
+			{ t: 'settle' },
+		])
+		expect(sets).toContain('/$ctl/user/1/1/bu/name=PAGE LOCK?')
+		expect(messages(violations)).toEqual([])
+	})
+
 	it('F9: the start scan ends on the page it started from (home): no PAGE LOCK?, and page changes are followed', async () => {
 		fakeTime()
 		// Scan: page 1 (layer 1), then page 5 (the Home layer, where the connection starts), which is the target
@@ -1323,6 +1344,25 @@ describe('soak findings', () => {
 			{ t: 'jump', page: 21 },
 			{ t: 'settle' },
 		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it("F8b: Compact, page changes not allowed: PAGE LOCK? and the labels of Companion's page", async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'compact',
+			{
+				compactUser: true,
+				compactUserFirstPage: 11,
+				compactUserLastPage: 0,
+				compactWingPage: false,
+				compactPageButtons: 'none',
+			},
+			{ 11: { b1: { text: 'P11', color: RED } }, 20: { b1: { text: 'P20', color: RED } } },
+			{ wing: { '/$ctl/cfg/cscmode': 'USER' }, startPage: 20, canChangePage: false },
+		)
+		const { violations, sets } = await run(s, [{ t: 'settle' }, { t: 'settle' }])
+		expect(sets).toContain('/$ctl/user/U1/1/bu/name=PAGE LOCK?')
 		expect(messages(violations)).toEqual([])
 	})
 

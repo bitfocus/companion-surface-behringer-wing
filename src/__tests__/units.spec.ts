@@ -342,6 +342,26 @@ describe('PageFollower', () => {
 		expect(follower.pageToShow).toBe(10)
 	})
 
+	it('warns when a step does not land, without waiting for another draw', () => {
+		const { follower, stuck, advance } = setup(10)
+		follower.onDraw(1)
+		follower.onViewChanged(0)
+		advance(1400)
+		expect(stuck()).toBe(0)
+		advance(200)
+		expect(stuck()).toBe(1)
+		expect(follower.pageToShow).toBe(1)
+	})
+
+	it('does not warn when a step lands', () => {
+		const { follower, stuck, advance } = setup(10)
+		follower.onDraw(1)
+		follower.onViewChanged(0)
+		follower.onDraw(10)
+		advance(6000)
+		expect(stuck()).toBe(0)
+	})
+
 	it('does not count a step that landed as stuck when Companion moves the surface after it settles', () => {
 		const { follower, steps, stuck, advance } = setup(10)
 		follower.onDraw(10)
