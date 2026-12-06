@@ -911,6 +911,7 @@ describe('WingSurface on a fake WING Compact, flipping from a full page to an em
 			model: 'compact',
 			address: '127.0.0.1',
 			oscPort: wing.port,
+			...BEFORE_DEFAULTS,
 			compactOnlyUsed,
 		})
 		const console_ = new WingConsole(config, (_config, client) => new OscSubscriptionSource(client))
