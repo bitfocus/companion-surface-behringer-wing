@@ -1163,7 +1163,9 @@ describe('parseSetList', () => {
 	})
 
 	it('skips a named set it cannot read, naming the whole entry, and one whose name is only numbers', () => {
-		expect(parseSetList('Opener, Headliner 0-3, Encore 25-21, 11-15 21-25, 1-2-3, Opener 11-15, Headliner 14-18')).toEqual({
+		expect(
+			parseSetList('Opener, Headliner 0-3, Encore 25-21, 11-15 21-25, 1-2-3, Opener 11-15, Headliner 14-18'),
+		).toEqual({
 			sets: [{ name: 'Opener', first: 11, last: 15 }],
 			ignored: [
 				{ set: 'Opener', reason: 'unreadable' },
