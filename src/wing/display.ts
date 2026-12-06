@@ -26,13 +26,18 @@ export function toWingName(text: string | undefined): string {
 
 /**
  * A page button's WING label, and whether it goes anywhere from `page`. The label names the page the button goes
- * to, counting the mode's pages from 1: `< PAGE 2` and `PAGE 4 >`. A button that goes nowhere (before the first
- * page without a limit, at a limit without wrapping, or in a range of one page) has an empty label. ASCII until
- * console check C13 shows whether arrows work.
+ * to, counting the mode's pages from 1: `< PAGE 2` and `PAGE 4 >`. On home, forward names the act it goes back to.
+ * A button that goes nowhere (before the first page without a limit, at a limit without wrapping, or in a range of
+ * one page) has an empty label. ASCII until console check C13 shows whether arrows work.
  */
 export function pageButtonDisplay(forward: boolean, page: number, range: PageRange): { text: string; goes: boolean } {
+	if (page === range.home) {
+		if (!forward) return { text: '', goes: false }
+		return { text: range.act === undefined ? 'USER >' : `ACT ${range.act} >`, goes: true }
+	}
 	const to = stepPage(page, forward, range)
 	if (to === page) return { text: '', goes: false }
+	if (to === range.home) return { text: '< HOME', goes: true }
 	if (to === WING_PAGE) return { text: forward ? 'WING >' : '< WING', goes: true }
 	const number = to - range.first + 1
 	return { text: forward ? `PAGE ${number} >` : `< PAGE ${number}`, goes: true }
