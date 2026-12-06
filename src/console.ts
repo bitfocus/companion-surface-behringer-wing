@@ -272,13 +272,15 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.emit('viewChanged', index)
 	}
 
-	/** Turns the LEDs of the shown view off but keeps the labels. */
+	/** Turns the LEDs of the shown view off but keeps the labels, and the controls taken over until the next draw. */
 	blank(): void {
 		const view = this.#activeView === null ? null : this.#views[this.#activeView]
 		for (const bank of view?.banks ?? []) {
 			for (let column = 1; column <= COLUMN_COUNT; column++) {
-				for (const part of bank.parts)
+				for (const part of bank.parts) {
 					this.#display.set(partPath(bank, column, part), { text: undefined, color: undefined })
+					this.#awaitingDraw.add(partPath(bank, column, part))
+				}
 				this.#writeColumn(bank, column, { names: false, colors: this.#colorsDrawn(bank, column) })
 			}
 		}

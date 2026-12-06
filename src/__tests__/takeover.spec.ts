@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WingConsole } from '../console.js'
 import type { TakeBack } from '../takeback.js'
 import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import type { View } from '../wing/banks.js'
-import { fakeInitialValues, FakeWing } from './fake-wing.js'
+import { compactBankValues, fakeInitialValues, FakeWing } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
 	const start = performance.now()
@@ -136,6 +136,58 @@ describe('WingConsole on a fake full WING: takes over and gives back', () => {
 		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
 		await new Promise((r) => setTimeout(r, 300))
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
+	})
+})
+
+describe('WingConsole on a fake Compact: takes over only used buttons', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	let views: View[]
+
+	beforeEach(async () => {
+		wing = new FakeWing('wing-compact', {
+			...compactBankValues('U1'),
+			...compactBankValues('U2'),
+			...compactBankValues('U3'),
+			...compactBankValues('U4'),
+			'/$ctl/cfg/cscmode': 'USER',
+		})
+		await wing.start()
+		let ready: View[] | null = null
+		console_ = new WingConsole(
+			{
+				...DEFAULT_CONNECTION_CONFIG,
+				model: 'compact',
+				address: '127.0.0.1',
+				oscPort: wing.port,
+				views: ['U'],
+				compactWingPage: false,
+				compactOnlyUsed: true,
+			},
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', (_info, v) => (ready = v))
+		console_.start()
+		await waitFor(() => ready !== null)
+		views = ready!
+	})
+
+	afterEach(async () => {
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('keeps its buttons when Companion blanks the surface and a live setting then changes', async () => {
+		const u1 = views[0].banks[0]
+		console_.draw(u1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/name') === 'Go')
+		console_.blank()
+		await waitFor(() => wing.values.get('/$ctl/user/U1/1/led') === '0')
+		// Any live setting change (here Wrap around) reconciles the takeovers
+		console_.updateConfig({ ...console_.config, compactWrap: !console_.config.compactWrap })
+		await new Promise((r) => setTimeout(r, 200))
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Go')
 	})
 })
 
