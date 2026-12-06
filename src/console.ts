@@ -215,6 +215,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#display.set(partPath(bank, column, part), display)
 		this.#awaitingDraw.delete(partPath(bank, column, part))
 		this.#drawOptions.set(partPath(bank, column, part), { names: options.names, colors: options.colors })
+		this.#forgetUnwritten(bank, column, part, options)
 		const control = this.#takesOverControlByControl ? this.#claims?.control(bank, column, part) : undefined
 		if (control) {
 			const used = this.#isUsed(control) === true
@@ -278,7 +279,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			for (let column = 1; column <= COLUMN_COUNT; column++) {
 				for (const part of bank.parts)
 					this.#display.set(partPath(bank, column, part), { text: undefined, color: undefined })
-				this.#writeColumn(bank, column, { names: false, colors: true })
+				this.#writeColumn(bank, column, { names: false, colors: this.#colorsDrawn(bank, column) })
 			}
 		}
 	}
@@ -373,7 +374,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const banks = views.flatMap((v) => v.banks)
 		// After a reconnect the same claims go on, so they keep the originals and know what was taken over
 		if (!this.#claims || this.#views.map((v) => v.id).join() !== views.map((v) => v.id).join()) {
-			this.#claims = new ControlClaims(this.#client, banks, this.config.midiChannel)
+			this.#claims = new ControlClaims(this.#client, banks, this.config.midiChannel, (control) =>
+				this.#drawOptionsOf(control.bank, control.column, control.part),
+			)
 		}
 		this.#views = views
 		this.#activeView = null
@@ -560,6 +563,23 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	#drawOptionsOf(bank: Bank, column: number, part: ControlPart): DrawOptions {
 		return this.#drawOptions.get(partPath(bank, column, part)) ?? { names: false, colors: false }
+	}
+
+	#colorsDrawn(bank: Bank, column: number): boolean {
+		const source = colorSource(this.#claims?.takenParts(bank, column) ?? [])
+		return source !== undefined && this.#drawOptionsOf(bank, column, source).colors
+	}
+
+	/** A label or colour Companion no longer writes is no longer defended, and is written again once it does. */
+	#forgetUnwritten(bank: Bank, column: number, part: ControlPart, options: DrawOptions): void {
+		const written = this.#written.get(columnPath(bank, column))
+		const warning = this.#takeBacks.warningParts(bank, column)
+		if (!written || warning) return
+		if (!options.names) delete written.names[part]
+		if (!options.colors && colorSource(this.#claims?.takenParts(bank, column) ?? []) === part) {
+			delete written.col
+			delete written.led
+		}
 	}
 
 	/** Lets its encoder and the native source follow a changed mode. */

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WingConsole } from '../console.js'
+import type { TakeBack } from '../takeback.js'
 import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import type { View } from '../wing/banks.js'
@@ -88,5 +89,129 @@ describe('WingConsole on a fake full WING: takes over and gives back', () => {
 		await new Promise((r) => setTimeout(r, 100))
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
 		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual([])
+	})
+
+	it('stops defending its label once "Write button text as WING labels" is off', async () => {
+		await connect()
+		const takenBack: TakeBack[] = []
+		console_.on('takenBack', (t) => takenBack.push(t))
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		// The user unticks the label setting; Companion redraws the button
+		console_.draw(layer1, 1, 'bu', go, { names: false, colors: true })
+		await new Promise((r) => setTimeout(r, 50))
+		// The engineer now names the control; Companion no longer writes labels, so this is not Companion's to undo
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
+		await new Promise((r) => setTimeout(r, 300))
+		expect(takenBack).toEqual([])
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
+	})
+
+	it('stops defending its colour once "Write button colours to the WING" is off', async () => {
+		await connect()
+		const takenBack: TakeBack[] = []
+		console_.on('takenBack', (t) => takenBack.push(t))
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '9')
+		console_.draw(layer1, 1, 'bu', go, { names: true, colors: false })
+		await new Promise((r) => setTimeout(r, 50))
+		wing.consoleSet('/$ctl/user/1/1/col', '5')
+		await new Promise((r) => setTimeout(r, 300))
+		expect(takenBack).toEqual([])
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
+	})
+})
+
+describe('WingConsole: takeover edge cases', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	let views: View[]
+
+	async function connect(
+		initial: Record<string, string> = fakeInitialValues('ngc-full'),
+		config: Partial<typeof DEFAULT_CONNECTION_CONFIG> = {},
+	) {
+		wing = new FakeWing(config.model === 'compact' ? 'wing-compact' : 'ngc-full', initial)
+		await wing.start()
+		let ready: View[] | null = null
+		console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'], ...config },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', (_info, v) => (ready = v))
+		console_.start()
+		await waitFor(() => ready !== null && wing.holder !== null)
+		views = ready!
+	}
+
+	afterEach(async () => {
+		vi.useRealTimers()
+		await console_.stop()
+		wing.stop()
+	})
+
+	it("with labels and colours off, giving back keeps the engineer's later label and colour", async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		const off = { names: false, colors: false }
+		console_.draw(layer1, 1, 'bu', go, off)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP')
+		// Companion writes neither, so the engineer may change both while Companion uses the button
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
+		wing.consoleSet('/$ctl/user/1/1/col', '5')
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
+		console_.draw(layer1, 1, 'bu', empty, off)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		await new Promise((r) => setTimeout(r, 100))
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
+	})
+
+	it("closing restores an engineer's own MIDI CC control: its name, channel and CC", async () => {
+		await connect({
+			...fakeInitialValues('ngc-full'),
+			'/$ctl/user/1/1/bu/mode': 'MIDICCP',
+			'/$ctl/user/1/1/bu/name': 'DAW PLAY',
+			'/$ctl/user/1/1/bu/ch': '3',
+			'/$ctl/user/1/1/bu/cc': '20',
+		})
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await console_.stop()
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('DAW PLAY')
+		expect(wing.values.get('/$ctl/user/1/1/bu/ch')).toBe('3')
+		expect(wing.values.get('/$ctl/user/1/1/bu/cc')).toBe('20')
+	})
+
+	it("closing keeps the engineer's name and LED on a control taken over without labels or colours", async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		// As the start scan takes over a layer that is not shown
+		console_.draw(layer1, 1, 'bu', go, { names: false, colors: false })
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP')
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Mine')
+		wing.consoleSet('/$ctl/user/1/1/led', '1')
+		await new Promise((r) => setTimeout(r, 300))
+		await console_.stop()
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Mine')
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
+	})
+
+	it("a blank leaves the WING's colour alone when Write button colours is off", async () => {
+		await connect()
+		await waitFor(() => console_.activeView === 0)
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, { names: true, colors: false })
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		console_.blank()
+		await new Promise((r) => setTimeout(r, 200))
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('3')
+		expect(wing.setsTo('/$ctl/user/1/1/col')).toEqual([])
 	})
 })

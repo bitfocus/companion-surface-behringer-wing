@@ -2,6 +2,7 @@ import { createModuleLogger } from '@companion-surface/base'
 import { columnPath, COLUMN_COUNT, partPath, type Bank, type ControlPart } from './wing/banks.js'
 import { ENCODER_CENTRE } from './events/decoder.js'
 import type { WingOscClient } from './wing/osc-client.js'
+import type { DrawOptions } from './takeback.js'
 
 /** MIDI CC, push (WRP p.130) */
 export const BUTTON_MODE = 'MIDICCP'
@@ -66,6 +67,7 @@ const logger = createModuleLogger('Claims')
 export class ControlClaims {
 	readonly #client: WingOscClient
 	readonly #midiChannel: number
+	readonly #writes: (control: ClaimedControl) => DrawOptions
 	readonly #controls: ClaimedControl[] = []
 	readonly #byPath = new Map<string, ClaimedControl>()
 	readonly #taken = new Set<string>()
@@ -76,9 +78,16 @@ export class ControlClaims {
 	readonly #originalParts = new Map<string, OriginalPart>()
 	readonly #originalColumns = new Map<string, OriginalColumn>()
 
-	constructor(client: WingOscClient, banks: readonly Bank[], midiChannel: number) {
+	/** `writes`: whether Companion writes the control's label and its column's colour; only those are restored. */
+	constructor(
+		client: WingOscClient,
+		banks: readonly Bank[],
+		midiChannel: number,
+		writes: (control: ClaimedControl) => DrawOptions,
+	) {
 		this.#client = client
 		this.#midiChannel = midiChannel
+		this.#writes = writes
 
 		let cc = 0
 		for (const bank of banks) {
@@ -222,6 +231,7 @@ export class ControlClaims {
 		this.#taken.delete(control.path)
 		const original = this.#originalParts.get(control.path)
 		this.#originalParts.delete(control.path)
+		const writes = this.#writes(control)
 		if (original) {
 			if (original.mode !== undefined) this.#client.set(`${control.path}/mode`, original.mode)
 			if (original.midi) {
@@ -229,15 +239,15 @@ export class ControlClaims {
 					if (value !== undefined) this.#client.set(`${control.path}/${key}`, value)
 				}
 			}
-			if (original.name !== undefined) this.#client.set(`${control.path}/name`, original.name)
+			if (writes.names && original.name !== undefined) this.#client.set(`${control.path}/name`, original.name)
 		}
 		if (this.isColumnTaken(control.bank, control.column)) return
 
 		const column = columnPath(control.bank, control.column)
 		const originalColumn = this.#originalColumns.get(column)
 		this.#originalColumns.delete(column)
-		if (originalColumn?.led !== undefined) this.#client.set(`${column}/led`, originalColumn.led)
-		if (originalColumn?.col !== undefined) this.#client.set(`${column}/col`, originalColumn.col)
+		if (writes.colors && originalColumn?.led !== undefined) this.#client.set(`${column}/led`, originalColumn.led)
+		if (writes.colors && originalColumn?.col !== undefined) this.#client.set(`${column}/col`, originalColumn.col)
 		logger.debug(`Gave back ${control.path}`)
 	}
 
