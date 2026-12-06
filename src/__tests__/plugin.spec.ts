@@ -22,7 +22,7 @@ describe('openSurface', () => {
 			{} as SurfaceContext,
 		)
 		expect(result.surface.productName).toBe('Behringer WING Compact')
-		expect(result.registerProps.surfaceLayout.controls['b5']).toEqual({ row: 1, column: 0 })
+		expect(result.registerProps.surfaceLayout.controls['b3']).toEqual({ row: 1, column: 0 })
 	})
 
 	it('uses the layer grid for a WING Rack: encoders on row 0', async () => {
