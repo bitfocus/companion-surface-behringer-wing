@@ -87,6 +87,24 @@ interface ColumnWritten {
 	color?: number
 }
 
+/** What Companion writes of a control: its label, and the colour and LED of its column. As last drawn. */
+interface DrawOptions {
+	names: boolean
+	colors: boolean
+}
+
+/**
+ * What a warning column goes back to where Companion does not write: what the WING showed before the warning.
+ * Companion's own label and colour are written from its draws instead.
+ */
+interface WarningRestore {
+	/** The controls that showed the warning */
+	parts: Set<ControlPart>
+	names: Partial<Record<ControlPart, string>>
+	col?: string
+	led?: string
+}
+
 /**
  * One WING: the OSC client, the event source, the claimed views, which view the console shows, and the display
  * state of every column.
@@ -101,6 +119,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	readonly #decoder: ControlInputDecoder
 	readonly #display = new Map<string, PartDisplay>()
 	readonly #written = new Map<string, ColumnWritten>()
+	/** By part path: whether the last draw of the control wrote its label and colour (the surface's settings) */
+	readonly #drawOptions = new Map<string, DrawOptions>()
+	/** By column path, while the column warns */
+	readonly #restores = new Map<string, WarningRestore>()
 	#listener: InputListener | null = null
 
 	#claims: ControlClaims | null = null
@@ -223,12 +245,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	): void {
 		if (this.#stopped) return
 		this.#display.set(partPath(bank, column, part), display)
+		this.#drawOptions.set(partPath(bank, column, part), { names: options.names, colors: options.colors })
 		const control = this.#takeOnUse ? this.#claims?.control(bank, column, part) : undefined
 		if (control) {
 			const used = isUsedDisplay(display)
-			// The last warning control given back ends its column's warning; the rest shows Companion's again
-			const force = !used && this.#warnings.release(bank, column, part)
-			this.#use(control, used, { ...options, force })
+			// The last warning control given back ends its column's warning
+			const ended = !used && this.#warnings.release(bank, column, part)
+			this.#use(control, used, options, ended)
 			return
 		}
 		this.#writeColumn(bank, column, options)
@@ -307,7 +330,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#views = views
 		this.#activeView = null
 		this.#decoder.reset()
-		this.#warnings.stopAll()
+		this.#stopWarnings()
 		this.#written.clear()
 		this.#claimedValPaths = new Set()
 		this.#settingPaths = new Map()
@@ -342,7 +365,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#views = []
 		this.#activeView = null
 		this.#decoder.reset()
-		this.#warnings.stopAll()
+		this.#stopWarnings()
 		this.#written.clear()
 	}
 
@@ -364,7 +387,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#onLost(): void {
 		if (this.#stopped) return // stop() already closed the surface
 		this.#clearTimers()
-		this.#warnings.stopAll()
+		this.#stopWarnings()
 		this.#takeBackLog.stop()
 		// Release anything held, so Companion does not keep a button pressed forever
 		for (const ref of this.#decoder.heldControls()) this.#listener?.onInput({ type: 'up', ref })
@@ -380,7 +403,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	}
 
 	/** Take a control over or give it back, then write its column when that is done. */
-	#use(control: ClaimedControl, used: boolean, options: { names: boolean; colors: boolean; force?: boolean }): void {
+	#use(control: ClaimedControl, used: boolean, options: DrawOptions, warningEnded: boolean): void {
 		const claims = this.#claims
 		if (!claims) return
 		claims
@@ -391,6 +414,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 				const path = columnPath(control.bank, control.column)
 				if (!claims.isTaken(control)) delete this.#written.get(path)?.names[control.part]
 				if (!claims.isColumnTaken(control.bank, control.column)) this.#written.delete(path)
+				if (warningEnded) this.#endWarning(control.bank, control.column)
 				this.#writeColumn(control.bank, control.column, options)
 			})
 			.catch((e) => this.#logger.warn(`Taking over ${control.path} failed: ${e}`))
@@ -524,6 +548,12 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}
 		if (changed.length === 0) return
 
+		const taken = bank.parts.filter((part) => {
+			const control = claims.control(bank, column, part)
+			return control !== undefined && claims.isTaken(control)
+		})
+		const restore = await this.#warningRestore(bank, column, taken, changedParts(taken, changed), found, edit)
+		if (this.#stopped || claims !== this.#claims) return
 		if (!(await claims.takeBack(bank, column, edit))) return
 		if (this.#stopped || claims !== this.#claims) return
 		const parts = bank.parts.filter((part) => {
@@ -531,8 +561,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			return control !== undefined && claims.isTaken(control)
 		})
 		// The warning's label and colour are written here, never through the claims, so they are not originals
+		this.#restores.set(path, restore)
 		this.#warnings.start(bank, column, changedParts(parts, changed))
-		this.#writeColumn(bank, column, { names: true, colors: true, force: true })
+		this.#writeWarning(bank, column)
 		if (changed.some((s) => s.endsWith('/mode'))) {
 			if (edit.parts.enc?.mode !== undefined) this.#decoder.setEncoderValue(`${path}/enc/val`, ENCODER_CENTRE)
 			// A recall recreates the `val` nodes: let the native source resolve their ids again
@@ -542,13 +573,132 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.emit('takenBack', { bank, column, parts, settings: changed, foundBy })
 	}
 
-	/** A warning ran out: write Companion's label, colour and LED again. */
+	/** What the last draw of a control wrote: nothing when it was not drawn. */
+	#drawOptionsOf(bank: Bank, column: number, part: ControlPart): DrawOptions {
+		return this.#drawOptions.get(partPath(bank, column, part)) ?? { names: false, colors: false }
+	}
+
+	/**
+	 * What a column is to show again after the warning, where Companion does not write its label or colour: what
+	 * the WING shows now. A value the WING changed is the one found; one Companion never wrote is read, and is the
+	 * engineer's, so it is added to the edit as an original. A column already warning keeps what it had before.
+	 */
+	async #warningRestore(
+		bank: Bank,
+		column: number,
+		taken: readonly ControlPart[],
+		warned: readonly ControlPart[],
+		found: ReadonlyMap<ColumnSetting, string>,
+		edit: WingEdit,
+	): Promise<WarningRestore> {
+		const path = columnPath(bank, column)
+		const running = this.#restores.get(path)
+		const written = this.#written.get(path)
+		const restore: WarningRestore = {
+			parts: new Set([...(running?.parts ?? []), ...warned]),
+			names: { ...running?.names },
+			col: running?.col,
+			led: running?.led,
+		}
+		const toRead: ColumnSetting[] = []
+		for (const part of warned) {
+			if (this.#drawOptionsOf(bank, column, part).names) continue
+			const changed = found.get(`${part}/name`)
+			if (changed !== undefined) restore.names[part] = changed
+			else if (running?.parts.has(part)) continue
+			else if (written?.names[part] !== undefined) restore.names[part] = written.names[part]
+			else toRead.push(`${part}/name`)
+		}
+		const source = COLOR_ORDER.find((part) => taken.includes(part))
+		if (source && !this.#drawOptionsOf(bank, column, source).colors) {
+			for (const setting of ['col', 'led'] as const) {
+				const changed = found.get(setting)
+				const before = written?.[setting]
+				if (changed !== undefined) restore[setting] = changed
+				else if (running) continue
+				else if (before !== undefined) restore[setting] = String(before)
+				else toRead.push(setting)
+			}
+		}
+
+		const values = await Promise.all(toRead.map(async (setting) => this.#client.get(`${path}/${setting}`)))
+		toRead.forEach((setting, i) => {
+			const value = values[i]
+			if (value === undefined) return
+			if (setting === 'col' || setting === 'led') {
+				restore[setting] = value
+				edit[setting] = value
+			} else {
+				const part = setting.split('/')[0] as ControlPart
+				restore.names[part] = value
+				edit.parts[part] = { ...edit.parts[part], name: value }
+			}
+		})
+		return restore
+	}
+
+	/** Show the warning's label on the controls that warn, and its red on the column. The LED is the blink's. */
+	#writeWarning(bank: Bank, column: number): void {
+		const parts = this.#warnings.parts(bank, column)
+		if (!parts || !this.#client.isConnected) return
+		const path = columnPath(bank, column)
+		const written = this.#written.get(path) ?? { names: {} }
+		this.#written.set(path, written)
+		for (const part of parts) {
+			written.names[part] = WARNING_NAME
+			this.#client.set(`${path}/${part}/name`, WARNING_NAME)
+		}
+		written.col = WARNING_COLOR
+		this.#client.set(`${path}/col`, String(WARNING_COLOR))
+	}
+
+	/** End every warning without writing anything: the connection was lost, or another console answered. */
+	#stopWarnings(): void {
+		this.#warnings.stopAll()
+		this.#restores.clear()
+	}
+
+	/**
+	 * A warning ended: write Companion's label, colour and LED again where its last draw wrote them, and put back
+	 * what the WING showed before the warning where it did not.
+	 */
 	#endWarning(bank: Bank, column: number): void {
+		const path = columnPath(bank, column)
+		const restore = this.#restores.get(path)
+		this.#restores.delete(path)
 		// This writes what was taken back once more: a WING that does not keep it reports the same value again
 		const now = Date.now()
-		const path = `${columnPath(bank, column)}/`
-		for (const [settingPath, recent] of this.#recentTakeBacks) if (settingPath.startsWith(path)) recent.at = now
-		this.#writeColumn(bank, column, { names: true, colors: true, force: true })
+		for (const [settingPath, recent] of this.#recentTakeBacks) {
+			if (settingPath.startsWith(`${path}/`)) recent.at = now
+		}
+		const claims = this.#claims
+		if (!claims?.isColumnTaken(bank, column) || !this.#client.isConnected) return
+		const taken = bank.parts.filter((part) => {
+			const control = claims.control(bank, column, part)
+			return control !== undefined && claims.isTaken(control)
+		})
+		const parts = taken.filter((part) => restore?.parts.has(part) ?? true)
+		const companionNames = parts.filter((part) => this.#drawOptionsOf(bank, column, part).names)
+		const source = COLOR_ORDER.find((part) => taken.includes(part))
+		const companionColors = source !== undefined && this.#drawOptionsOf(bank, column, source).colors
+		this.#writeColumn(bank, column, { names: true, colors: companionColors, force: true, parts: companionNames })
+
+		const written = this.#written.get(path)
+		for (const part of parts) {
+			if (companionNames.includes(part)) continue
+			// Not Companion's: no longer defended
+			if (written) delete written.names[part]
+			const name = restore?.names[part]
+			if (name !== undefined) this.#client.set(`${path}/${part}/name`, name)
+		}
+		if (!companionColors) {
+			if (written) {
+				delete written.col
+				delete written.led
+			}
+			if (restore?.col !== undefined) this.#client.set(`${path}/col`, restore.col)
+			if (restore?.led !== undefined) this.#client.set(`${path}/led`, restore.led)
+		}
 	}
 
 	/**
@@ -607,10 +757,15 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	}
 
 	/**
-	 * `force`: write even what was written before, because the WING changed it. A column showing the take-back
+	 * `force`: write even what was written before, because the WING changed it. `parts`: write only these labels.
+	 * A column showing the take-back
 	 * warning gets the warning's label and red instead, and its LED is left to the blink.
 	 */
-	#writeColumn(bank: Bank, column: number, options: { names: boolean; colors: boolean; force?: boolean }): void {
+	#writeColumn(
+		bank: Bank,
+		column: number,
+		options: DrawOptions & { force?: boolean; parts?: readonly ControlPart[] },
+	): void {
 		if (!this.#client.isConnected) return
 		const claims = this.#claims
 		// A column with no control taken over is the engineer's, and so is a control that is not taken over
@@ -626,6 +781,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const warning = this.#warnings.parts(bank, column)
 		if (options.names) {
 			for (const part of taken) {
+				if (options.parts && !options.parts.includes(part)) continue
 				const name = warning?.has(part)
 					? WARNING_NAME
 					: toWingName(this.#display.get(partPath(bank, column, part))?.text)

@@ -746,7 +746,7 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 	const COL = '/$ctl/user/1/1/col'
 	const LED = '/$ctl/user/1/1/led'
 
-	async function connect(options: { echo?: boolean } = {}) {
+	async function connect(options: { echo?: boolean; draw?: { names: boolean; colors: boolean } } = {}) {
 		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
 		wing.echoRemoteSets = options.echo ?? false
 		await wing.start()
@@ -759,8 +759,9 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		console_.start()
 		await waitFor(() => ready !== null && wing.holder !== null)
 		layer1 = ready![0].banks[0]
-		console_.draw(layer1, 1, 'bu', go, opts)
-		await waitFor(() => wing.values.get(COL) === '5')
+		console_.draw(layer1, 1, 'bu', go, options.draw ?? opts)
+		if (options.draw?.colors === false) await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP')
+		else await waitFor(() => wing.values.get(COL) === '5')
 	}
 
 	beforeEach(() => {
@@ -834,6 +835,41 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		expect(wing.values.get(NAME)).toBe('Talk')
 		expect(wing.values.get(COL)).toBe('3')
 		expect(wing.values.get(LED)).toBe('0')
+	})
+
+	it("warns with labels and colours off too, then leaves the WING's label, colour and LED, never Companion's", async () => {
+		await connect({ draw: { names: false, colors: false } })
+		// A snapshot recall changes the label and the mode; the label is not Companion's, so only the mode counts
+		wing.values.set(NAME, 'Recalled')
+		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
+		await waitFor(() => wing.values.get(NAME) === 'COMPANION' && wing.values.get(COL) === '9')
+		await vi.advanceTimersByTimeAsync(6100)
+		await waitFor(() => wing.values.get(NAME) === 'Recalled')
+		expect(wing.values.get(COL)).toBe('3')
+		expect(wing.values.get(LED)).toBe('0')
+		expect(wing.setsTo(NAME)).toEqual(['COMPANION', 'Recalled'])
+		expect(wing.setsTo(COL)).toEqual(['9', '3'])
+		// Nothing is defended that Companion does not write
+		await console_.verifyNow()
+		await new Promise((r) => setTimeout(r, 100))
+		expect(wing.setsTo(NAME)).toEqual(['COMPANION', 'Recalled'])
+
+		// The recalled label and mode are the originals
+		console_.draw(layer1, 1, 'bu', empty, { names: false, colors: false })
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'TAP')
+		expect(wing.values.get(NAME)).toBe('Recalled')
+	})
+
+	it("warns with colours off, then writes Companion's label but leaves the WING's colour and LED", async () => {
+		await connect({ draw: { names: true, colors: false } })
+		await waitFor(() => wing.values.get(NAME) === 'Go')
+		wing.consoleSet(NAME, 'Talk')
+		await waitFor(() => wing.values.get(NAME) === 'COMPANION' && wing.values.get(COL) === '9')
+		await vi.advanceTimersByTimeAsync(6100)
+		await waitFor(() => wing.values.get(NAME) === 'Go')
+		expect(wing.values.get(COL)).toBe('3')
+		expect(wing.values.get(LED)).toBe('0')
+		expect(wing.setsTo(COL)).toEqual(['9', '3'])
 	})
 
 	it('keeps warning when another control of the column is emptied, while a warned control is still used', async () => {
