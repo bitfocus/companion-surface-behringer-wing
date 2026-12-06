@@ -75,10 +75,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	#claims: ControlClaims | null = null
 	/**
-	 * WING and Rack: a control is taken over only while Companion uses it (see `isUsedDisplay`). The Compact
-	 * takes over every control of the chosen views.
+	 * WING and Rack, and the Compact with "Take over only used buttons": a control is taken over only while
+	 * Companion uses it (see `isUsedDisplay`) or it is a page button. Else the Compact takes over every control
+	 * of the chosen views.
 	 */
 	#takeOnUse = false
+	/** By part path: the page buttons, which are the plugin's own and so always used */
+	readonly #reserved = new Set<string>()
 	/** The `…/val` paths of the controls taken over; events on any other control are ignored */
 	#claimedValPaths = new Set<string>()
 	/** Notices when what is taken over is changed on the WING, takes it back and warns */
@@ -121,9 +124,17 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	/** Apply settings that need no reconnect. Returns false if the change needs a new connection. */
 	updateConfig(config: ConnectionConfig): boolean {
 		const reconnectKey = (c: ConnectionConfig) =>
-			JSON.stringify({ ...c, startPage: 0, compactPages: {}, compactWrap: true, restoreOnClose: false })
+			JSON.stringify({
+				...c,
+				startPage: 0,
+				compactPages: {},
+				compactWrap: true,
+				restoreOnClose: false,
+				compactOnlyUsed: false,
+			})
 		if (reconnectKey(config) !== reconnectKey(this.#config)) return false
 		this.#config = config
+		this.#followCompactOnlyUsed()
 		this.emit('configChanged')
 		return true
 	}
@@ -181,16 +192,26 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/**
 	 * Called by the surface when Companion draws one of its controls. On a WING or Rack this also decides whether
-	 * the control is taken over: a used control is (originals first), an empty one is given back at once. Ignored
-	 * once stopping, so nothing is taken over again after the restore.
+	 * the control is taken over: a used control is (originals first), an empty one is given back at once. A
+	 * `reserved` control (a page button) counts as used whatever it shows. Ignored once stopping, so nothing is
+	 * taken over again after the restore.
 	 */
-	draw(bank: Bank, column: number, part: ControlPart, display: PartDisplay, options: DrawOptions): void {
+	draw(
+		bank: Bank,
+		column: number,
+		part: ControlPart,
+		display: PartDisplay,
+		options: DrawOptions,
+		reserved = false,
+	): void {
 		if (this.#stopped) return
 		this.#display.set(partPath(bank, column, part), display)
+		if (reserved) this.#reserved.add(partPath(bank, column, part))
+		else this.#reserved.delete(partPath(bank, column, part))
 		this.#drawOptions.set(partPath(bank, column, part), { names: options.names, colors: options.colors })
 		const control = this.#takeOnUse ? this.#claims?.control(bank, column, part) : undefined
 		if (control) {
-			const used = isUsedDisplay(display)
+			const used = reserved || isUsedDisplay(display)
 			// The last warning control given back ends its column's warning
 			const ended = !used && this.#takeBacks.release(bank, column, part)
 			this.#setUsed(control, used, options, ended)
@@ -273,10 +294,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#written.clear()
 		this.#claimedValPaths = new Set()
 		this.#takeBacks.follow([])
-		this.#takeOnUse = info.model !== 'compact'
+		this.#takeOnUse = info.model !== 'compact' || this.config.compactOnlyUsed
 
-		// The Compact: every control. WING and Rack: only what was taken over before a reconnect; the rest follows
-		// Companion's draws
+		// The Compact: every control, unless it takes over only what is used. Else only what was taken over before a
+		// reconnect; the rest follows Companion's draws
 		await (this.#takeOnUse ? this.#claims.claim(this.#claims.taken) : this.#claims.claim())
 		if (this.#stopped) return
 		this.#startSource()
@@ -292,6 +313,26 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}, VIEW_POLL_INTERVAL)
 
 		this.emit('ready', info, views)
+	}
+
+	/**
+	 * Compact: "Take over only used buttons" was ticked or unticked. Gives back what is not used (by the last draw
+	 * of each button, the page buttons always used), or takes every button over again. Before the console answers,
+	 * connecting applies it.
+	 */
+	#followCompactOnlyUsed(): void {
+		const claims = this.#claims
+		if (!claims || this.#client.info?.model !== 'compact' || !this.#client.isConnected) return
+		const takeOnUse = this.#config.compactOnlyUsed
+		if (takeOnUse === this.#takeOnUse) return
+		this.#takeOnUse = takeOnUse
+		for (const control of claims.controls) {
+			const { bank, column, part, path } = control
+			const display = this.#display.get(path)
+			const used = !takeOnUse || this.#reserved.has(path) || (display !== undefined && isUsedDisplay(display))
+			const ended = !used && this.#takeBacks.release(bank, column, part)
+			this.#setUsed(control, used, this.#drawOptionsOf(bank, column, part), ended)
+		}
 	}
 
 	/** Hold nothing on a console of another type: no claims to restore, and no Subscription or native connection. */

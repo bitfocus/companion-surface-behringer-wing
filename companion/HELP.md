@@ -33,8 +33,9 @@ Needs Companion 5.1 or later.
    and logs a warning.
 
 Each setting has a **?** hint that explains it. The settings you rarely need are hidden: tick **Show advanced
-settings** to see **Receive presses via**, **MIDI channel**, **Restore when closed**, **OSC port** and **Native
-port** (Native port only when presses are received via Native TCP).
+settings** to see **Receive presses via**, **MIDI channel**, **Restore when closed**, **Take over only used
+buttons** (WING Compact only), **OSC port** and **Native port** (Native port only when presses are received via
+Native TCP).
 
 If **Save** does nothing, the connection was added with an earlier version of the plugin and has no value for a
 setting added since (Companion does not fill those in). Those settings stay at their defaults, and the plugin
@@ -198,7 +199,19 @@ fit the other:
     with blank text and black, so the control stays with the engineer. Use the WING's layer selection to
     change pages instead.
 
-- WING Compact: every button of a used view is taken over, whether its Companion button is used or not.
+- WING Compact: every button of a used mode is taken over, whether its Companion button is used or not.
+  To take over only the buttons Companion uses, tick **Take over only used buttons** (under **Show advanced
+  settings**, off by default). It applies to all used modes (User, DCA, Main/Matrix), and then the Compact works
+  like the WING above:
+  - An empty Companion button leaves its WING button alone, so it keeps the engineer's function, and its presses
+    do not reach Companion.
+  - Adding a button takes it over at once; emptying one gives back its recorded settings at once.
+  - Used and empty go by the page shown: when the page changes, the buttons empty on the new page get their own
+    function back, and the used ones are taken over.
+  - The page buttons (with **Page buttons** Top or Bottom) are always taken over and labelled by the plugin,
+    even on a page where Companion has nothing in those places. With None, no button is reserved.
+  - A mode not shown on the WING is taken over when it is shown, not before.
+  - Ticking or unticking it applies at once, without a reconnect.
 - A control that is taken over is switched to **MIDI CC (push)** (buttons) or **MIDI CC** (encoders) on the
   **MIDI channel** (16 by default). This is how the WING reports a press over the network. The buttons also
   send real MIDI on that channel, so pick a channel nothing listens to.
