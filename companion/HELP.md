@@ -94,16 +94,27 @@ fit the other:
 
 ## What it changes on the console
 
-- Every button in a used bank is switched to **MIDI CC (push)** on the chosen MIDI channel (16 by default), and
-  every encoder to **MIDI CC**. This is how the WING reports a press over the network. The buttons also send
-  real MIDI on that channel, so pick a channel nothing listens to.
-- Button names, the column colour and the column LED are overwritten.
+- WING and WING Rack: a control of a chosen layer is taken over only while its Companion button is used. A
+  button is empty when its text is blank and its colour is black: an empty slot, a new untouched button or a
+  page button. An empty button leaves the WING control alone, so it keeps the engineer's function.
+  - When a button gets used, the plugin records the control's settings, then takes it over.
+  - When a button is emptied, the control gets its recorded settings back at once, even with **Restore the
+    original button settings** off. The next takeover records the settings again, so the engineer's latest
+    version is what comes back.
+  - A layer is taken over once its page has been drawn, which happens when the layer is shown on the WING.
+- WING Compact: every button of a used view is taken over, whether its Companion button is used or not.
+- A control that is taken over is switched to **MIDI CC (push)** (buttons) or **MIDI CC** (encoders) on the
+  chosen MIDI channel (16 by default). This is how the WING reports a press over the network. The buttons also
+  send real MIDI on that channel, so pick a channel nothing listens to.
+- The names of the controls taken over, and the colour and LED of their columns, are overwritten.
 - These settings are part of the WING show. A snapshot recall can undo them; the surface notices within
   10 seconds and claims the buttons again.
-- With **Restore the original button settings** on (the default), the original modes, names and colours are
-  written back when the connection is removed or Companion shuts down cleanly. After a crash they are not.
-- The WING has one colour and LED per column, not per button: the upper button's colour is used.
-  Black turns the LED off.
+- With **Restore the original button settings** on (the default), the original modes, names and colours of the
+  controls taken over are written back when the connection is removed or Companion shuts down cleanly. After a
+  crash they are not.
+- The WING has one colour and LED per column, not per button. The colour of the upper button is used if it is
+  taken over, else that of the lower button, else that of the encoder. When none of them is taken over, the
+  column keeps its own colour and LED. Black turns the LED off.
 
 ## Receiving presses
 
