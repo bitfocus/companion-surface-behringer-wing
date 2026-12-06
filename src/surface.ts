@@ -38,7 +38,9 @@ export class WingSurface implements SurfaceInstance {
 	readonly #drawn = new Map<number | undefined, Map<string, PartDisplay>>()
 	/** Held buttons, by console control, so a release goes to the button that was pressed even if the layer changed */
 	readonly #held = new Map<string, string>()
+	readonly #heldPageButtons = new Set<string>()
 	#config: SurfaceConfig = DEFAULT_SURFACE_CONFIG
+	#wingPages: string | undefined
 	#detach: (() => void) | undefined
 
 	constructor(surfaceId: string, productName: string, wing: WingConsole, grid: SurfaceGrid, context: SurfaceContext) {
@@ -71,6 +73,7 @@ export class WingSurface implements SurfaceInstance {
 		const onView = (index: number | null) => this.#onViewChanged(index)
 		const onConfig = () => {
 			this.#pages.realign()
+			this.#followWingPages()
 			this.#writePageButtons()
 		}
 		this.#console.on('lost', onLost)
@@ -122,6 +125,7 @@ export class WingSurface implements SurfaceInstance {
 
 		this.#pages.onDraw(props.pageNumber)
 		if (this.#pages.isCurrent(props.pageNumber)) this.#write(props.controlId, display)
+		this.#followWingPages()
 		this.#writePageButtons()
 	}
 
@@ -132,6 +136,16 @@ export class WingSurface implements SurfaceInstance {
 	#onViewChanged(index: number | null): void {
 		this.#pages.onViewChanged(index)
 		this.#writeKnown()
+		this.#followWingPages()
+	}
+
+	/** The draws of the page a view goes to are written first, so the console takes over by them, not an older page's. */
+	#followWingPages(): void {
+		const views = this.#console.views.flatMap((_, index) => (this.#pages.isOnWingPage(index) ? [index] : []))
+		if (views.join() === this.#wingPages) return
+		this.#wingPages = views.join()
+		this.#writeKnown()
+		this.#console.setWingPages(views)
 	}
 
 	/**
@@ -152,15 +166,16 @@ export class WingSurface implements SurfaceInstance {
 	 */
 	#writePageButtons(): void {
 		const index = this.#console.activeView
-		const page = this.#pages.targetPage
+		const page = this.#pages.shownPage
 		const view = index === null ? undefined : this.#console.views[index]
 		if (index === null || !view || page === undefined) return
 		const range = pageRangeOf(this.#console.config, index)
 		for (const button of this.#grid.pageButtons) {
 			const bank = view.banks[button.bankIndex]
 			if (!bank) continue
-			const { text, goes } = pageButtonDisplay(button.forward, page, range)
-			const display = { text, color: goes ? PAGE_BUTTON_COLOR : PAGE_BUTTON_OFF }
+			const held = this.#heldPageButtons.has(`${bank.id}/${button.column}`)
+			const { text, goes, led } = pageButtonDisplay(button.forward, page, range, held)
+			const display = { text, color: goes ? PAGE_BUTTON_COLOR : PAGE_BUTTON_OFF, led }
 			this.#console.draw(bank, button.column, 'bu', display, { names: true, colors: true }, true)
 		}
 	}
@@ -203,6 +218,7 @@ export class WingSurface implements SurfaceInstance {
 	#onInput(input: ControlInput): void {
 		const key = `${input.ref.bankId}/${input.ref.column}/${input.ref.part}`
 		if (input.type === 'up') {
+			if (this.#heldPageButtons.delete(`${input.ref.bankId}/${input.ref.column}`)) this.#writePageButtons()
 			const held = this.#held.get(key)
 			this.#held.delete(key)
 			if (held) this.#context.keyUpById(held)
@@ -220,7 +236,13 @@ export class WingSurface implements SurfaceInstance {
 		if (pageButton) {
 			// The plugin's own: a page step, not a Companion press
 			if (input.type === 'down') {
+				const page = this.#pages.shownPage
+				const range = pageRangeOf(this.#console.config, index ?? 0)
+				if (page !== undefined && pageButtonDisplay(pageButton.forward, page, range).goes) {
+					this.#heldPageButtons.add(`${input.ref.bankId}/${input.ref.column}`)
+				}
 				this.#pages.step(pageButton.forward)
+				this.#followWingPages()
 				this.#writePageButtons()
 			}
 			return
