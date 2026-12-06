@@ -4,7 +4,10 @@
  * show up live.
  *
  *   node tools/fake-wing-web.ts [--model wing-compact|ngc-full|wing-rack] [--port 2223] [--http 8080] [--host 127.0.0.1]
- *                               [--snapshot path/to/show.snap]
+ *                               [--snapshot path/to/show.snap] [--serial S0001]
+ *
+ * Companion names a WING surface after its serial, so two fakes running side by side need different ones: the
+ * default is S + the OSC port (S2223, S2224).
  *
  * `--snapshot` starts the custom controls as a WING / WING Edit snapshot file (.snap, JSON) has them: the
  * mode, name, colour and LED of every control in `ce_data.user`. Other fields of the controls are ignored.
@@ -37,6 +40,7 @@ const { values: flags } = parseArgs({
 		port: { type: 'string', default: '2223' },
 		http: { type: 'string', default: '8080' },
 		snapshot: { type: 'string' },
+		serial: { type: 'string' },
 	},
 })
 
@@ -117,7 +121,7 @@ function compactLayout(): Record<string, CompactButton[]> {
 const initialValues = fakeInitialValues(modelString)
 if (model === 'compact') initialValues[CSCMODE_PATH] = 'USER'
 if (flags.snapshot) Object.assign(initialValues, snapshotValues(fs.readFileSync(flags.snapshot, 'utf8')))
-const wing = new FakeWing(modelString, initialValues)
+const wing = new FakeWing(modelString, initialValues, flags.serial ?? `S${flags.port}`)
 let lastSubscribe = 0
 /**
  * Buttons held down in the browser. Not read from `…/val`: a claimed button's `val` is its configured press value
