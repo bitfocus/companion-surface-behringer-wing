@@ -714,6 +714,10 @@ export async function run(
 		// Companion holds no key that is not held on the WING
 		if (physicallyHeld.size === 0 && host.heldKeys.size > 0)
 			fail('stuck-key', step, `Companion still holds ${[...host.heldKeys.keys()].join(', ')}`)
+		// A control still ours and held on the WING is held in Companion
+		const heldOurs = [...physicallyHeld].filter((path) => MIDI_MODE.test(wing.values.get(`${path}/mode`) ?? ''))
+		if (heldOurs.length > 0 && host.heldKeys.size === 0)
+			fail('released-while-held', step, `Companion released ${heldOurs.join(', ')}, still held on the WING`)
 		const banks = activeBanks()
 		const shown = shownBanks()
 		if (!banks || shown.length === 0 || (banks[0] !== undefined && shown[0].id !== banks[0].id)) return
@@ -1194,6 +1198,29 @@ describe('soak findings', () => {
 			{ t: 'wait', ms: 500 },
 			{ t: 'link', up: true },
 			{ t: 'settle' },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F4: a button held through one lost keep-alive reply stays held in Companion', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{
+				wing: { '/$ctl/user/sel': '1' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'edge', bankIndex: 0, column: 1, part: 'bu', down: true },
+			{ t: 'link', up: false },
+			{ t: 'wait', ms: 2000 },
+			{ t: 'link', up: true },
+			{ t: 'settle' },
+			{ t: 'edge', bankIndex: 0, column: 1, part: 'bu', down: false },
 			{ t: 'settle' },
 		])
 		expect(messages(violations)).toEqual([])

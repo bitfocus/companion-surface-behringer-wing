@@ -90,6 +90,10 @@ export class ControlInputDecoder {
 		return parseValPath(valPath)
 	}
 
+	get heldValPaths(): string[] {
+		return [...this.#pressed]
+	}
+
 	heldControls(): ControlRef[] {
 		return [...this.#pressed].map((p) => parseValPath(p)).filter((r): r is ControlRef => r !== null)
 	}

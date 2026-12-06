@@ -6,8 +6,8 @@ import { parseInfoReply, WING_OSC_PORT, type WingInfo } from './info.js'
 /** `/?` is both the keep-alive and how we notice the console (WRP p.14), and a short network drop (`#identify`). */
 const IDENTIFY_INTERVAL_MS = 1000
 /** The console drops idle clients after 10 s. */
-const LOST_AFTER_MS = 10000
-const GET_TIMEOUT_MS = 1000
+export const LOST_AFTER_MS = 10000
+export const GET_TIMEOUT_MS = 1000
 /** Bursts with a pause between them, so a full redraw cannot flood the console. */
 const SEND_BURST_SIZE = 20
 const SEND_BURST_INTERVAL_MS = 5
