@@ -453,10 +453,11 @@ describe('WingConsole on a fake full WING: takes over only the controls Companio
 
 		console_.draw(layer1, 2, 'bu', { text: '', color: '#000000' }, opts)
 		await waitFor(() => wing.values.get('/$ctl/user/1/2/bu/mode') === 'MUTE')
+		expect(inputs.at(-1)).toEqual({ type: 'up', ref: { bankId: '1', column: 2, part: 'bu' } })
 		wing.release('/$ctl/user/1/2/bu')
 		wing.press('/$ctl/user/1/2/bu')
 		await new Promise((r) => setTimeout(r, 100))
-		expect(inputs).toHaveLength(1)
+		expect(inputs).toHaveLength(2)
 	})
 
 	it('checks only the controls taken over', async () => {

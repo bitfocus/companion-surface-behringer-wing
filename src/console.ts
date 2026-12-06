@@ -584,6 +584,12 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	/** Follow the set of controls taken over: listen to their events, and park newly taken encoders. */
 	#onTakenChanged(): void {
 		const valPaths = new Set(this.#claims?.valPaths ?? [])
+		// Given back while held: its release no longer reaches us, so Companion would keep the key down
+		for (const path of this.#claimedValPaths) {
+			if (valPaths.has(path)) continue
+			const ref = this.#decoder.release(path)
+			if (ref) this.#listener?.onInput({ type: 'up', ref })
+		}
 		for (const path of valPaths) {
 			if (!this.#claimedValPaths.has(path) && path.endsWith('/enc/val')) {
 				this.#decoder.setEncoderValue(path, ENCODER_CENTRE)

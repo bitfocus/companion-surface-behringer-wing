@@ -1249,6 +1249,45 @@ describe('soak findings', () => {
 		expect(messages(violations)).toEqual([])
 	})
 
+	it('F7: a button given back while held (its Companion button is cleared) is released in Companion', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{
+				wing: { '/$ctl/user/sel': '1' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'edge', bankIndex: 0, column: 1, part: 'bu', down: true },
+			// The press itself (or anything else) empties the button in Companion while it is held
+			{ t: 'companionEdit', page: 1, id: 'bu-1', button: null },
+			{ t: 'edge', bankIndex: 0, column: 1, part: 'bu', down: false },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F7: a button given back while held (an Acts change leaves its layer without a page) is released in Companion', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1, 2', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'One', color: RED } }, 2: { 'bu-1': { text: 'Two', color: RED } } },
+			{ wing: { '/$ctl/user/sel': '2' }, startPage: 2 },
+		)
+		const { violations } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'edge', bankIndex: 0, column: 1, part: 'bu', down: true },
+			{ t: 'config', patch: { acts: '1' } },
+			{ t: 'edge', bankIndex: 0, column: 1, part: 'bu', down: false },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
 	it('F7b: the setup warning ends while its column is held: Companion gets the key up', async () => {
 		fakeTime()
 		// Home page without a Home layer: SETUP? holds column 1 for 6 s although Companion uses nothing there
