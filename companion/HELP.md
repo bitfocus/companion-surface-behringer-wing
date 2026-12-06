@@ -160,7 +160,7 @@ itself, without any setup in Companion:
   shows `< PAGE 5`, and on page 5 the right button shows `PAGE 1 >`. A button that goes nowhere (the left button
   on the first page without a last page, or a button at the first or last page with **Wrap around** unticked)
   has an empty label and is not lit. Pressing it does nothing. The labels change on every page
-  change, also one made in Companion. A button that goes to a page is lit with the lightest WING colour.
+  change, also one made in Companion. A button that goes to a page is lit in light grey (WING colour 18).
 - In **MAIN** mode only the top two rows exist. With Top (the default), MM/1 and MM/2 are the page buttons too,
   so every mode can flip its pages from the WING, and MM/3 and MM/4 are Companion's. With Bottom there are no
   page buttons in MAIN mode: all four MM buttons are Companion's, and the page changes only from Companion.
@@ -234,8 +234,8 @@ fit the other:
   crash they are not.
 - The WING has one colour and LED per column, not per button. The colour of the upper button is used if it is
   taken over, else that of the lower button, else that of the encoder. When none of them is taken over, the
-  column keeps its own colour and LED. Black turns the LED off and sets the column to the WING's default colour
-  (Gray blue), which the display shows as white/grey.
+  column keeps its own colour and LED. Black turns the LED off and sets the column to light grey (WING colour
+  18), which looks neutral on the display.
 
 ## Receiving presses
 
@@ -249,6 +249,8 @@ Choose with **Receive presses via** (under **Show advanced settings**).
 ## Known limits
 
 - Encoder turns are read from MIDI CC values and are unverified on hardware.
-- The 12 WING colours have no published RGB values, so colour matching is approximate. The display shows a
-  column's colour next to its names whether the LED is on or off, so a black button cannot hide the colour: it
-  gets the WING's default colour (Gray blue, white/grey on the display), like a control nobody has set.
+- The WING has 18 custom control colours. Their RGB values are not published, so the plugin uses values
+  sampled from the WING Edit colour picker and picks the nearest colour by hue. White and near-white become
+  light grey (18), and greys and other pale colours become grey (17) or light grey. The display shows a column's
+  colour next to its names whether the LED is on or off, so a black button cannot hide the colour: it gets light
+  grey, which looks neutral.

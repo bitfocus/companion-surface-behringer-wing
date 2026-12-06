@@ -456,7 +456,7 @@ For the user or maintainer:
   spec §1)? Should this be recorded as ADR 0003?
 - **Q5 (colour).** The Emulator already treats `/$ctl/user/*/col` like strip colours (`displayOffset`,
   `schema-tree.ts:17-21`): `,i n` shows `n+1`, and `,i 12` clamps. Keep it until console check C5 says otherwise?
-  The surface sends `,i 1..12` today.
+  The surface sends `,i 1..18` today: the WING Edit picker shows 18 colours (update 2026-12-06).
 
 For a real console (numbers from the research doc §5 checklist):
 

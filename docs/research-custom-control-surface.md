@@ -160,6 +160,10 @@ The Rack string is not in these sources. libwing lists `wing-rack` (libwing `SPE
   physically: one LED or both buttons, the LCD strip, or something else.
 - **No RGB values.** The 12-colour palette has no RGB values in WRP or the Schema. The RGB table in
   `src/wing/protocol.ts:116-129` is an approximation.
+- **Update 2026-12-06: 18 colours.** The WING Edit colour picker for custom controls shows 18 colours, a 6 × 3
+  grid numbered row by row (`col` 1–6 top, 7–12 middle, 13–18 bottom). Snapshot values confirm the order (`col` 9
+  red, `col` 13 lime). `PALETTE` in `src/wing/palette.ts` holds RGB values sampled from the picker; console check
+  C5 confirms them. The `1..12` ranges elsewhere in this document are what the sources said at the time.
 
 ### 2.5 Subscription, keep-alive and size rules
 

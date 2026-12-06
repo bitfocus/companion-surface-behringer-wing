@@ -155,25 +155,31 @@ If the result is different: the LCD does not refresh when the view changes, so t
 again when the view changes. Change the `viewChanged` path: `readActiveViewNow` in `src/console.ts`, and the
 column writes in `#writeColumn`.
 
-## C5 (optional): palette RGB
+## C5 (optional): the 18 colours
+
+The 18 `col` values and their order come from the WING Edit colour picker: a 6 × 3 grid, numbered row by row
+(1–6 top, 7–12 middle, 13–18 bottom). The RGB values in `PALETTE` in `src/wing/palette.ts` were sampled from a
+screenshot, so they are approximate. This check confirms the order and the colours on the real console.
 
 Setup: as for C1.
 
-1. On page 10, give 12 Companion buttons the 12 background colours in `PALETTE` in `src/wing/palette.ts`. Use the
-   exact RGB value of each entry, so that each button maps to its own `col` 1..12. Use one button per column,
-   because there is only one colour per column.
+1. On page 10, give Companion buttons the background colours in `PALETTE`. Use the exact RGB value of each entry,
+   so that each button maps to its own `col`. Use one button per column, because there is only one colour per
+   column. If page 10 has fewer than 18 columns, do the colours in rounds: record each round before the next.
 2. For each column, write down the colour that the console shows. Take a photo if you can.
 3. Get `/$ctl/user/U1/1/col` and write down the reply.
-4. Set one of the coloured Companion buttons to black (no colour). The plugin turns that column's `led` off and
-   writes `col` 1. Look at the button's number box and name on the Compact's display: confirm that they look
-   neutral (white/grey), like the entries of controls that nobody has set.
+4. On the WING (or in WING Edit), open the colour picker of a column the plugin coloured. Confirm that the picker
+   highlights the colour with the same position (row by row) as the `col` that the plugin wrote.
+5. Set one of the coloured Companion buttons to black (no colour). The plugin turns that column's `led` off and
+   writes `col` 18 (light grey). Look at the button's number box and name on the Compact's display: confirm that
+   they look neutral, like the entries of controls that nobody has set.
 
-Record: for each `col` 1..12, the colour on the console. Also whether the number matches the colour name in
-`PALETTE`, which shows if the index is off by one. And whether the black button's entry looks neutral.
+Record: for each `col` 1..18, the colour on the console, and whether it matches the name and RGB in `PALETTE`.
+Whether the picker position matches the `col` written. And whether `col` 18 looks neutral with the LED off.
 
 If the result is different: change the `rgb` values (or the order) in `PALETTE` in `src/wing/palette.ts`. If the
 index is off by one, change how `#writeColumn` in `src/console.ts` writes `col`. Also update the "Known limits"
-bullet about colours in `companion/HELP.md`. If `col` 1 does not look neutral with `led` off, change the index
+bullet about colours in `companion/HELP.md`. If `col` 18 does not look neutral with `led` off, change the index
 that black maps to (`NEUTRAL_INDEX` in `src/wing/palette.ts`) to the entry that does.
 
 ## C13 (optional): special characters in names
@@ -247,7 +253,7 @@ If the result is different:
 | C3 `dcacc` |                                    | value, and effect:                                 | `readActiveViewNow` (`src/console.ts`), `src/config.ts`, HELP "Setup"                   |
 | C2/Q1      |                                    |                                                    | `src/events/native/`, `eventSource` in `src/config.ts`, HELP "Receiving presses"        |
 | C9         |                                    |                                                    | `readActiveViewNow`, `#writeColumn` (`src/console.ts`)                                  |
-| C5         |                                    | colour per `col` 1..12:                            | `PALETTE` (`src/wing/palette.ts`), HELP "Known limits"                                  |
+| C5         |                                    | colour per `col` 1..18:                            | `PALETTE` (`src/wing/palette.ts`), HELP "Known limits"                                  |
 | C13        |                                    | LCD and Get for `◀ ▶ ← → « » ä é < >`:             | page-button labels (ticket 09), `toWingName` (`src/console.ts`), HELP "Known limits"    |
 
 Also write down: the date, the build you tested (`.tgz` version or commit), the Companion version and the console

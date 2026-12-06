@@ -117,8 +117,8 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 
 		console_.draw(bank, 3, 'bu', { text: 'Play', color: '#000000' }, opts)
 		await waitFor(() => wing.values.get('/$ctl/user/U1/3/led') === '0')
-		// Black is the neutral col 1, which the display shows white/grey, not the old red
-		expect(wing.values.get('/$ctl/user/U1/3/col')).toBe('1')
+		// Black is the neutral col 18, light grey, not the old red
+		expect(wing.values.get('/$ctl/user/U1/3/col')).toBe('18')
 	})
 
 	it('claims a control again when the console changes its mode (snapshot recall)', async () => {
@@ -419,17 +419,17 @@ describe('WingConsole on a fake full WING: takes over only the controls Companio
 		await connect()
 		const layer1 = views[0].banks[0]
 		const col = () => wing.values.get('/$ctl/user/1/1/col')
-		console_.draw(layer1, 1, 'enc', { text: 'Enc', color: '#00cc00' }, opts) // green, 5
-		await waitFor(() => col() === '5')
-		console_.draw(layer1, 1, 'bd', { text: 'Down', color: '#ff8000' }, opts) // orange, 8
-		await waitFor(() => col() === '8')
+		console_.draw(layer1, 1, 'enc', { text: 'Enc', color: '#00cc00' }, opts) // green, 14
+		await waitFor(() => col() === '14')
+		console_.draw(layer1, 1, 'bd', { text: 'Down', color: '#ff8000' }, opts) // orange, 1 (amber)
+		await waitFor(() => col() === '1')
 		console_.draw(layer1, 1, 'bu', { text: 'Up', color: '#ff0000' }, opts) // red, 9
 		await waitFor(() => col() === '9')
 
 		console_.draw(layer1, 1, 'bu', { text: '', color: '#000000' }, opts)
-		await waitFor(() => col() === '8')
+		await waitFor(() => col() === '1')
 		console_.draw(layer1, 1, 'bd', { text: '', color: '#000000' }, opts)
-		await waitFor(() => col() === '5')
+		await waitFor(() => col() === '14')
 		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
 		console_.draw(layer1, 1, 'enc', { text: '', color: '#000000' }, opts)
 		await waitFor(() => col() === '3')
@@ -593,7 +593,7 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 
 	it("keeps the WING's change as the original, restored when the button is emptied", async () => {
 		await connect()
-		// Black: Companion's LED is off and its col is the neutral 1, so the engineer's col 5 and LED on are changes
+		// Black: Companion's LED is off and its col is the neutral 18, so the engineer's col 5 and LED on are changes
 		console_.draw(views[0].banks[0], 1, 'bu', { text: 'Go', color: '#000000' }, opts)
 		await waitFor(() => wing.values.get('/$ctl/user/1/1/led') === '0')
 		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
@@ -606,7 +606,7 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 			() =>
 				wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP' &&
 				wing.values.get('/$ctl/user/1/1/bu/name') === 'Go' &&
-				wing.values.get('/$ctl/user/1/1/col') === '1' &&
+				wing.values.get('/$ctl/user/1/1/col') === '18' &&
 				wing.values.get('/$ctl/user/1/1/led') === '0',
 		)
 		console_.draw(views[0].banks[0], 1, 'bu', empty, opts)
@@ -685,7 +685,7 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 		console_.draw(layer1, 1, 'bu', go, opts)
 		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '9')
 		console_.draw(layer1, 1, 'bu', { text: 'Stop', color: '#00cc00' }, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '5')
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '14')
 		console_.draw(layer1, 1, 'bu', go, opts)
 		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '9')
 		await new Promise((r) => setTimeout(r, 200))
@@ -742,7 +742,7 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 	let console_: WingConsole
 	let layer1: Bank
 	const opts = { names: true, colors: true }
-	const go = { text: 'Go', color: '#00cc00' } // green: col 5, LED on
+	const go = { text: 'Go', color: '#00cc00' } // green: col 14, LED on
 	const empty = { text: '', color: '#000000' }
 	const NAME = '/$ctl/user/1/1/bu/name'
 	const COL = '/$ctl/user/1/1/col'
@@ -763,7 +763,7 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		layer1 = ready![0].banks[0]
 		console_.draw(layer1, 1, 'bu', go, options.draw ?? opts)
 		if (options.draw?.colors === false) await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP')
-		else await waitFor(() => wing.values.get(COL) === '5')
+		else await waitFor(() => wing.values.get(COL) === '14')
 	}
 
 	beforeEach(() => {
@@ -792,22 +792,22 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 
 		await vi.advanceTimersByTimeAsync(4100)
 		await waitFor(() => wing.values.get(NAME) === 'Go')
-		expect(wing.values.get(COL)).toBe('5')
+		expect(wing.values.get(COL)).toBe('14')
 		expect(wing.values.get(LED)).toBe('1')
 		const after = wing.setsTo(LED).length
 		await vi.advanceTimersByTimeAsync(2000)
 		expect(wing.setsTo(LED).length).toBe(after)
 	})
 
-	it('gives a black button the neutral col 1 back after the warning, not the red', async () => {
+	it('gives a black button the neutral col 18 back after the warning, not the red', async () => {
 		await connect()
 		console_.draw(layer1, 1, 'bu', { text: 'Go', color: '#000000' }, opts)
-		await waitFor(() => wing.values.get(COL) === '1' && wing.values.get(LED) === '0')
+		await waitFor(() => wing.values.get(COL) === '18' && wing.values.get(LED) === '0')
 		wing.consoleSet(NAME, 'Talk')
 		await waitFor(() => wing.values.get(NAME) === 'COMPANION' && wing.values.get(COL) === '9')
 		await vi.advanceTimersByTimeAsync(6100)
 		await waitFor(() => wing.values.get(NAME) === 'Go')
-		expect(wing.values.get(COL)).toBe('1')
+		expect(wing.values.get(COL)).toBe('18')
 		expect(wing.values.get(LED)).toBe('0')
 	})
 
@@ -826,7 +826,7 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		await waitFor(() => wing.values.get(NAME) === 'Go')
 		// Companion's label never came back in between, and the colour stayed red
 		expect(wing.setsTo(NAME)).toEqual(['Go', 'COMPANION', 'COMPANION', 'Go'])
-		expect(wing.setsTo(COL)).toEqual(['5', '9', '9', '5'])
+		expect(wing.setsTo(COL)).toEqual(['14', '9', '9', '14'])
 
 		// The engineer's latest label is the original, not the warning's
 		console_.draw(layer1, 1, 'bu', empty, opts)
@@ -906,7 +906,7 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		expect(wing.values.get(COL)).toBe('9')
 		await vi.advanceTimersByTimeAsync(4100)
 		await waitFor(() => wing.values.get(NAME) === 'Go')
-		expect(wing.values.get(COL)).toBe('5')
+		expect(wing.values.get(COL)).toBe('14')
 		expect(wing.values.get(LED)).toBe('1')
 	})
 
@@ -935,7 +935,7 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		console_.start()
 		await waitFor(() => ready !== null && wing.holder !== null)
 		console_.draw(ready![0].banks[0], 1, 'bu', go, opts)
-		await waitFor(() => wing.values.get(COL) === '5')
+		await waitFor(() => wing.values.get(COL) === '14')
 		wing.consoleSet(NAME, 'Talk')
 		await waitFor(() => wing.values.get(NAME) === 'COMPANION')
 		// An LED off moment of the blink
@@ -945,7 +945,7 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		await vi.advanceTimersByTimeAsync(7000)
 		expect(wing.setsTo(LED).length).toBe(after)
 		expect(wing.values.get(NAME)).toBe('Go')
-		expect(wing.values.get(COL)).toBe('5')
+		expect(wing.values.get(COL)).toBe('14')
 		expect(wing.values.get(LED)).toBe('1')
 	})
 
@@ -954,7 +954,7 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		console_.draw(layer1, 1, 'bd', { text: 'Stop', color: '#000000' }, opts)
 		console_.draw(layer1, 2, 'bu', go, opts)
 		await waitFor(
-			() => wing.values.get('/$ctl/user/1/2/col') === '5' && wing.values.get('/$ctl/user/1/1/bd/name') === 'Stop',
+			() => wing.values.get('/$ctl/user/1/2/col') === '14' && wing.values.get('/$ctl/user/1/1/bd/name') === 'Stop',
 		)
 		wing.values.set('/$ctl/user/1/1/bu/mode', 'MUTE')
 		wing.values.set('/$ctl/user/1/2/col', '2')
@@ -965,7 +965,7 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		expect(wing.values.get('/$ctl/user/1/2/bu/name')).toBe('COMPANION')
 		expect(wing.values.get(COL)).toBe('9')
 		await vi.advanceTimersByTimeAsync(6100)
-		await waitFor(() => wing.values.get('/$ctl/user/1/2/col') === '5' && wing.values.get(NAME) === 'Go')
+		await waitFor(() => wing.values.get('/$ctl/user/1/2/col') === '14' && wing.values.get(NAME) === 'Go')
 	})
 
 	it('does not take back its own warning writes when the WING reports them', async () => {
