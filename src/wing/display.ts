@@ -1,4 +1,4 @@
-import { stepPage, type PageRange } from '../page-follower.js'
+import { stepPage, WING_PAGE, type PageRange } from '../page-follower.js'
 import { MAX_NAME_LENGTH } from './banks.js'
 import { parseHexColor } from './palette.js'
 
@@ -32,6 +32,7 @@ export function toWingName(text: string | undefined): string {
 export function pageButtonDisplay(forward: boolean, page: number, range: PageRange): { text: string; goes: boolean } {
 	const to = stepPage(page, forward, range)
 	if (to === page) return { text: '', goes: false }
+	if (to === WING_PAGE) return { text: forward ? 'WING >' : '< WING', goes: true }
 	const number = to - range.first + 1
 	return { text: forward ? `PAGE ${number} >` : `< PAGE ${number}`, goes: true }
 }

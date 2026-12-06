@@ -27,7 +27,7 @@ Needs Companion 5.1 or later.
      are sorted by number: the lowest goes on that page, the next on the page after, and so on. `9, 1-4` with
      page 10 puts layer 1 on page 10, layer 4 on page 13 and layer 9 on page 14.
    - WING Compact: each used mode has its own **First page** and **Last page** (`0` = no limit). See "Pages on
-     the WING Compact" below.
+     the WING Compact" below. To start on the console's own buttons, see "The WING page on the WING Compact".
 5. The console appears as one surface. In **Surfaces**, open its settings and **allow page changes**: the
    surface then follows the layer or mode selected on the WING to its page. Without that it stays on one page
    and logs a warning.
@@ -64,6 +64,31 @@ User from page 1, DCA from page 2 and Main/Matrix from page 3, all without a lim
 
 Example: User on pages 1–3, DCA from page 10 with no limit. Switch to USER: page 1. Go to the next page in
 Companion: page 2. Switch to DCA: page 10. Switch back to USER: page 2.
+
+### The WING page on the WING Compact
+
+Tick **Start on the WING's own buttons** (shown when **Console** is WING Compact, off by default) to give each
+used mode a **WING page** before its first Companion page. On the WING page every button keeps the engineer's
+own function. Only the two page buttons are taken over, so you can go on to the Companion pages.
+
+- The connection starts on the WING page. The first visit to a mode also lands on its WING page; after that,
+  switching the mode goes to the page last used in it, which may be the WING page.
+- On the WING page the right page button shows `PAGE 1 >`. The left one is empty, unless **Wrap around** is
+  ticked and the mode has a **Last page**: then it shows `< PAGE n` and goes to the last page. On the first
+  Companion page the left page button shows `< WING`. Companion's page numbers stay as they are; the WING page
+  has no number.
+- With **Wrap around**, the WING page is part of the round: past the last page is the WING page, and before the
+  WING page is the last page. Without a last page, the left button goes nowhere on the WING page. Without
+  **Wrap around**, the WING page is where paging back stops.
+- While a mode is on its WING page, Companion stays on the mode's first page. Its drawing is not shown on the
+  WING, presses go to the WING's own functions, and the plugin does not take changed buttons back. A page change
+  made in Companion always goes to a Companion page, so it leaves the WING page.
+- Going to the WING page gives every taken-over button its own settings back, except the page buttons. Going
+  on to a Companion page takes them over again: all of them, or only the used ones with **Take over only used
+  buttons**.
+- With **Page buttons** None there is no way on or off the WING page from the console, so the setting does
+  nothing.
+- Ticking or unticking it applies at once, without a reconnect.
 
 ## The grid
 

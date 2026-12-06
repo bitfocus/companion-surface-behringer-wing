@@ -42,6 +42,7 @@ export class WingSurface implements SurfaceInstance {
 	/** Held buttons, by console control, so a release goes to the button that was pressed even if the layer changed */
 	readonly #held = new Map<string, string>()
 	#config: SurfaceConfig = DEFAULT_SURFACE_CONFIG
+	#wingPages: string | undefined
 	#detach: (() => void) | undefined
 
 	constructor(surfaceId: string, productName: string, wing: WingConsole, grid: SurfaceGrid, context: SurfaceContext) {
@@ -74,6 +75,7 @@ export class WingSurface implements SurfaceInstance {
 		const onView = (index: number | null) => this.#onViewChanged(index)
 		const onConfig = () => {
 			this.#pages.realign()
+			this.#followWingPages()
 			this.#writePageButtons()
 		}
 		this.#console.on('lost', onLost)
@@ -125,6 +127,7 @@ export class WingSurface implements SurfaceInstance {
 
 		this.#pages.onDraw(props.pageNumber)
 		if (this.#pages.isCurrent(props.pageNumber)) this.#write(props.controlId, display)
+		this.#followWingPages()
 		this.#writePageButtons()
 	}
 
@@ -135,6 +138,16 @@ export class WingSurface implements SurfaceInstance {
 	#onViewChanged(index: number | null): void {
 		this.#pages.onViewChanged(index)
 		this.#writeKnown()
+		this.#followWingPages()
+	}
+
+	/** The draws of the page a view goes to are written first, so the console takes over by them, not an older page's. */
+	#followWingPages(): void {
+		const views = this.#console.views.flatMap((_, index) => (this.#pages.isOnWingPage(index) ? [index] : []))
+		if (views.join() === this.#wingPages) return
+		this.#wingPages = views.join()
+		this.#writeKnown()
+		this.#console.setWingPages(views)
 	}
 
 	/**
@@ -155,7 +168,7 @@ export class WingSurface implements SurfaceInstance {
 	 */
 	#writePageButtons(): void {
 		const index = this.#console.activeView
-		const page = this.#pages.targetPage
+		const page = this.#pages.shownPage
 		const view = index === null ? undefined : this.#console.views[index]
 		if (index === null || !view || page === undefined) return
 		const range = pageRangeOf(this.#console.config, index)
@@ -224,6 +237,7 @@ export class WingSurface implements SurfaceInstance {
 			// The plugin's own: a page step, not a Companion press
 			if (input.type === 'down') {
 				this.#pages.step(pageButton.forward)
+				this.#followWingPages()
 				this.#writePageButtons()
 			}
 			return

@@ -33,6 +33,7 @@ export interface ConnectionConfig {
 	 * button of a used mode
 	 */
 	compactOnlyUsed: boolean
+	compactWingPage: boolean
 	eventSource: ControlEventSourceKind
 	midiChannel: number
 	restoreOnClose: boolean
@@ -52,6 +53,7 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	compactGrid: '2x8',
 	compactPageButtons: 'top',
 	compactOnlyUsed: false,
+	compactWingPage: false,
 	eventSource: 'osc-subscription',
 	midiChannel: 16,
 	restoreOnClose: true,
@@ -94,9 +96,14 @@ export function firstViewChosen(model: WingModel): OptionsObject {
 export function pageRangeOf(config: ConnectionConfig, view: number): PageRange {
 	if (config.model === 'compact') {
 		const pages = config.compactPages[config.views[view]] ?? { first: 1, last: null }
-		return { ...pages, wrap: config.compactWrap }
+		return { ...pages, wrap: config.compactWrap, ...(hasWingPage(config) ? { wingPage: true } : {}) }
 	}
 	return { first: config.startPage + view, last: config.startPage + view }
+}
+
+/** Without page buttons the WING page could be neither reached nor left, so the setting then does nothing. */
+export function hasWingPage(config: ConnectionConfig): boolean {
+	return config.model === 'compact' && config.compactWingPage && config.compactPageButtons !== 'none'
 }
 
 const IS_COMPACT = `$(options:model) == 'compact'`
@@ -197,6 +204,17 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 			'Untick to stop at the first and last page: there the button has no label and no light. ' +
 			'A page change made in Companion is kept within the same limits.',
 		default: DEFAULT_CONNECTION_CONFIG.compactWrap,
+		isVisibleExpression: IS_COMPACT,
+	},
+	{
+		id: 'compactWingPage',
+		type: 'checkbox',
+		label: "Start on the WING's own buttons",
+		tooltip:
+			"Each used mode gets a WING page before its first Companion page. On it, every button keeps the engineer's own " +
+			'function, only the page buttons are taken over. The connection starts there, and so does the first visit to ' +
+			'a mode. No effect with Page buttons set to None.',
+		default: DEFAULT_CONNECTION_CONFIG.compactWingPage,
 		isVisibleExpression: IS_COMPACT,
 	},
 	{
@@ -391,6 +409,7 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 			? (raw.compactPageButtons as CompactPageButtons)
 			: d.compactPageButtons,
 		compactOnlyUsed: typeof raw.compactOnlyUsed === 'boolean' ? raw.compactOnlyUsed : d.compactOnlyUsed,
+		compactWingPage: typeof raw.compactWingPage === 'boolean' ? raw.compactWingPage : d.compactWingPage,
 		eventSource: raw.eventSource === 'native' ? 'native' : 'osc-subscription',
 		midiChannel: int(raw.midiChannel, d.midiChannel, 1, 16),
 		restoreOnClose: typeof raw.restoreOnClose === 'boolean' ? raw.restoreOnClose : d.restoreOnClose,
