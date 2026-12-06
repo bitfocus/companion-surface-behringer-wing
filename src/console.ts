@@ -174,7 +174,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#client.start()
 	}
 
-	/** Restores the originals if configured. Waits briefly so the restore is actually sent. */
+	/** Restores the originals if configured, and a control borrowed for the setup warning always. Waits briefly so the restore is actually sent. */
 	async stop(): Promise<void> {
 		if (this.#stopped) return
 		this.#stopped = true
@@ -183,12 +183,15 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		// Close the surface now: Companion may open the next connection's surface before this one finishes
 		if (this.#client.isConnected) this.emit('lost')
 		this.#stopSource()
+		const borrowed = this.#claims?.controls.filter((control) => this.#isBorrowed(control)) ?? []
 		// A warning ends with Companion's label, colour and LED, which the restore may then replace
 		let written = this.#takeBacks.endAll() && this.#client.isConnected
-		if (this.#claims && this.config.restoreOnClose && this.#client.isConnected) {
-			await this.#claims.settled()
-			this.#claims.restore()
-			written = true
+		if (this.#claims && this.#client.isConnected) {
+			const claims = this.#claims
+			await claims.settled()
+			if (this.config.restoreOnClose) claims.restore()
+			else await Promise.all(borrowed.map(async (control) => claims.use(control, false)))
+			written ||= this.config.restoreOnClose || borrowed.length > 0
 		}
 		if (written) await new Promise((resolve) => setTimeout(resolve, 250))
 		this.#client.stop()
@@ -418,7 +421,16 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/** undefined: not known until the control's next draw */
 	#isUsed(control: ClaimedControl): boolean | undefined {
-		if (this.#pageButtonPaths.has(control.path) || this.#setupHolds.has(control.path)) return true
+		return this.#setupHolds.has(control.path) || this.#isUsedByCompanion(control)
+	}
+
+	/** Taken over only to show the setup warning: its input must not reach Companion */
+	#isBorrowed(control: ClaimedControl): boolean {
+		return this.#setupHolds.has(control.path) && this.#isUsedByCompanion(control) !== true
+	}
+
+	#isUsedByCompanion(control: ClaimedControl): boolean | undefined {
+		if (this.#pageButtonPaths.has(control.path)) return true
 		if (this.#onWingPage.has(this.#viewIdOf(control))) return false
 		if (!this.#takeOnUse) return true
 		if (this.#awaitingDraw.has(control.path)) return undefined
@@ -575,6 +587,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		if (!this.#claimedValPaths.has(path)) return
 		const input = this.#decoder.decode(path, value)
 		if (!input || !this.#listener) return
+		const control = this.#claims?.taken.find((c) => `${c.path}/val` === path)
+		if (control && this.#isBorrowed(control)) return
 		this.#logger.debug(`${input.type} ${path}${input.type === 'rotate' ? ` ${input.delta}` : ''}`)
 		this.#listener.onInput(input)
 	}

@@ -15,7 +15,7 @@ const SEND_BURST_INTERVAL_MS = 5
 const RECENT_SET_WINDOW_MS = 3000
 
 export interface WingOscClientEvents {
-	/** The console answered `/?` for the first time, or again after it was lost */
+	/** The console answered `/?` for the first time, or again after it was lost, or a different console answered */
 	connected: [info: WingInfo]
 	lost: []
 	/** Any message other than the `/?` reply */
@@ -236,6 +236,12 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 			(msg.address === '/*' && typeof args[0]?.value === 'string' && args[0].value.startsWith('WING,'))
 		) {
 			const reply = args[0]?.type === 's' ? parseInfoReply(args[0].value, this.host) : null
+			if (reply && this.#info && (reply.serial !== this.#info.serial || reply.modelString !== this.#info.modelString)) {
+				this.#logger.info(`A different console answers: ${reply.modelString} ${reply.serial}`)
+				this.#info = null
+				this.#failPendingGets()
+				this.emit('lost')
+			}
 			if (reply && !this.#info) {
 				this.#info = reply
 				this.#logger.info(`Connected to ${reply.name} (${reply.modelString}, firmware ${reply.firmware})`)
@@ -245,16 +251,18 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 		}
 
 		const pending = this.#pendingGets.get(msg.address)
-		if (pending && pending.length > 0) {
+		// A Get reply starts with the ascii text; a change of the same path that overtakes it carries the typed value
+		if (pending && pending.length > 0 && args[0]?.type === 's') {
 			const entry = pending.shift()!
 			if (pending.length === 0) this.#pendingGets.delete(msg.address)
 			clearTimeout(entry.timer)
 			entry.resolve(asciiValue(args))
 			// The answer to our Get, not a change at the console. Passing it on would make a listener that reads on
-			// a change ask again, without end. Each Get takes one message, so a change that arrives first still
-			// gets through: the late answer is then passed on in its place.
+			// a change ask again, without end.
 			return
 		}
+		// Changes are single-typed (`/*S`, WRP p.28), so this is a Get reply that came late or twice
+		if (args.length > 1) return
 
 		this.emit('message', msg.address, args)
 	}

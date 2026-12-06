@@ -207,8 +207,6 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 	#onConnected(socket: net.Socket): void {
 		this.#connected = true
 		this.#generation++
-		this.#failuresLogged = 0
-		this.#reconnectDelay = this.#reconnectMinMs
 		this.#logger.info('Connected')
 
 		// This is libwing's whole handshake, and its keep-alive
@@ -263,6 +261,9 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 	}
 
 	#onData(chunk: Buffer): void {
+		// Only data proves the console took us: a WING with all its clients, or one still booting, accepts and drops
+		this.#failuresLogged = 0
+		this.#reconnectDelay = this.#reconnectMinMs
 		for (const { channel, data } of this.#decoder.push(chunk)) {
 			if (channel !== AUDIO_ENGINE_CHANNEL) continue
 			this.#pending = this.#pending.length === 0 ? data : Buffer.concat([this.#pending, data])

@@ -22,21 +22,31 @@ export interface WingInfo {
 
 /**
  * For example `WING,192.168.1.10,PGM,wing-compact,S123456,3.1.1`.
- * The firmware field may contain commas, so everything after the serial is kept.
+ * Both the name and the firmware may contain commas, so the model is found by its `ngc-`/`wing-` prefix.
  */
 export function parseInfoReply(value: string, address?: string): WingInfo | null {
 	const parts = value.split(',')
 	if (parts.length < 6 || parts[0] !== 'WING') return null
 
+	let modelAt = 3
+	for (let i = parts.length - 3; i > 3; i--) {
+		if (MODEL_PREFIX.test(parts[i])) {
+			modelAt = i
+			break
+		}
+	}
+
 	return {
 		address: address ?? parts[1],
-		name: parts[2],
-		modelString: parts[3],
-		model: parseModel(parts[3]),
-		serial: parts[4],
-		firmware: parts.slice(5).join(','),
+		name: parts.slice(2, modelAt).join(','),
+		modelString: parts[modelAt],
+		model: parseModel(parts[modelAt]),
+		serial: parts[modelAt + 1],
+		firmware: parts.slice(modelAt + 2).join(','),
 	}
 }
+
+const MODEL_PREFIX = /^(ngc|wing)-/i
 
 /**
  * Model strings: `ngc-full` (WRP p.14) and `wing-compact` (probe of a real Compact).
