@@ -25,8 +25,8 @@ Open the printed URL (default http://127.0.0.1:8080/). In Companion, add a remot
 
 - Console: the `--model` you passed (`wing-compact` = WING Compact, `ngc-full` = WING, `wing-rack` = WING Rack)
 - IP address: `127.0.0.1`
-- Layers (full-size or Rack): type for example `1-2`, with First page for the first layer
-- Compact: tick for example Use User mode and Use DCA mode, and give each mode its First page and Last page (`0` = no limit). Switching the mode on the console goes to that mode's last used page; Companion page changes stay inside the mode's range and wrap at its ends
+- Layers (WING or WING Rack): type for example `1-2`, with First page for the first layer
+- Compact: tick for example Use User mode and Use DCA mode, and give each mode its First page and Last page (pages 1–99; Last page `0` = up to page 99). Switching the mode on the console goes to that mode's last used page; Companion page changes stay inside the mode's range (tick Wrap around to go round). By default the surface starts on the WING page, where only the two page buttons are Companion's: press the right one to reach the first Companion page
 - Tick **Show advanced settings**, then:
   - Receive presses via: OSC Subscription
   - OSC port: `2223`, or the `--port` you passed
@@ -39,9 +39,15 @@ The page shows "Subscription holder: yes" once the surface has connected; presse
 
 See [docs/research-custom-control-surface.md](./docs/research-custom-control-surface.md) for the protocol research this is built on.
 
-- `src/remote.ts`: one remote connection per console. It announces one surface per claimed bank.
+- `src/remote.ts`: one remote connection per console, announced as one surface. A Save that changes only live settings applies them without a reconnect.
+- `src/config.ts`: the connection and surface settings, how they are read, and the setup check (`setupProblems`).
+- `src/surface.ts`: the surface Companion opens: draws, presses, the page buttons, acts and the home page.
+- `src/page-follower.ts`: keeps the surface on the page of the layer or mode the WING shows.
+- `src/grid.ts`: where each WING control sits on the Companion grid.
 - `src/console.ts`: the OSC client, the event source, the claims and the display state of one console.
-- `src/claims.ts`: takes controls over (MIDI CC mode) one at a time, records and restores their originals, and re-claims them after a snapshot recall. WING and Rack take over only the controls whose Companion button is used; the Compact takes over all.
+- `src/claims.ts`: takes controls over (MIDI CC mode) one at a time, records and restores their originals, and re-claims them after a snapshot recall. WING and Rack take over only the controls whose Companion button is used; the Compact takes over every button of the shown mode on its Companion pages, or only the used ones with Take over only used buttons.
+- `src/takeback.ts`: notices a control changed on the WING and takes it back.
+- `src/warning.ts`: the 6 s warnings on the console (COMPANION, SETUP?, PAGE LOCK?) and the take-back log lines.
 - `src/events/`: where presses come from. `osc-subscription.ts` holds `/*S` (exclusive with the Wing module). `native/` uses the native TCP protocol (experimental). `decoder.ts` turns `…/val` changes into presses and turns.
 - `src/wing/`: OSC client, discovery, banks per model, colour palette.
 
