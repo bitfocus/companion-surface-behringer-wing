@@ -32,6 +32,8 @@ const VIEW_POLL_INTERVAL = 1000
 
 const LIVE_SETTINGS: ReadonlyArray<keyof ConnectionConfig> = [
 	'startPage',
+	'acts',
+	'ignoredActs',
 	'compactPages',
 	'compactWrap',
 	'restoreOnClose',
@@ -87,6 +89,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	readonly #takeBacks: TakeBacks
 	#views: View[] = []
 	#activeView: number | null = null
+	#selections = 0
 	#verifyTimer: NodeJS.Timeout | undefined
 	#viewTimer: NodeJS.Timeout | undefined
 	#stopped = false
@@ -126,7 +129,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			JSON.stringify(Object.entries(c).filter(([key]) => !LIVE_SETTINGS.includes(key as keyof ConnectionConfig)))
 		if (reconnectKey(config) !== reconnectKey(this.#config)) return false
 		this.#config = config
-		if (!hasWingPage(config)) this.#onWingPage = new Set()
+		if (config.model === 'compact' && !hasWingPage(config)) this.#onWingPage = new Set()
 		this.#reconcile()
 		this.emit('configChanged')
 		return true
@@ -226,17 +229,27 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	}
 
 	/**
-	 * The views (by index) on their WING page. Their buttons get their own function back, except the page buttons;
-	 * a view that leaves its WING page is taken over again.
+	 * The views (by index) on their WING page (Compact), or with no page in the current act (WING, Rack). Their
+	 * buttons get their own function back, except the page buttons; a view that leaves this set is taken over again.
 	 */
 	setWingPages(views: readonly number[]): void {
-		const ids = new Set(
-			hasWingPage(this.#config) ? views.map((i) => this.#views[i]?.id).filter((id) => id !== undefined) : [],
-		)
+		const ids = new Set(views.map((i) => this.#views[i]?.id).filter((id) => id !== undefined))
 		const changed = new Set([...ids, ...this.#onWingPage].filter((id) => ids.has(id) !== this.#onWingPage.has(id)))
 		if (changed.size === 0) return
 		this.#onWingPage = ids
-		this.#reconcile((control) => changed.has(this.#viewIdOf(control)))
+		this.#reconcileControls((control) => changed.has(this.#viewIdOf(control)))
+	}
+
+	/** WING and Rack only. Emits `viewChanged` at once, without waiting for the console to report the layer. */
+	selectView(index: number): void {
+		const view = this.#views[index]
+		if (!view || this.#config.model === 'compact' || !this.#client.isConnected) return
+		this.#selections++
+		// As ascii, the form a Get answers, which avoids the 0- or 1-based int (WRP p.72 fn 66)
+		this.#client.set(LAYER_SELECT_PATH, view.id)
+		if (index === this.#activeView) return
+		this.#activeView = index
+		this.emit('viewChanged', index)
 	}
 
 	/** Turns the LEDs of the shown view off but keeps the labels. */
@@ -262,6 +275,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		if (!info || this.#views.length === 0) return
 
 		let viewId: string | null = null
+		const selections = this.#selections
 		if (info.model === 'compact') {
 			const mode = await this.#client.get(COMPACT_MODE_PATH)
 			if (mode === undefined) return
@@ -272,6 +286,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			viewId = String(Number(sel))
 		}
 
+		// A read sent before our own selection may still answer the layer it replaced
+		if (selections !== this.#selections) return
 		const index = this.#views.findIndex((v) => v.id === viewId)
 		const active = index >= 0 ? index : null
 		if (active === this.#activeView) return
@@ -361,8 +377,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/** Does nothing before the console answers: connecting applies it then. */
 	#reconcile(filter: (control: ClaimedControl) => boolean = () => true): void {
+		if (this.#client.info?.model !== 'compact') return
+		this.#reconcileControls(filter)
+	}
+
+	#reconcileControls(filter: (control: ClaimedControl) => boolean): void {
 		const claims = this.#claims
-		if (!claims || this.#client.info?.model !== 'compact' || !this.#client.isConnected) return
+		if (!claims || !this.#client.isConnected) return
 		for (const control of claims.controls) {
 			if (!filter(control)) continue
 			const { bank, column, part } = control

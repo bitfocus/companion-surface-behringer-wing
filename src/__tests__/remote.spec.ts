@@ -165,6 +165,35 @@ describe('saving a remote connection', () => {
 		}
 	})
 
+	it('logs each act it skips, on start and on a live change of Acts', async () => {
+		const warnings: string[] = []
+		const global_ = globalThis as { SURFACE_LOGGER?: unknown }
+		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
+			if (level === 'warn') warnings.push(message)
+		}
+		const full = { ...defaultConnectionOptions(), model: 'full', address: '127.0.0.9', layers: '1-4' }
+		try {
+			await WingPlugin.remote!.startConnections([
+				{ connectionId: 'c2', config: { ...full, acts: '11-15, abc, 14-18' } },
+			])
+			expect(warnings.filter((w) => w.includes('Acts'))).toEqual([
+				'c2: skipped "abc" in "Acts": use pages and ranges such as 11-15.',
+				'c2: skipped "14-18" in "Acts": it overlaps act 11-15.',
+			])
+			warnings.length = 0
+			await WingPlugin.remote!.startConnections([{ connectionId: 'c2', config: { ...full, acts: '11-15, 15-16' } }])
+			expect(warnings).toEqual(['c2: skipped "15-16" in "Acts": it overlaps act 11-15.'])
+			warnings.length = 0
+			await WingPlugin.remote!.startConnections([
+				{ connectionId: 'c2', config: { ...full, acts: '11-15, 15-16', startPage: 3 } },
+			])
+			expect(warnings).toEqual([])
+		} finally {
+			await WingPlugin.remote!.stopConnections(['c2'])
+			delete global_.SURFACE_LOGGER
+		}
+	})
+
 	it('keeps the controls taken over after the restart', async () => {
 		await companion.save('c1', { ...config, compactGrid: '8x2' })
 		await waitFor(() => companion.log.filter((l) => l === 'opened wing-S0001').length === 2)

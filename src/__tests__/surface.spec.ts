@@ -255,6 +255,123 @@ describe('WingSurface on a fake full WING, layers typed as "9, 1-4" from page 10
 	})
 })
 
+describe('WingSurface on a fake full WING, layers "1-4, 9" with acts 21-25 and 31-33', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	let surface: WingSurface
+	let companion: FakeCompanion
+	const raw = { model: 'full', address: '127.0.0.1', layers: '1-4, 9', acts: '21-25, 31-33', startPage: 5 }
+	const used = (text: string) => ({ 'bu-1': { text } })
+	const pages: Record<number, PageContent> = {
+		7: used('Outside'),
+		21: used('Act 1, layer 1'),
+		22: used('Act 1, layer 2'),
+		23: used(''),
+		24: used(''),
+		25: used('Act 1, layer 9'),
+		31: used('Act 2, layer 1'),
+		32: used('Act 2, layer 2'),
+		33: used('Act 2, layer 3'),
+	}
+	const pageCalls = () => companion.calls.filter((c) => c.startsWith('page'))
+	const settle = async () => new Promise((r) => setTimeout(r, 1600))
+
+	/** As "Surface: Set to page" in Companion: the surface moves, and the new page is drawn */
+	async function companionGoesTo(page: number): Promise<void> {
+		companion.page = page
+		await companion.drawPage()
+	}
+
+	beforeEach(async () => {
+		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		await wing.start()
+		console_ = new WingConsole(
+			parseConnectionConfig({ ...raw, oscPort: wing.port }),
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		let ready = false
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		companion = new FakeCompanion(21, pages)
+		surface = new WingSurface(
+			'wing-test',
+			'WING',
+			console_,
+			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
+			companion.context,
+		)
+		companion.surface = surface
+		await waitFor(() => ready)
+		await surface.init()
+		await companion.drawPage()
+		// The first act is current: the scan visits its pages and ends on layer 1's
+		await waitFor(() => companion.pagesDrawn.at(-1) === 21 && companion.pagesDrawn.includes(25))
+		await settle()
+		companion.calls.length = 0
+	})
+
+	afterEach(async () => {
+		await surface.close()
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('enters the act of a page Companion goes to, and selects the layer that shows that page', async () => {
+		expect(wing.values.get('/$ctl/user/9/1/bu/mode')).toBe('MIDICCP')
+		await companionGoesTo(33)
+		await waitFor(() => wing.values.get('/$ctl/user/sel') === '3')
+		expect(console_.activeView).toBe(2)
+		await waitFor(() => wing.values.get('/$ctl/user/3/1/bu/name') === 'Act 2, layer 3')
+		expect(pageCalls()).toEqual([])
+		expect(companion.page).toBe(33)
+
+		wing.consoleSet('/$ctl/user/sel', 2)
+		await waitFor(() => companion.page === 32)
+
+		// Act 2 has no page for layer 9: it is given back to the engineer, and the surface stays where it is
+		await waitFor(() => wing.values.get('/$ctl/user/9/1/bu/mode') === 'MUTE')
+		await settle()
+		companion.calls.length = 0
+		wing.consoleSet('/$ctl/user/sel', 9)
+		await waitFor(() => console_.activeView === 4)
+		await new Promise((r) => setTimeout(r, 100))
+		expect(pageCalls()).toEqual([])
+		expect(wing.values.get('/$ctl/user/9/1/bu/name')).toBe('Orig 1')
+	})
+
+	it('selects the matching layer for a page of the current act too, and enters an act with no layer shown', async () => {
+		await companionGoesTo(22)
+		await waitFor(() => wing.values.get('/$ctl/user/sel') === '2')
+		wing.consoleSet('/$ctl/user/sel', 7)
+		await waitFor(() => console_.activeView === null)
+		await settle()
+		await companionGoesTo(31)
+		await waitFor(() => wing.values.get('/$ctl/user/sel') === '1')
+		expect(pageCalls()).toEqual([])
+	})
+
+	it('pulls a page outside every act back into the current act', async () => {
+		await companionGoesTo(32)
+		await waitFor(() => wing.values.get('/$ctl/user/sel') === '2')
+		await settle()
+		await companionGoesTo(7)
+		await waitFor(() => companion.page === 32)
+		expect(wing.values.get('/$ctl/user/sel')).toBe('2')
+	})
+
+	it('applies changed acts without a reconnect, back in the first act', async () => {
+		await companionGoesTo(32)
+		await waitFor(() => wing.values.get('/$ctl/user/sel') === '2')
+		await settle()
+		expect(console_.updateConfig(parseConnectionConfig({ ...raw, oscPort: wing.port, acts: '41-45, 51-55' }))).toBe(
+			true,
+		)
+		await waitFor(() => companion.page === 42)
+		expect(console_.updateConfig(parseConnectionConfig({ ...raw, oscPort: wing.port, acts: '' }))).toBe(true)
+		await waitFor(() => companion.page === 6)
+	})
+})
+
 describe('WingSurface on a fake WING Compact, User on pages 1-3 and DCA from page 10', () => {
 	it("keeps Companion's page inside the mode's range, and goes back to the last used page of each mode", async () => {
 		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })

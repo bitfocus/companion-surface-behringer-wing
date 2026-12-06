@@ -24,8 +24,11 @@ export type PageHold = 'ends' | 'none' | { jump: number }
 export const WING_PAGE = 0
 
 export interface PageFollowerOptions {
-	/** The range of the n-th view. Read on every use, so a settings change applies at once */
-	rangeOf: (view: number) => PageRange
+	/**
+	 * The range of the n-th view. Read on every use, so a settings change applies at once. undefined: the view has
+	 * no page now, and is followed as a view that is not used.
+	 */
+	rangeOf: (view: number) => PageRange | undefined
 	/** One step, as `SurfaceContext.changePage` */
 	changePage: (forward: boolean) => void
 	/** The pages to visit once at start, in order, so Companion draws each of them. Read once, at the first draw. */
@@ -33,6 +36,11 @@ export interface PageFollowerOptions {
 	/** Called once if a step did not land, which means page changes are not allowed for the surface */
 	onStuck: () => void
 	onScanned?: () => void
+	/**
+	 * Companion moved the surface to `page`, outside the shown view's range (or with no view shown). Return true to
+	 * stay there (the view shown changes to one whose range holds it), false to be pulled back.
+	 */
+	enter?: (page: number) => boolean
 	now?: () => number
 	setTimer?: SetTimer
 }
@@ -126,6 +134,7 @@ export class PageFollower {
 	readonly #lastUsed = new Map<number, number>()
 	#target: number | undefined
 	#steppedAt = -Infinity
+	#landed = false
 	#warned = false
 
 	constructor(options: PageFollowerOptions) {
@@ -146,7 +155,7 @@ export class PageFollower {
 	get targetPage(): number | undefined {
 		const shown = this.shownPage
 		if (this.#view === null || shown === undefined) return undefined
-		return shown === WING_PAGE ? this.#options.rangeOf(this.#view).first : shown
+		return shown === WING_PAGE ? this.#options.rangeOf(this.#view)?.first : shown
 	}
 
 	get shownPage(): number | undefined {
@@ -157,8 +166,10 @@ export class PageFollower {
 		return this.pageOf(view) === WING_PAGE
 	}
 
-	pageOf(view: number): number {
+	/** undefined: the view has no page now */
+	pageOf(view: number): number | undefined {
 		const range = this.#options.rangeOf(view)
+		if (!range) return undefined
 		const used = this.#lastUsed.get(view)
 		if (used === undefined || used === WING_PAGE) return range.wingPage ? WING_PAGE : range.first
 		return inRange(used, range) ? used : range.first
@@ -185,7 +196,8 @@ export class PageFollower {
 	/** The first draw tells us where the surface is, so it can move to the right page. */
 	onDraw(page: number | undefined): void {
 		if (page === undefined) return
-		const first = this.#reportedPage === undefined
+		const previous = this.#reportedPage
+		const first = previous === undefined
 		this.#reportedPage = page
 		if (this.#scan) {
 			this.#onScanDraw(this.#scan, page)
@@ -198,21 +210,24 @@ export class PageFollower {
 			return
 		}
 
+		if (page === this.#target) this.#landed = true
 		if (this.#target !== undefined && this.#now() - this.#steppedAt > SETTLE_MS) {
-			if (page !== this.#target && !this.#warned) {
+			if (!this.#landed && !this.#warned) {
 				this.#warned = true
 				this.#options.onStuck()
 			}
 			this.#target = undefined
 		}
 		if (page === this.targetPage) this.#warned = false
-		if (first || this.#settling() || this.#view === null || page === this.targetPage) {
+		if (first || this.#settling() || page === this.targetPage) {
 			if (first) this.#align()
 			return
 		}
 
 		// Companion changed the page: keep it inside the view's range
-		const range = this.#options.rangeOf(this.#view)
+		const range = this.#view === null ? undefined : this.#options.rangeOf(this.#view)
+		if (page !== previous && !(range && inRange(page, range)) && this.#options.enter?.(page)) return
+		if (this.#view === null || !range) return
 		if (!this.#warned) this.#lastUsed.set(this.#view, wrap(page, range))
 		if (inRange(page, range)) return
 		if (!this.#warned || this.#now() - this.#steppedAt > RETRY_MS) this.#align()
@@ -220,8 +235,9 @@ export class PageFollower {
 
 	step(forward: boolean): void {
 		const shown = this.shownPage
-		if (this.#view === null || shown === undefined) return
-		this.#lastUsed.set(this.#view, stepPage(shown, forward, this.#options.rangeOf(this.#view)))
+		const range = this.#view === null ? undefined : this.#options.rangeOf(this.#view)
+		if (this.#view === null || shown === undefined || !range) return
+		this.#lastUsed.set(this.#view, stepPage(shown, forward, range))
 		this.#align()
 	}
 
@@ -294,7 +310,8 @@ export class PageFollower {
 	#align(): void {
 		const target = this.targetPage
 		if (target === undefined) return
-		if (this.#view !== null) this.#lastUsed.set(this.#view, this.pageOf(this.#view))
+		const shown = this.shownPage
+		if (this.#view !== null && shown !== undefined) this.#lastUsed.set(this.#view, shown)
 		// While a step is settling, the draws report intermediate pages: count from where we sent it
 		const from = this.#settling() ? this.#target : this.#reportedPage
 		if (from === undefined) return
@@ -306,6 +323,7 @@ export class PageFollower {
 		const steps = to - from
 		for (let i = 0; i < Math.abs(steps); i++) this.#options.changePage(steps > 0)
 		this.#target = to
+		this.#landed = false
 		this.#steppedAt = this.#now()
 	}
 }

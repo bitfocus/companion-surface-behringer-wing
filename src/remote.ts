@@ -19,6 +19,7 @@ import {
 	firstViewChosen,
 	parseConnectionConfig,
 	settingsBlockingSave,
+	type ConnectionConfig,
 } from './config.js'
 
 const createEventSource: EventSourceFactory = (config, client) =>
@@ -52,7 +53,7 @@ export class WingRemoteService
 	implements SurfacePluginRemote<WingSurfaceInfo>
 {
 	readonly #logger = createModuleLogger('Remote')
-	readonly #consoles = new Map<string, { console: WingConsole; configKey: string }>()
+	readonly #consoles = new Map<string, { console: WingConsole; config: ConnectionConfig; configKey: string }>()
 	#discovery: WingDiscovery | undefined
 
 	readonly configFields = CONNECTION_CONFIG_FIELDS
@@ -79,7 +80,11 @@ export class WingRemoteService
 			const configKey = JSON.stringify(config)
 			const existing = this.#consoles.get(connectionId)
 			if (existing?.configKey === configKey) continue
+			if (JSON.stringify(config.ignoredActs) !== JSON.stringify(existing?.config.ignoredActs ?? [])) {
+				this.#logIgnoredActs(connectionId, config)
+			}
 			if (existing?.console.updateConfig(config)) {
+				existing.config = config
 				existing.configKey = configKey
 				continue
 			}
@@ -115,7 +120,7 @@ export class WingRemoteService
 					},
 				])
 			})
-			this.#consoles.set(connectionId, { console: wing, configKey })
+			this.#consoles.set(connectionId, { console: wing, config, configKey })
 			wing.start()
 		}
 	}
@@ -130,6 +135,14 @@ export class WingRemoteService
 				await entry.console.stop()
 			}),
 		)
+	}
+
+	#logIgnoredActs(connectionId: string, config: ConnectionConfig): void {
+		for (const ignored of config.ignoredActs) {
+			const why =
+				ignored.reason === 'overlaps' ? `it overlaps act ${ignored.other}` : 'use pages and ranges such as 11-15'
+			this.#logger.warn(`${connectionId}: skipped "${ignored.act}" in "Acts": ${why}.`)
+		}
 	}
 
 	rejectSurface(surfaceInfo: DetectionSurfaceInfo<WingSurfaceInfo>): void {

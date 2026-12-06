@@ -11,8 +11,8 @@ import { pageButtonDisplay, type PartDisplay } from './wing/display.js'
 import type { View } from './wing/banks.js'
 import type { ControlInput } from './events/decoder.js'
 import type { PageButton, SurfaceGrid } from './grid.js'
-import { defaultSetTimer, holdPage, PageFollower, type SetTimer } from './page-follower.js'
-import { DEFAULT_SURFACE_CONFIG, pageRangeOf, parseSurfaceConfig, type SurfaceConfig } from './config.js'
+import { defaultSetTimer, holdPage, PageFollower, type PageRange, type SetTimer } from './page-follower.js'
+import { actOf, DEFAULT_SURFACE_CONFIG, pageRangeOf, parseSurfaceConfig, type SurfaceConfig } from './config.js'
 
 /** A page button that goes to a page is white: the WING's light grey, `col` 18. */
 const PAGE_BUTTON_COLOR = '#ffffff'
@@ -44,6 +44,9 @@ export class WingSurface implements SurfaceInstance {
 	readonly #heldPageButtons = new Map<string, { view: number; cancelHold: () => void }>()
 	readonly #setTimer: SetTimer
 	#config: SurfaceConfig = DEFAULT_SURFACE_CONFIG
+	/** WING and Rack: the index of the current act in the Acts setting */
+	#act = 0
+	#acts: string
 	#wingPages: string | undefined
 	#detach: (() => void) | undefined
 
@@ -62,12 +65,14 @@ export class WingSurface implements SurfaceInstance {
 		this.#context = context
 		this.#logger = createModuleLogger(`Surface/${surfaceId}`)
 		this.#setTimer = setTimer
+		this.#acts = JSON.stringify(wing.config.acts)
 		this.#pages = new PageFollower({
-			rangeOf: (view) => pageRangeOf(wing.config, view),
+			rangeOf: (view) => this.#rangeOf(view),
 			// WING and Rack take a control over only once its page is drawn, so draw every layer's page at start.
 			// The Compact takes everything over at connect, or (only used buttons) a mode once it is shown.
 			scanPages: () =>
-				wing.config.model === 'compact' ? [] : wing.views.map((_, view) => pageRangeOf(wing.config, view).first),
+				wing.config.model === 'compact' ? [] : wing.views.flatMap((_, view) => this.#rangeOf(view)?.first ?? []),
+			enter: (page) => this.#enterAct(page),
 			changePage: (forward) => this.#context.changePage(forward),
 			onStuck: () => {
 				this.#logger.warn(
@@ -84,6 +89,9 @@ export class WingSurface implements SurfaceInstance {
 		const onLost = () => this.#context.disconnect(new Error('The WING stopped responding'))
 		const onView = (index: number | null) => this.#onViewChanged(index)
 		const onConfig = () => {
+			const acts = JSON.stringify(this.#console.config.acts)
+			if (acts !== this.#acts) this.#act = 0
+			this.#acts = acts
 			this.#pages.realign()
 			this.#followWingPages()
 			this.#writePageButtons()
@@ -161,9 +169,30 @@ export class WingSurface implements SurfaceInstance {
 		this.#followWingPages()
 	}
 
-	/** The draws of the page a view goes to are written first, so the console takes over by them, not an older page's. */
+	#rangeOf(view: number): PageRange | undefined {
+		return pageRangeOf(this.#console.config, view, this.#act)
+	}
+
+	/** WING and Rack: a page in an act makes it the current act, and selects the layer that shows the page. */
+	#enterAct(page: number): boolean {
+		const config = this.#console.config
+		const act = config.model === 'compact' ? undefined : actOf(config, page)
+		if (act === undefined) return false
+		this.#act = act
+		const view = page - config.acts[act].first
+		if (view >= this.#console.views.length) return false
+		this.#console.selectView(view)
+		return true
+	}
+
+	/**
+	 * The draws of the page a view goes to are written first, so the console takes over by them, not an older page's.
+	 * A view with no page in the current act is given back as a view on its WING page is.
+	 */
 	#followWingPages(): void {
-		const views = this.#console.views.flatMap((_, index) => (this.#pages.isOnWingPage(index) ? [index] : []))
+		const views = this.#console.views.flatMap((_, index) =>
+			this.#pages.isOnWingPage(index) || !this.#rangeOf(index) ? [index] : [],
+		)
 		if (views.join() === this.#wingPages) return
 		this.#wingPages = views.join()
 		this.#writeKnown()
@@ -192,7 +221,8 @@ export class WingSurface implements SurfaceInstance {
 		const view = index === null ? undefined : this.#console.views[index]
 		if (index === null || !view) return
 		const page = this.#pages.pageOf(index)
-		const range = pageRangeOf(this.#console.config, index)
+		const range = this.#rangeOf(index)
+		if (page === undefined || !range) return
 		for (const button of this.#grid.pageButtons) {
 			const bank = view.banks[button.bankIndex]
 			if (!bank) continue
@@ -207,8 +237,9 @@ export class WingSurface implements SurfaceInstance {
 	/** The hold replaces the step the press made, so it counts from `startPage`, read with the settings of now. */
 	#onHold(view: number, startPage: number, forward: boolean): void {
 		if (this.#console.activeView !== view) return
-		const to = holdPage(startPage, forward, pageRangeOf(this.#console.config, view))
-		if (to === null) return
+		const range = this.#rangeOf(view)
+		const to = range && holdPage(startPage, forward, range)
+		if (to === null || to === undefined) return
 		this.#pages.goTo(to)
 		this.#followWingPages()
 		this.#writePageButtons()
@@ -225,7 +256,9 @@ export class WingSurface implements SurfaceInstance {
 	#takeOverUnshown(): void {
 		this.#console.views.forEach((view, index) => {
 			if (index === this.#console.activeView) return
-			for (const [controlId, display] of this.#drawn.get(pageRangeOf(this.#console.config, index).first) ?? []) {
+			const range = this.#rangeOf(index)
+			if (!range) return
+			for (const [controlId, display] of this.#drawn.get(range.first) ?? []) {
 				this.#drawOn(view, controlId, display, { names: false, colors: false })
 			}
 		})
@@ -277,8 +310,8 @@ export class WingSurface implements SurfaceInstance {
 			// The plugin's own: a page step, not a Companion press
 			if (input.type === 'down') {
 				const page = this.#pages.shownPage
-				const range = pageRangeOf(this.#console.config, index ?? 0)
-				if (page !== undefined && pageButtonDisplay(pageButton.forward, page, range).goes) {
+				const range = this.#rangeOf(index ?? 0)
+				if (page !== undefined && range && pageButtonDisplay(pageButton.forward, page, range).goes) {
 					this.#heldPageButtons.get(holdKey)?.cancelHold()
 					const cancelHold = this.#setTimer(() => this.#onHold(index ?? 0, page, pageButton.forward), HOLD_MS)
 					this.#heldPageButtons.set(holdKey, { view: index ?? 0, cancelHold })
