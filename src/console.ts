@@ -98,6 +98,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	readonly #confirmingHeld = new Set<string>()
 	/** Controls taken over for the setup warning whether Companion uses them or not, by path */
 	#setupHolds = new Set<string>()
+	/** The set menu's buttons, by path: the plugin's own while it is shown, as the page buttons */
+	#menuPaths = new Set<string>()
+	/** Menu buttons being given back, before Companion may take them over again */
+	readonly #leavingMenu = new Set<string>()
 	/** Since the connection started or the settings were last saved */
 	#pageLockShown = false
 	readonly #takeBacks: TakeBacks
@@ -184,7 +188,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#client.start()
 	}
 
-	/** Restores the originals if configured, and a control borrowed for the setup warning always. Waits briefly so the restore is actually sent. */
+	/** Restores the originals if configured, and controls borrowed for the setup warning or the set menu always. Waits briefly so the restore is actually sent. */
 	async stop(): Promise<void> {
 		if (this.#stopped) return
 		this.#stopped = true
@@ -193,7 +197,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		// Close the surface now: Companion may open the next connection's surface before this one finishes
 		if (this.#client.isConnected) this.emit('lost')
 		this.#stopSource()
-		const borrowed = this.#claims?.controls.filter((control) => this.#isBorrowed(control)) ?? []
+		const borrowed =
+			this.#claims?.controls.filter((control) => this.#isBorrowed(control) || this.#menuPaths.has(control.path)) ?? []
 		// A warning ends with Companion's label, colour and LED, which the restore may then replace
 		let written = this.#takeBacks.endAll() && this.#client.isConnected
 		if (this.#claims && this.#client.isConnected) {
@@ -231,12 +236,12 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			const used = this.#isUsed(control) === true
 			// The last warning control given back ends its column's warning
 			const ended = !used && this.#takeBacks.release(bank, column, part)
-			this.#setUsed(control, used, ended)
+			void this.#setUsed(control, used, ended)
 			return
 		}
 		const unreadable = this.#claims?.control(bank, column, part)
 		if (unreadable && this.#claims?.isUnreadable(unreadable)) {
-			this.#setUsed(unreadable, true, false)
+			void this.#setUsed(unreadable, true, false)
 			return
 		}
 		this.#writeColumn(bank, column, options)
@@ -246,6 +251,47 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	setPageButtons(buttons: ReadonlyArray<{ bank: Bank; column: number }>): void {
 		this.#pageButtonPaths = new Set(buttons.map(({ bank, column }) => partPath(bank, column, 'bu')))
 		this.#reconcile()
+	}
+
+	/**
+	 * The set menu's buttons now, none when no menu is shown. They are taken over and show `display` whatever the
+	 * surface's settings say; their presses still come to the listener. A button that leaves the menu is given back,
+	 * so the WING's own label and colour return, then taken over again if Companion uses it.
+	 */
+	showMenu(buttons: ReadonlyArray<{ bank: Bank; column: number; part: ControlPart; display: PartDisplay }>): void {
+		if (this.#stopped) return
+		const paths = new Set(buttons.map(({ bank, column, part }) => partPath(bank, column, part)))
+		const left = [...this.#menuPaths].filter((path) => !paths.has(path))
+		this.#menuPaths = paths
+		for (const path of paths) this.#leavingMenu.delete(path)
+		for (const { bank, column, part, display } of buttons) {
+			this.draw(bank, column, part, display, { names: true, colors: true })
+		}
+		this.#reconcileControls((control) => paths.has(control.path))
+		if (left.length > 0) {
+			this.#leaveMenu(left).catch((e) => this.#logger.warn(`Giving back the set menu failed: ${e}`))
+		}
+	}
+
+	async #leaveMenu(paths: readonly string[]): Promise<void> {
+		const claims = this.#claims
+		if (!claims) return
+		for (const path of paths) {
+			this.#leavingMenu.add(path)
+			this.#setupHolds.delete(path)
+			this.#display.delete(path)
+			this.#drawOptions.delete(path)
+		}
+		const controls = claims.controls.filter((control) => paths.includes(control.path))
+		await Promise.all(
+			controls.map(async (control) => {
+				const ended = this.#takeBacks.release(control.bank, control.column, control.part)
+				return this.#setUsed(control, false, ended)
+			}),
+		)
+		const done = paths.filter((path) => this.#leavingMenu.delete(path))
+		if (this.#stopped || claims !== this.#claims) return
+		this.#reconcileControls((control) => done.includes(control.path))
 	}
 
 	/**
@@ -400,7 +446,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const resumed = this.#claims !== null && this.#views.map((v) => v.id).join() === views.map((v) => v.id).join()
 		if (!resumed) {
 			this.#claims = new ControlClaims(this.#client, banks, this.config.midiChannel, (control) =>
-				this.#drawOptionsOf(control.bank, control.column, control.part),
+				this.#writesOf(control),
 			)
 			this.#onWingPage = new Set(hasWingPage(this.config) ? views.map((v) => v.id) : [])
 			this.#written.clear()
@@ -462,6 +508,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/** undefined: not known until the control's next draw */
 	#isUsed(control: ClaimedControl): boolean | undefined {
+		if (this.#leavingMenu.has(control.path)) return false
 		return this.#setupHolds.has(control.path) || this.#isUsedByCompanion(control)
 	}
 
@@ -471,7 +518,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	}
 
 	#isUsedByCompanion(control: ClaimedControl): boolean | undefined {
-		if (this.#pageButtonPaths.has(control.path)) return true
+		if (this.#pageButtonPaths.has(control.path) || this.#menuPaths.has(control.path)) return true
 		if (this.#onWingPage.has(this.#viewIdOf(control))) return false
 		if (!this.#takeOnUse) return true
 		if (this.#awaitingDraw.has(control.path)) return undefined
@@ -501,7 +548,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			if (used === undefined) continue
 			if (used === claims.isTaken(control) && !claims.isPending(control)) continue
 			const ended = !used && this.#takeBacks.release(bank, column, part)
-			this.#setUsed(control, used, ended)
+			void this.#setUsed(control, used, ended)
 		}
 	}
 
@@ -517,6 +564,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#onWingPage = new Set()
 		this.#claimedValPaths = new Set()
 		this.#setupHolds = new Set()
+		this.#menuPaths = new Set()
 		this.#takeBacks.follow([])
 		this.#views = []
 		this.#activeView = null
@@ -599,10 +647,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	 * done. `warningEnded`: the column's warning ended with this give-back, so the rest of the column shows what it
 	 * did before.
 	 */
-	#setUsed(control: ClaimedControl, used: boolean, warningEnded: boolean): void {
+	async #setUsed(control: ClaimedControl, used: boolean, warningEnded: boolean): Promise<void> {
 		const claims = this.#claims
 		if (!claims) return
-		claims
+		return claims
 			.use(control, used)
 			.then((changed) => {
 				if (this.#stopped || claims !== this.#claims) return
@@ -642,6 +690,12 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	#drawOptionsOf(bank: Bank, column: number, part: ControlPart): DrawOptions {
 		return this.#drawOptions.get(partPath(bank, column, part)) ?? { names: false, colors: false }
+	}
+
+	/** The menu writes label and colour whatever the surface's settings say, so it restores both. */
+	#writesOf(control: ClaimedControl): DrawOptions {
+		if (this.#menuPaths.has(control.path) || this.#leavingMenu.has(control.path)) return { names: true, colors: true }
+		return this.#drawOptionsOf(control.bank, control.column, control.part)
 	}
 
 	#colorsDrawn(bank: Bank, column: number): boolean {

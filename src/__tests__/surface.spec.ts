@@ -1675,6 +1675,172 @@ describe('WingSurface on a fake WING Compact, User mode with sets 21-23 and Enco
 	}, 10000)
 })
 
+describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 and 31-33 and no home page: the set menu', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	let surface: WingSurface
+	let companion: FakeCompanion
+	const holds = new Set<() => void>()
+	const holdTimer: SetTimer = (fn) => {
+		holds.add(fn)
+		return () => holds.delete(fn)
+	}
+	const fireHolds = () => {
+		for (const fn of holds) {
+			holds.delete(fn)
+			fn()
+		}
+	}
+	const raw = {
+		model: 'compact',
+		address: '127.0.0.1',
+		compactUser: true,
+		compactPageButtons: 'bottom',
+		compactWrap: false,
+		compactWingPage: true,
+		sets: 'Opener 21-23, 31-33',
+	}
+	const value = (path: string) => wing.values.get(`/$ctl/user/${path}`)
+	const name = (path: string) => value(`${path}/bu/name`)
+	const labels = () => [name('U4/3'), name('U4/4')]
+	const settle = async () => new Promise((r) => setTimeout(r, 1600))
+	const tap = (path: string) => {
+		wing.press(`/$ctl/user/${path}/bu`)
+		wing.release(`/$ctl/user/${path}/bu`)
+	}
+	const holdBack = async () => {
+		wing.press('/$ctl/user/U4/3/bu')
+		await waitFor(() => holds.size > 0)
+		fireHolds()
+		wing.release('/$ctl/user/U4/3/bu')
+	}
+
+	async function start(extra: Record<string, unknown> = {}, surfaceConfig: Record<string, unknown> = {}) {
+		wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+		await wing.start()
+		console_ = new WingConsole(
+			parseConnectionConfig({ ...raw, ...extra, oscPort: wing.port }),
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		let ready = false
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		const pages: Record<number, PageContent> = {}
+		for (const page of [1, 5, 21, 22, 23, 31, 32, 33, 50]) pages[page] = { b1: { text: `P${page}` } }
+		companion = new FakeCompanion(5, pages)
+		const grid = createGrid('compact', { grid: '2x8', pageButtons: 'bottom' })
+		surface = new WingSurface('wing-test', 'WING Compact', console_, grid, companion.context, holdTimer)
+		await surface.updateConfig(surfaceConfig)
+		companion.surface = surface
+		await waitFor(() => ready)
+		await surface.init()
+		await companion.drawPage()
+	}
+
+	async function companionGoesTo(page: number): Promise<void> {
+		companion.page = page
+		await companion.drawPage()
+	}
+
+	afterEach(async () => {
+		holds.clear()
+		await surface.close()
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('holding back on the WING page shows the menu: one grey button per set, the current one lit, the rest left alone', async () => {
+		await start()
+		await waitFor(() => companion.page === 21 && labels().join() === 'HOLD HOME,PAGE 1 >')
+		await settle()
+		await holdBack()
+		await waitFor(() => name('U1/1') === 'Opener' && name('U1/2') === 'SET 2')
+		expect(labels().join()).toBe(',Opener >')
+		expect(value('U1/1/col')).toBe(value('U4/4/col'))
+		expect(value('U1/2/col')).toBe(value('U4/4/col'))
+		expect(value('U1/1/led')).toBe('1')
+		expect(value('U1/2/led')).toBe('0')
+		expect(value('U1/3/bu/mode')).toBe('MUTE')
+		expect(name('U1/3')).toBe('Orig 3')
+		expect(companion.page).toBe(21)
+	}, 10000)
+
+	async function onMenu(extra: Record<string, unknown> = {}, surfaceConfig: Record<string, unknown> = {}) {
+		await start(extra, surfaceConfig)
+		await waitFor(() => companion.page === 21 && labels().join() === 'HOLD HOME,PAGE 1 >')
+		await settle()
+		await holdBack()
+		await waitFor(() => name('U1/1') === 'Opener')
+		await settle()
+	}
+
+	it('a press on a set enters it at its first page, gives the menu back, and never reaches Companion', async () => {
+		await onMenu()
+		tap('U1/2')
+		await waitFor(() => companion.page === 31 && labels().join() === '< WING,PAGE 2 >')
+		await waitFor(() => name('U1/1') === 'P31' && name('U1/2') === 'Orig 2')
+		expect(companion.calls.filter((c) => c.startsWith('down') || c.startsWith('up'))).toEqual([])
+		await settle()
+		tap('U1/1')
+		await waitFor(() => companion.calls.includes('down b1'))
+	}, 15000)
+
+	it('forward on the menu names the current set and goes back to it; back is blank and does nothing', async () => {
+		await onMenu()
+		expect(value('U4/3/led')).toBe('0')
+		tap('U4/3')
+		await new Promise((r) => setTimeout(r, 200))
+		expect(name('U1/1')).toBe('Opener')
+		tap('U4/4')
+		await waitFor(() => labels().join() === 'HOLD HOME,PAGE 1 >' && name('U1/1') === 'Orig 1')
+		expect(companion.page).toBe(21)
+	}, 15000)
+
+	it('with colours off, writes the menu grey anyway and gives the WING its colour back on leaving', async () => {
+		await start({ compactWingPage: false }, { writeColors: false })
+		await waitFor(() => name('U1/1') === 'Opener')
+		await settle()
+		expect(value('U1/1/col')).toBe(value('U4/4/col'))
+		expect(value('U1/1/col')).not.toBe('3')
+		tap('U1/1')
+		await waitFor(() => name('U1/1') === 'P21' && value('U1/1/col') === '3' && value('U1/2/col') === '3')
+		expect(name('U1/2')).toBe('Orig 2')
+	}, 15000)
+
+	it('a Companion jump to a set page enters that set; any other page is pulled back to the menu', async () => {
+		await onMenu()
+		await companionGoesTo(50)
+		await waitFor(() => companion.page === 21)
+		await settle()
+		expect(name('U1/1')).toBe('Opener')
+		await companionGoesTo(32)
+		await settle()
+		expect(companion.page).toBe(32)
+		await waitFor(() => name('U1/1') === 'P32' && labels().join() === '< PAGE 1,PAGE 3 >')
+		expect(name('U1/2')).toBe('Orig 2')
+	}, 15000)
+
+	it('gives the menu back on close, even without restoring', async () => {
+		await onMenu({ restoreOnClose: false })
+		await surface.close()
+		await console_.stop()
+		expect(name('U1/1')).toBe('Orig 1')
+		expect(value('U1/1/col')).toBe('3')
+		expect(value('U1/1/bu/mode')).toBe('MUTE')
+	}, 15000)
+
+	it('without the WING page, starts on the menu', async () => {
+		await start({ compactWingPage: false })
+		await waitFor(() => name('U1/1') === 'Opener' && labels().join() === ',Opener >')
+		expect(companion.page).toBe(21)
+	}, 10000)
+
+	it('with a Home page, goes to the Companion page instead of the menu', async () => {
+		await start({ homePage: '1' })
+		await waitFor(() => companion.page === 1 && name('U1/1') === 'P1' && labels().join() === ',Opener >')
+	}, 10000)
+})
+
 describe('WingSurface on a fake WING Compact, flipping from a full page to an empty one', () => {
 	async function flipToEmpty(compactOnlyUsed: boolean, empty: { text?: string; color?: string }) {
 		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })

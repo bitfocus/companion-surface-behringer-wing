@@ -98,3 +98,14 @@ export function parseCompactControlId(id: string): CompactPhysicalPosition | nul
 export function compactBankColumn(position: CompactPhysicalPosition): { bankIndex: number; column: number } {
 	return { bankIndex: Math.floor(position.row / 2), column: (position.row % 2) * 2 + position.set + 1 }
 }
+
+/** The buttons in reading order (left to right, then top to bottom), without the page buttons. */
+export function compactReadingOrder(pageButtons: CompactPageButtons): Array<{ bankIndex: number; column: number }> {
+	const pageRow = compactPageButtonRow(pageButtons)
+	const buttons: Array<{ bankIndex: number; column: number }> = []
+	for (let row = 0; row < COMPACT_SET_SIZE; row++) {
+		if (row === pageRow) continue
+		for (const set of [0, 1] as const) buttons.push(compactBankColumn({ set, row }))
+	}
+	return buttons
+}

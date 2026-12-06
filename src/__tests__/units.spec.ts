@@ -1895,6 +1895,16 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 		expect(full({ sets: '11-25, 21-25' })).toEqual(['Set "21-25" overlaps set 11-25, so it is ignored.'])
 	})
 
+	it('more sets than the Compact set menu has buttons for', () => {
+		const sets = (n: number) => Array.from({ length: n }, (_, i) => String(i + 21)).join(', ')
+		expect(compact({ compactUser: true, sets: sets(14) })).toEqual([])
+		expect(compact({ compactUser: true, sets: sets(16) })).toEqual([
+			'The set menu has buttons for 14 sets, so sets 15–16 are left off it; a page change in Companion still reaches them.',
+		])
+		expect(compact({ compactUser: true, sets: sets(15), compactPageButtons: 'none' })).toEqual([])
+		expect(compact({ compactUser: true, sets: sets(16), homePage: '1' })).toEqual([])
+	})
+
 	it('a set that contains the home page', () => {
 		expect(full({ sets: '1-15', homePage: '10', homeLayer: '16' })).toEqual([
 			'Set 1-15 contains the home page 10, so page 10 is the home page and not a page of the set.',

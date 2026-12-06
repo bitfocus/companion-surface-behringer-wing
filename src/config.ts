@@ -3,7 +3,8 @@ import { modelDisplayName, WING_MODELS, WING_NATIVE_PORT, WING_OSC_PORT, type Wi
 import type { ControlEventSourceKind } from './events/source.js'
 import { COMPACT_GRIDS, COMPACT_PAGE_BUTTONS, type CompactGrid, type CompactPageButtons } from './wing/compact.js'
 import { viewsForModel } from './wing/banks.js'
-import { LAST_COMPANION_PAGE, type PageHold, type PageRange } from './page-follower.js'
+import { compactSetMenu } from './set-menu.js'
+import { LAST_COMPANION_PAGE, MENU_PAGE, type PageHold, type PageRange } from './page-follower.js'
 
 export const COMPACT_HOLDS = [
 	{ id: 'ends', label: 'Jump to the first / last page' },
@@ -127,7 +128,8 @@ export function pageRangeOf(config: ConnectionConfig, view: number, set = 0): Pa
 			hold,
 			...(hasWingPage(config) ? { wingPage: true } : {}),
 			...(user && config.homePage !== null ? { home: config.homePage } : {}),
-			...(current ? { set: current.name ?? `SET ${config.sets.indexOf(current) + 1}` } : {}),
+			...(user && hasSetMenu(config) ? { home: MENU_PAGE } : {}),
+			...(current ? { set: setNames(config)[config.sets.indexOf(current)] } : {}),
 		}
 	}
 	if (view === homeViewOf(config)) {
@@ -147,6 +149,19 @@ export const COMPACT_USER = 'U'
 
 export function homeViewOf(config: ConnectionConfig): number | undefined {
 	return config.homeLayer === null ? undefined : config.views.length
+}
+
+export function setNames(config: ConnectionConfig): string[] {
+	return config.sets.map((set, index) => set.name ?? `SET ${index + 1}`)
+}
+
+export function hasSetMenu(config: ConnectionConfig): boolean {
+	return (
+		config.model === 'compact' &&
+		config.views.includes(COMPACT_USER) &&
+		config.sets.length > 0 &&
+		config.homePage === null
+	)
 }
 
 export function setOf(config: ConnectionConfig, page: number): number | undefined {
@@ -285,7 +300,8 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 			'A Companion page to go home to, for example 1, typically with one button per set that jumps to the first page of ' +
 			'the set. WING and WING Rack: shown on the Home layer, where the ' +
 			'connection starts. WING Compact: User mode only; User mode starts there, and holding the left page button ' +
-			'on the WING page (or the first page) goes there. Leave empty for none.',
+			'on the WING page (or the first page) goes there; with Sets and no Home page, that hold shows a set menu ' +
+			'drawn on the Compact instead. Leave empty for none.',
 		default: '',
 	},
 	{
@@ -679,6 +695,16 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		}
 		if ((home !== null || config.ignoredHomePage !== null) && !config.views.includes(COMPACT_USER)) {
 			problems.push('"Home page" applies to User mode only, and "Use User mode" is off, so the home page is ignored.')
+		}
+		const menuSize = compactSetMenu(config.compactPageButtons).capacity
+		if (hasSetMenu(config) && config.sets.length > menuSize) {
+			const left =
+				config.sets.length === menuSize + 1
+					? `set ${menuSize + 1} is`
+					: `sets ${menuSize + 1}–${config.sets.length} are`
+			problems.push(
+				`The set menu has buttons for ${menuSize} sets, so ${left} left off it; a page change in Companion still reaches them.`,
+			)
 		}
 		const user = config.compactPages[COMPACT_USER]
 		const userPages = user.last === null ? `${user.first} and on` : `${user.first}-${user.last}`

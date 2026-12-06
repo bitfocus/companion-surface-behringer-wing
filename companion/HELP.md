@@ -230,8 +230,19 @@ On the WING Compact, **Sets** and **Home page** apply to **User mode** only. DCA
   home page: to the first page (or the WING page), or N pages back. Holding the right button works as before.
 - **A home page without sets:** the same, with User mode's pages as the set. On the home page the right button,
   labelled `USER >`, goes back to the page you left.
-- **Sets without a home page:** User mode pages through the current set; switch sets with Companion buttons or
-  triggers that jump to a page on this surface.
+- **Sets without a home page: the set menu.** Home is then a menu the plugin draws on the Compact itself; no
+  Companion page is involved. It is reached as home is: hold the left button on the set's WING page (or its first
+  page). The menu shows one button per set in reading order (left to right, then top to bottom), skipping the page
+  buttons, labelled with the set's name or `SET n`, in light grey, with the current set's light on. One press enters
+  that set at its first page. The right page button shows the current set's name (`Opener >`) and goes back to it;
+  the left one has no label and does nothing. The menu writes its labels and grey even with **Write button colours
+  to the WING** off, and gives those buttons back when it is left and when the connection stops. Buttons without a
+  set keep the engineer's own function. A Companion jump to a page of a set enters that set; a jump to any other
+  page is pulled back to the menu. Without **Start on the WING's own buttons**, the connection starts on the menu.
+  The menu has room for 14 sets (16 with **Page buttons** None); further sets are left off it, with a warning, and
+  Companion jumps still reach them.
+- **Home page set as well (advanced):** a **Home page** replaces the set menu with that Companion page, as
+  described above.
 
 Example: **Sets** `Opener 21-23, 31-33`, **Home page** `10`, **Start on the WING's own buttons** ticked. The connection
 starts on page 10, and the page buttons show nothing and `Opener >`. The right button goes to Opener's WING page
@@ -260,6 +271,8 @@ The plugin checks the settings for these problems:
 - on a WING Compact without sets, a **Home page** inside User mode's pages (that page is the home page, not a
   page of User mode)
 - **Sets** or a **Home page** on a WING Compact with **Use User mode** off (they are ignored)
+- on a WING Compact without a **Home page**, more sets than the set menu has buttons for (the extra sets are left
+  off the menu)
 - a part of **Layers** that is not a layer 1–16 or a range, such as `17` or `1000` (it is skipped)
 - layers whose page would be past page 99, such as layers `1-4` with **First page** `98` (they have no page)
 - a page setting stored past page 99, for example by an earlier version of the plugin (page 99 is used)
