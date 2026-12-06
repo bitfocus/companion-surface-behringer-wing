@@ -529,8 +529,8 @@ function parseNumberText(value: unknown, max: number): number | null {
 export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	const d = DEFAULT_CONNECTION_CONFIG
 	const int = (v: unknown, fallback: number, min: number, max: number) => {
-		const n = Number(v)
-		return Number.isInteger(n) && n >= min && n <= max ? n : fallback
+		const n = Math.round(Number(v))
+		return n >= min && n <= max ? n : fallback
 	}
 	const model = WING_MODELS.includes(raw.model as WingModel) ? (raw.model as WingModel) : d.model
 	const acts = parseActList(typeof raw.acts === 'string' ? raw.acts : '')

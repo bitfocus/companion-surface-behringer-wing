@@ -1064,6 +1064,17 @@ describe('parseConnectionConfig', () => {
 		})
 	})
 
+	it('rounds a whole-number setting typed with a fraction, which Companion lets through', () => {
+		expect(
+			parseConnectionConfig({ startPage: 10.5, midiChannel: 2.4, compactHoldPages: 2.5, compactUserLastPage: 14.6 }),
+		).toMatchObject({
+			startPage: 11,
+			midiChannel: 2,
+			compactHoldPages: 3,
+			compactPages: { U: { first: 11, last: 15 } },
+		})
+	})
+
 	it('reads the typed layers of a WING: numbers, ranges, commas and spaces, sorted and without duplicates', () => {
 		for (const model of ['full', 'rack']) {
 			expect(parseConnectionConfig({ model, layers: '9, 1-4' }).views).toEqual(['1', '2', '3', '4', '9'])
