@@ -265,9 +265,10 @@ export class TakeBacks {
 			if (name !== undefined) expected.set(partSetting(part, 'name'), name)
 		}
 		if (expected.size > 0 && written?.col !== undefined) expected.set('col', String(written.col))
-		// The LED of a warning column blinks: its Sets are ours, and it is written again when the warning ends
+		// The LED of a warning column blinks: what it shows now is our latest blink, so only another value is an edit
 		const warning = this.#warnings.parts(bank, column)
-		if (expected.size > 0 && written?.led !== undefined && !warning) expected.set('led', String(written.led))
+		if (expected.size > 0 && warning) expected.set('led', this.#warnings.ledOn ? '1' : '0')
+		else if (expected.size > 0 && written?.led !== undefined) expected.set('led', String(written.led))
 		return expected
 	}
 

@@ -313,6 +313,57 @@ describe('WingConsole: takeover edge cases', () => {
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
 	})
 
+	it("an engineer's LED change during a warning is kept: close restores it", async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		// Right after the blink turns the LED off, a recall turns it on and changes the colour
+		wing.onChange = (path, value, source) => {
+			if (source === 'remote' && path === '/$ctl/user/1/1/led' && value === '0') {
+				wing.onChange = null
+				wing.consoleSet('/$ctl/user/1/1/led', '1')
+				wing.consoleSet('/$ctl/user/1/1/col', '10')
+			}
+		}
+		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
+		await waitFor(() => wing.onChange === null)
+		await new Promise((r) => setTimeout(r, 200))
+		await console_.stop()
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('10')
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
+	})
+
+	it('an edit made while the start still reads originals is kept on close', async () => {
+		wing = new FakeWing('wing-compact', {
+			...fakeInitialValues('wing-compact'),
+			'/$ctl/cfg/cscmode': 'USER',
+			// A MIDI mode: its takeover also reads ch, cc, note and val, and the missing ones time out
+			'/$ctl/user/U1/1/bu/mode': 'MIDINP',
+		})
+		await wing.start()
+		let ready = false
+		console_ = new WingConsole(
+			{
+				...DEFAULT_CONNECTION_CONFIG,
+				model: 'compact',
+				address: '127.0.0.1',
+				oscPort: wing.port,
+				views: ['U', 'D'],
+				compactWingPage: false,
+			},
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		await new Promise((r) => setTimeout(r, 300))
+		expect(ready).toBe(false)
+		wing.values.set('/$ctl/user/D2/1/bu/name', 'Mine')
+		await waitFor(() => ready, 5000)
+		await console_.stop()
+		expect(wing.values.get('/$ctl/user/D2/1/bu/name')).toBe('Mine')
+	})
+
 	it('takes nothing over once it is stopping: leaving the WING page during the restore', async () => {
 		await connect(
 			{ ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' },
