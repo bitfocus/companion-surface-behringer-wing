@@ -90,13 +90,18 @@ function compactLayout(): Record<string, CompactButton[]> {
 const initialValues = fakeInitialValues(modelString)
 if (model === 'compact') initialValues[CSCMODE_PATH] = 'USER'
 if (flags.snapshot) {
-	const values = snapshotValues(
-		fs.readFileSync(flags.snapshot, 'utf8'),
-		banks.map((b) => b.id),
-		(path) => path in initialValues,
-		(message) => console.warn(message),
-	)
-	Object.assign(initialValues, values)
+	try {
+		const values = snapshotValues(
+			fs.readFileSync(flags.snapshot, 'utf8'),
+			banks.map((b) => b.id),
+			(path) => path in initialValues,
+			(message) => console.warn(message),
+		)
+		Object.assign(initialValues, values)
+	} catch (e) {
+		console.error(`Cannot read snapshot ${flags.snapshot}: ${e instanceof Error ? e.message : e}`)
+		process.exit(1)
+	}
 }
 const wing = new FakeWing(modelString, initialValues, flags.serial ?? `S${flags.port}`)
 let lastSubscribe = 0
