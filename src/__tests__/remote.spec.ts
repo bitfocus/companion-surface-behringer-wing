@@ -228,7 +228,14 @@ describe('saving a remote connection', () => {
 		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
 			if (level === 'warn') warnings.push(message)
 		}
-		const full = { ...defaultConnectionOptions(), model: 'full', address: '127.0.0.9', layers: '1-4', homePage: '1' }
+		const full = {
+			...defaultConnectionOptions(),
+			model: 'full',
+			address: '127.0.0.9',
+			layers: '1-4',
+			startPage: 10,
+			homePage: '1',
+		}
 		try {
 			await WingPlugin.remote!.startConnections([{ connectionId: 'c3', config: { ...full, homeLayer: '4' } }])
 			expect(warnings).toEqual([

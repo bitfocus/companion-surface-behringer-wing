@@ -14,6 +14,7 @@ import {
 	parseActList,
 	parseConnectionConfig,
 	parseLayerList,
+	sameSetup,
 	settingsBlockingSave,
 	setupProblems,
 } from '../config.js'
@@ -1719,6 +1720,40 @@ describe('setupProblems: what is wrong with the acts and home settings', () => {
 		expect(compact({ compactUser: false, compactDca: true, homePage: '10' })).toEqual([
 			'"Home page" applies to User mode only, and "Use User mode" is off, so the home page is ignored.',
 		])
+	})
+
+	it('a Compact home page inside User mode pages, without acts, where the pages after it cannot be reached', () => {
+		const range = pageRangeOf(parseConnectionConfig({ model: 'compact', homePage: '12' }), 0)!
+		expect(stepPage(11, true, range)).toBe(12)
+		expect(stepPage(12, true, range)).toBe(WING_PAGE)
+		expect(compact({ homePage: '12' })).toEqual([
+			"Home page 12 is inside User mode's pages 11-15, so page 12 is the home page and not a page of User mode.",
+		])
+		expect(compact({ homePage: '40', compactUserLastPage: 0 })).toEqual([
+			"Home page 40 is inside User mode's pages 11 and on, so page 40 is the home page and not a page of User mode.",
+		])
+		expect(compact({ homePage: '12', acts: '21-25' })).toEqual([])
+	})
+
+	it('a WING home page that is also a layer page, without acts', () => {
+		expect(full({ layers: '1-4', startPage: 1, homePage: '2', homeLayer: '16' })).toEqual([
+			'Home page 2 is the page of layer 2, so selecting page 2 in Companion selects the Home layer, not layer 2.',
+		])
+		expect(full({ layers: '1-4', startPage: 1, homePage: '5', homeLayer: '16' })).toEqual([])
+	})
+
+	it('a Save that moves the pages onto the home page changes the setup', () => {
+		const before = parseConnectionConfig({
+			model: 'full',
+			layers: '1-4',
+			startPage: 10,
+			homePage: '2',
+			homeLayer: '16',
+		})
+		const after = parseConnectionConfig({ model: 'full', layers: '1-4', startPage: 1, homePage: '2', homeLayer: '16' })
+		expect(sameSetup(before, after)).toBe(false)
+		const moved = parseConnectionConfig({ model: 'full', layers: '1-4', startPage: 20, homePage: '2', homeLayer: '16' })
+		expect(sameSetup(before, moved)).toBe(true)
 	})
 
 	it('layer entries that are ignored', () => {

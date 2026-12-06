@@ -627,6 +627,13 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		if ((home !== null || config.ignoredHomePage !== null) && !config.views.includes(COMPACT_USER)) {
 			problems.push('"Home page" applies to User mode only, and "Use User mode" is off, so the home page is ignored.')
 		}
+		const user = config.compactPages[COMPACT_USER]
+		if (home !== null && config.acts.length === 0 && home >= user.first && (user.last === null || home <= user.last)) {
+			const pages = user.last === null ? `${user.first} and on` : `${user.first}-${user.last}`
+			problems.push(
+				`Home page ${home} is inside User mode's pages ${pages}, so page ${home} is the home page and not a page of User mode.`,
+			)
+		}
 		return problems
 	}
 	if (config.homeLayerInLayers) {
@@ -643,6 +650,12 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		const why = config.ignoredHomePage === null ? 'is empty' : 'cannot be read'
 		problems.push(
 			`Layer ${config.homeLayer} is the Home layer, but "Home page" ${why}, so layer ${config.homeLayer} keeps its own controls.`,
+		)
+	}
+	const layer = config.views.find((_, view) => pageRangeOf(config, view)?.first === home)
+	if (config.homeLayer !== null && config.acts.length === 0 && layer !== undefined) {
+		problems.push(
+			`Home page ${home} is the page of layer ${layer}, so selecting page ${home} in Companion selects the Home layer, not layer ${layer}.`,
 		)
 	}
 	if (config.homeLayer === null && home !== null) {
@@ -667,7 +680,7 @@ export function sameSetup(a: ConnectionConfig, b: ConnectionConfig): boolean {
 			c.ignoredHomeLayer,
 			c.homeLayerInLayers,
 		])
-	return setup(a) === setup(b)
+	return setup(a) === setup(b) && JSON.stringify(setupProblems(a)) === JSON.stringify(setupProblems(b))
 }
 
 export interface SurfaceConfig {
