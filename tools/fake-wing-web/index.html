@@ -236,7 +236,8 @@
 			/*
 			 * Compact: as on the console's custom control section, one narrow vertical strip with a small colour
 			 * display at the top and the 16 buttons below it, 2 wide × 8 high. The display lists one entry per
-			 * button, in the same 2 × 8 order.
+			 * button, in the same 2 × 8 order. The Compact's buttons have no colour, only an orange LED that is on or off,
+			 * so the colours show only in the display.
 			 */
 			.compact-strip {
 				display: inline-flex;
@@ -293,6 +294,21 @@
 			.compact-buttons .hw-btn {
 				width: 58px;
 				height: 34px;
+				color: #9aa0a8;
+			}
+			.compact-buttons .hw-btn .led {
+				position: absolute;
+				top: 5px;
+				left: 50%;
+				width: 18px;
+				height: 5px;
+				margin-left: -9px;
+				border-radius: 3px;
+				background: #4a3318;
+			}
+			.compact-buttons .hw-btn.lit .led {
+				background: #ff9a1f;
+				box-shadow: 0 0 8px 2px rgba(255, 154, 31, 0.75);
 			}
 			.compact-buttons .hw-btn.blank {
 				background: #2f3238;
@@ -604,10 +620,15 @@
 				return entry
 			}
 
+			/** One of the Compact's buttons: dark, with an orange LED that follows the column's `led`, and no colour. */
 			function compactButton(button) {
 				if (!button.bank) return el('div', 'hw-btn blank')
 				const columnPath = `${ROOT}/${button.bank}/${button.column}`
-				return hwButton(`${columnPath}/bu`, columnPath, `${button.bank}/${button.column}`)
+				const b = hwButton(`${columnPath}/bu`, columnPath, `${button.bank}/${button.column}`)
+				delete b.dataset.colour
+				b.dataset.led = columnPath
+				b.append(el('div', 'led'))
+				return b
 			}
 
 			function buildCompact(main, view) {
@@ -628,7 +649,7 @@
 						'p',
 						'note',
 						'Schematic of the custom control section: the display lists each button with its name and colour, ' +
-							'in the same 2 × 8 order as the buttons. The view tabs set /$ctl/cfg/cscmode as the console ' +
+							'in the same 2 × 8 order as the buttons. The buttons have no colour, only an orange LED. The view tabs set /$ctl/cfg/cscmode as the console ' +
 							'would. Which bank button sits where is an assumption (console check C3): within a bank the ' +
 							'buttons run left to right, then top to bottom, so each bank fills two rows. MAIN has one bank ' +
 							'(MM), so only the top two rows work.',
@@ -721,6 +742,11 @@
 						e.style.boxShadow = c.lit ? `0 0 14px ${rgbCss(c.rgb, 0.7)}, 0 3px 0 #111` : ''
 						e.title = `${c.name}, LED ${c.lit ? 'on' : 'off'}`
 					}
+				}
+				for (const e of main.querySelectorAll('[data-led]')) {
+					const lit = v(`${e.dataset.led}/led`) === '1'
+					e.classList.toggle('lit', lit)
+					e.title = `${e.dataset.button}, LED ${lit ? 'on' : 'off'}`
 				}
 				const held = new Set(state.held ?? [])
 				for (const e of main.querySelectorAll('[data-button]')) {
