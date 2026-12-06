@@ -11,7 +11,14 @@ import { pageButtonDisplay, type PartDisplay } from './wing/display.js'
 import type { View } from './wing/banks.js'
 import type { ControlInput } from './events/decoder.js'
 import type { PageButton, SurfaceGrid } from './grid.js'
-import { defaultSetTimer, holdPage, PageFollower, type PageRange, type SetTimer } from './page-follower.js'
+import {
+	defaultSetTimer,
+	holdPage,
+	PageFollower,
+	type PageMemory,
+	type PageRange,
+	type SetTimer,
+} from './page-follower.js'
 import {
 	actOf,
 	COMPACT_USER,
@@ -32,6 +39,15 @@ const PAGE_BUTTON_OFF = '#000000'
 const HOLD_MS = 600
 
 const pageButtonKey = (bankId: string, column: number) => `${bankId}/${column}`
+
+interface SurfaceMemory {
+	act: number
+	acts: string
+	pages: PageMemory
+}
+
+/** Where the last surface of each console was, for the one Companion opens after a network drop */
+const memories = new WeakMap<WingConsole, SurfaceMemory>()
 
 /**
  * One WING as a Companion surface. The grid shows whatever the console shows (a user layer, or the Compact's
@@ -56,6 +72,7 @@ export class WingSurface implements SurfaceInstance {
 	#act = 0
 	#acts: string
 	#wingPages: string | undefined
+	#resumed = false
 	#detach: (() => void) | undefined
 
 	constructor(
@@ -79,7 +96,9 @@ export class WingSurface implements SurfaceInstance {
 			// WING and Rack take a control over only once its page is drawn, so draw every layer's page at start.
 			// The Compact takes everything over at connect, or (only used buttons) a mode once it is shown.
 			scanPages: () =>
-				wing.config.model === 'compact' ? [] : wing.views.flatMap((_, view) => this.#rangeOf(view)?.first ?? []),
+				wing.config.model === 'compact' || this.#resumed
+					? []
+					: wing.views.flatMap((_, view) => this.#rangeOf(view)?.first ?? []),
 			enter: (page) => this.#enterAct(page),
 			changePage: (forward) => this.#context.changePage(forward),
 			onStuck: () => {
@@ -131,12 +150,14 @@ export class WingSurface implements SurfaceInstance {
 			),
 		)
 		// Not after a network drop: the show goes on where it was
-		if (!this.#console.reconnected) this.#startAtHome()
+		if (this.#console.reconnected) this.#resume()
+		else this.#startAtHome()
 		this.#onViewChanged(this.#console.activeView)
 		if (!this.#console.reconnected) this.#console.showSetupWarning()
 	}
 
 	async close(): Promise<void> {
+		memories.set(this.#console, { act: this.#act, acts: this.#acts, pages: this.#pages.memory })
 		this.#detach?.()
 		this.#detach = undefined
 		for (const { cancelHold } of this.#heldPageButtons.values()) cancelHold()
@@ -185,6 +206,15 @@ export class WingSurface implements SurfaceInstance {
 
 	#rangeOf(view: number): PageRange | undefined {
 		return pageRangeOf(this.#console.config, view, this.#act)
+	}
+
+	/** The views' pages are taken over already, so there is nothing to scan */
+	#resume(): void {
+		const memory = memories.get(this.#console)
+		if (!memory || memory.acts !== this.#acts) return
+		this.#resumed = true
+		this.#act = memory.act
+		this.#pages.remember(memory.pages)
 	}
 
 	/** The Compact has no layer to select: its User mode starts on the home page instead. */
