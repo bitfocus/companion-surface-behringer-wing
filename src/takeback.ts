@@ -94,6 +94,7 @@ export class TakeBacks {
 	readonly #warnings: TakeBackWarnings
 	/** Only while the column warns */
 	readonly #restores = new Map<string, WarningRestore>()
+	readonly #unwrittenReports = new Map<string, Set<ColumnSetting>>()
 	/** The latest name each name path reported, where the source passes text */
 	readonly #reportedNames = new Map<string, string>()
 	/** One line per control taken back, or one for a burst */
@@ -124,6 +125,8 @@ export class TakeBacks {
 		}
 		this.#settingPaths = settingPaths
 		for (const path of this.#reportedNames.keys()) if (!settingPaths.has(path)) this.#reportedNames.delete(path)
+		const columns = new Set([...settingPaths.values()].map((at) => columnPath(at.bank, at.column)))
+		for (const path of this.#unwrittenReports.keys()) if (!columns.has(path)) this.#unwrittenReports.delete(path)
 	}
 
 	/**
@@ -135,6 +138,12 @@ export class TakeBacks {
 		if (!at) return false
 		if (text !== undefined && path.endsWith('/name')) this.#reportedNames.set(path, text)
 		if (path.endsWith('/led') && this.#warnings.parts(at.bank, at.column)) return true
+		const columnKey = columnPath(at.bank, at.column)
+		const setting = path.slice(columnKey.length + 1) as ColumnSetting
+		if (!this.#expected(at.bank, at.column).has(setting)) {
+			const reports = this.#unwrittenReports.get(columnKey) ?? new Set()
+			this.#unwrittenReports.set(columnKey, reports.add(setting))
+		}
 		// Mode and name are text, so the value only says that something changed
 		this.#onSettingChanged(at.bank, at.column)
 		return true
@@ -293,6 +302,8 @@ export class TakeBacks {
 		const path = columnPath(bank, column)
 		const expected = this.#expected(bank, column)
 		if (expected.size === 0) return
+		await this.#keepUnwritten(bank, column, claims)
+		if (gone()) return
 		const read = async (settings: ColumnSetting[]) =>
 			Promise.all(settings.map(async (setting) => host.client.get(`${path}/${setting}`)))
 		/** The settings whose value differs from ours, while ours is still what we expected when reading */
@@ -417,6 +428,31 @@ export class TakeBacks {
 			else restore.names[parsePartSetting(setting).part] = value
 		})
 		return restore
+	}
+
+	/**
+	 * Settings Companion has not written yet (a Compact mode not shown yet) are the engineer's, so an edit of one
+	 * becomes the original; Companion writing it later would otherwise lose it on close.
+	 */
+	async #keepUnwritten(bank: Bank, column: number, claims: ControlClaims): Promise<void> {
+		const host = this.#host
+		const path = columnPath(bank, column)
+		const settings = [...(this.#unwrittenReports.get(path) ?? [])]
+		this.#unwrittenReports.delete(path)
+		if (settings.length === 0) return
+		const values = await Promise.all(settings.map(async (setting) => host.client.get(`${path}/${setting}`)))
+		const now = this.#expected(bank, column)
+		const edit: WingEdit = { parts: {} }
+		let kept = false
+		settings.forEach((setting, i) => {
+			const value = values[i]
+			if (value === undefined || now.has(setting)) return
+			// Written by Companion before it stopped writing labels or colours: still ours, not the engineer's
+			if (host.client.ownValues(`${path}/${setting}`).some((own) => sameValue(setting, value, own))) return
+			addToEdit(edit, setting, value)
+			kept = true
+		})
+		if (kept) await claims.takeBack(bank, column, edit)
 	}
 
 	/**

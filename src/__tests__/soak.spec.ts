@@ -1449,4 +1449,29 @@ describe('soak findings', () => {
 		])
 		expect(messages(violations)).toEqual([])
 	})
+
+	it("F14: Compact, an engineer's edit to a mode taken over but not shown yet survives close", async () => {
+		fakeTime()
+		// The Compact takes every control over at connect, but writes labels and colours only once a mode is shown
+		const s = scenarioOf(
+			'compact',
+			{
+				compactUser: true,
+				compactUserFirstPage: 6,
+				compactWingPage: false,
+				compactPageButtons: 'none',
+				compactOnlyUsed: false,
+			},
+			{ 6: {} },
+			{ wing: { '/$ctl/cfg/cscmode': 'DCA', '/$ctl/user/U3/4/led': '0' }, startPage: 6 },
+		)
+		const { violations } = await run(s, [
+			{ t: 'engineer', path: '/$ctl/user/U3/4/led', value: '1' },
+			{ t: 'engineer', path: '/$ctl/user/U3/1/col', value: '11' },
+			{ t: 'engineer', path: '/$ctl/user/U3/2/bu/name', value: 'Mine' },
+			{ t: 'view', value: 'USER' },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
 })
