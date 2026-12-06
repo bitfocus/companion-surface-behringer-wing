@@ -418,3 +418,57 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		}
 	})
 })
+
+describe('WingSurface on a fake WING Compact, with a host that pages like Companion', () => {
+	it('flips one page per press of a page button, however quickly they come', async () => {
+		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+		await wing.start()
+		const config = parseConnectionConfig({
+			model: 'compact',
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			compactUser: true,
+			compactUserFirstPage: 3,
+			compactUserLastPage: 0,
+			compactPageButtons: 'bottom',
+		})
+		const console_ = new WingConsole(config, (_config, client) => new OscSubscriptionSource(client))
+		let ready = false
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		const pages: Record<number, PageContent> = {}
+		for (let page = 1; page <= 30; page++) pages[page] = { b1: { text: `P${page}` }, b2: { text: '' } }
+		const companion = new FakeCompanion(1, pages)
+		const grid = createGrid('compact', { grid: config.compactGrid, pageButtons: config.compactPageButtons })
+		const surface = new WingSurface('wing-test', 'WING Compact', console_, grid, companion.context)
+		companion.surface = surface
+		const tap = async (button: string, held: number) => {
+			wing.press(`/$ctl/user/${button}/bu`)
+			await new Promise((r) => setTimeout(r, held))
+			wing.release(`/$ctl/user/${button}/bu`)
+		}
+		try {
+			await waitFor(() => ready)
+			await surface.init()
+			await companion.drawPage()
+			await waitFor(() => companion.page === 3)
+
+			// Forward and back, with gaps shorter and longer than the time a step takes to settle
+			const gaps = [0, 30, 300, 0, 1600, 10, 200, 0]
+			let expected = 3
+			for (const [i, gap] of gaps.entries()) {
+				const forward = i % 4 !== 3
+				await tap(forward ? 'U4/4' : 'U4/3', i % 3 === 0 ? 0 : 60)
+				expected += forward ? 1 : -1
+				await new Promise((r) => setTimeout(r, gap))
+			}
+			await waitFor(() => companion.page === expected)
+			await new Promise((r) => setTimeout(r, 200))
+			expect(companion.page).toBe(expected)
+		} finally {
+			await surface.close()
+			await console_.stop()
+			wing.stop()
+		}
+	}, 10000)
+})

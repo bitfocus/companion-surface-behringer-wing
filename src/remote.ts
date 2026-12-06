@@ -13,7 +13,13 @@ import { OscSubscriptionSource } from './events/osc-subscription.js'
 import { NativeEventSource } from './events/native/index.js'
 import { WingDiscovery } from './wing/discovery.js'
 import { modelDisplayName, type WingInfo } from './wing/info.js'
-import { CONNECTION_CONFIG_FIELDS, defaultConnectionOptions, firstViewChosen, parseConnectionConfig } from './config.js'
+import {
+	CONNECTION_CONFIG_FIELDS,
+	defaultConnectionOptions,
+	firstViewChosen,
+	parseConnectionConfig,
+	settingsBlockingSave,
+} from './config.js'
 
 const createEventSource: EventSourceFactory = (config, client) =>
 	config.eventSource === 'native'
@@ -94,6 +100,15 @@ export class WingRemoteService
 				this.#logger.warn(
 					`${connectionId}: skipped ${config.ignoredLayers.map((p) => `"${p}"`).join(', ')} in "Layers": ` +
 						'use layers 1–16 and ranges such as 1-4, separated by commas or spaces.',
+				)
+			}
+			const blocking = settingsBlockingSave(raw)
+			if (blocking.length > 0) {
+				const labels = new Set(CONNECTION_CONFIG_FIELDS.filter((f) => blocking.includes(f.id)).map((f) => f.label))
+				this.#logger.warn(
+					`${connectionId} was saved by an earlier version of the plugin and has no value for ${[...labels].map((l) => `"${l}"`).join(', ')}. ` +
+						'Companion cannot save it (Save does nothing), so those settings stay at their defaults. ' +
+						'In Surfaces > Remote, remove the connection and add it again.',
 				)
 			}
 			const wing = new WingConsole(config, createEventSource)

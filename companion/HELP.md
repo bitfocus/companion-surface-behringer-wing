@@ -36,6 +36,10 @@ Each setting has a **?** hint that explains it. The settings you rarely need are
 settings** to see **Receive presses via**, **MIDI channel**, **Restore when closed**, **OSC port** and **Native
 port** (Native port only when presses are received via Native TCP).
 
+If **Save** does nothing, the connection was added with an earlier version of the plugin and has no value for a
+setting added since (Companion does not fill those in). Those settings stay at their defaults, and the plugin
+logs a warning that names them. Remove the connection in **Surfaces → Remote** and add it again.
+
 ## Pages
 
 ### WING and WING Rack

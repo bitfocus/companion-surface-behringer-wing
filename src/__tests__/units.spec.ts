@@ -6,7 +6,14 @@ import { PageFollower, type PageRange } from '../page-follower.js'
 import { parseInfoReply } from '../wing/info.js'
 import { toWingColor } from '../wing/palette.js'
 import { ControlInputDecoder } from '../events/decoder.js'
-import { CONNECTION_CONFIG_FIELDS, pageRangeOf, parseConnectionConfig, parseLayerList } from '../config.js'
+import {
+	CONNECTION_CONFIG_FIELDS,
+	defaultConnectionOptions,
+	pageRangeOf,
+	parseConnectionConfig,
+	parseLayerList,
+	settingsBlockingSave,
+} from '../config.js'
 import { colorSource, isColumnWide, parsePartSetting, sameValue } from '../wing/column.js'
 import { changedParts } from '../warning.js'
 import { isUsedDisplay, pageButtonLabel, toWingName } from '../wing/display.js'
@@ -844,5 +851,39 @@ describe('a discovered connection can be saved in Companion', () => {
 		const { config } = discoveredConnection(parseInfoReply(`WING,10.0.0.5,FOH,${model},S1,3.1.1`)!)
 		const errors = CONNECTION_CONFIG_FIELDS.map((f) => [f.id, companionSaveError(f, config[f.id])]).filter(([, e]) => e)
 		expect(errors).toEqual([])
+	})
+})
+
+describe('settingsBlockingSave: a stored connection that Companion cannot save', () => {
+	/**
+	 * A connection stored by an earlier version of the plugin, as Companion 5.1 kept it (db `surfaces_remote`): the
+	 * fields added since (page ranges, page buttons) have no value, and Companion does not fill in their defaults.
+	 */
+	const stored = {
+		address: '127.0.0.1',
+		banks: '1-16',
+		eventSource: 'osc-subscription',
+		midiChannel: 16,
+		restoreOnClose: true,
+		oscPort: 2223,
+		nativePort: 2222,
+		compactGrid: '8x2',
+		startPage: 10,
+		model: 'compact',
+		compactUser: true,
+	}
+	const blockedInCompanion = (raw: Record<string, unknown>) =>
+		CONNECTION_CONFIG_FIELDS.filter((f) => companionSaveError(f, raw[f.id]) !== undefined).map((f) => f.id)
+
+	it("names the settings whose missing value blocks Companion's Save", () => {
+		// The symptom: Save does nothing, so a changed first or last page never reaches the plugin
+		expect(blockedInCompanion(stored)).toContain('compactUserFirstPage')
+		expect(settingsBlockingSave(stored)).toEqual(blockedInCompanion(stored))
+	})
+
+	it('names none for a connection added or discovered now', () => {
+		expect(settingsBlockingSave(defaultConnectionOptions())).toEqual([])
+		const { config } = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
+		expect(settingsBlockingSave(config)).toEqual([])
 	})
 })
