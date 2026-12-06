@@ -28,7 +28,7 @@ Needs Companion 5.1 or later.
      page 10 puts layer 1 on page 10, layer 4 on page 13 and layer 9 on page 14. To change the layers' pages
      during a show, type **Acts** instead (see "Acts on the WING and WING Rack" below); **First page** is then
      hidden.
-   - WING Compact: each used mode has its own **First page** and **Last page** (`0` = no limit). See "Pages on
+   - WING Compact: each used mode has its own **First page** and **Last page** (`0` = up to page 99). See "Pages on
      the WING Compact" below. To start on the console's own buttons, see "The WING page on the WING Compact".
      **Acts** gives User mode a different block of pages for each part of a show; see "Acts and the home page on
      the WING Compact".
@@ -74,7 +74,10 @@ layer 4 page 24 and layer 9 page 25.
 - A part that is not a page or a range (`abc`, `25-21`), and an act that overlaps an earlier one, is skipped,
   with a warning (see "When the layers, acts or home page are set up wrong").
 - A change to **Acts** applies at once, without a reconnect, and starts again from the first act.
-- With **Acts** empty, **First page** is used as before.
+- With **Acts** empty, **First page** is used as before. Any text in **Acts** hides **First page**, even text
+  that is not an act: then **First page** is still used, with a warning. Clear **Acts** to see it again.
+- Companion has pages 1–99. Pages past 99 cannot be used: such an act is skipped, and a layer whose page
+  would be past 99 gets no page, with a warning.
 
 Example: layers `1-3`, Acts `11-13, 21-23`. In Companion, a button on page 13 with "Surface: Set to page" →
 this surface → page 21 goes to the second act: the WING switches to layer 1, and the surface shows page 21.
@@ -107,7 +110,7 @@ layer 1, which shows page 31. A Companion button on page 31 that sets the surfac
 ### Pages on the WING Compact
 
 Each used mode has a range of Companion pages, from its **First page** to its **Last page**. The defaults are
-User on pages 11–15, DCA from page 2 and Main/Matrix from page 3, these two without a limit.
+User on pages 11–15, DCA from page 2 and Main/Matrix from page 3, these two up to page 99, Companion's last.
 
 - When the mode is switched on the WING, the surface goes to the page last used in that mode. After a start,
   that is the mode's first page.

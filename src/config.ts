@@ -3,7 +3,7 @@ import { modelDisplayName, WING_MODELS, WING_NATIVE_PORT, WING_OSC_PORT, type Wi
 import type { ControlEventSourceKind } from './events/source.js'
 import { COMPACT_GRIDS, COMPACT_PAGE_BUTTONS, type CompactGrid, type CompactPageButtons } from './wing/compact.js'
 import { viewsForModel } from './wing/banks.js'
-import type { PageHold, PageRange } from './page-follower.js'
+import { LAST_COMPANION_PAGE, type PageHold, type PageRange } from './page-follower.js'
 
 export const COMPACT_HOLDS = [
 	{ id: 'ends', label: 'Jump to the first / last page' },
@@ -31,10 +31,14 @@ export interface ConnectionConfig {
 	acts: Act[]
 	ignoredActs: IgnoredAct[]
 	homePage: number | null
+	ignoredHomePage: string | null
 	/** WING and Rack: shows the home page, as one more view after `views` */
 	homeLayer: string | null
+	ignoredHomeLayer: string | null
 	/** The Home layer was typed in Layers too, and was dropped from `views` */
 	homeLayerInLayers: boolean
+	/** Page settings stored past Companion's last page, which are read as its last page */
+	pagesPastLast: Array<{ id: string; page: number }>
 	/** By view id (`U`, `D`, `MM`), used or not */
 	compactPages: Record<string, PageRange>
 	compactWrap: boolean
@@ -61,8 +65,11 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	acts: [],
 	ignoredActs: [],
 	homePage: null,
+	ignoredHomePage: null,
 	homeLayer: null,
+	ignoredHomeLayer: null,
 	homeLayerInLayers: false,
+	pagesPastLast: [],
 	compactPages: { U: { first: 11, last: 15 }, D: { first: 2, last: null }, MM: { first: 3, last: null } },
 	compactWrap: false,
 	compactHold: 'ends',
@@ -127,7 +134,10 @@ export function pageRangeOf(config: ConnectionConfig, view: number, act = 0): Pa
 		return config.homePage === null ? undefined : { first: config.homePage, last: config.homePage }
 	}
 	const current = config.acts[act] ?? config.acts[0]
-	if (!current) return { first: config.startPage + view, last: config.startPage + view }
+	if (!current) {
+		const page = config.startPage + view
+		return page <= PAGE_COUNT ? { first: page, last: page } : undefined
+	}
 	const page = current.first + view
 	return page <= current.last ? { first: page, last: page } : undefined
 }
@@ -153,7 +163,7 @@ export function hasWingPage(config: ConnectionConfig): boolean {
 const IS_COMPACT = `$(options:model) == 'compact'`
 const IS_NOT_COMPACT = `$(options:model) != 'compact'`
 const IS_ADVANCED = `$(options:showAdvanced)`
-const HAS_NO_ACTS = `$(options:acts) == ''`
+const HAS_NO_ACTS = `trim($(options:acts)) == ''`
 
 export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	{
@@ -196,7 +206,9 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		id: 'actsHint',
 		type: 'static-text',
 		label: '',
-		value: 'Acts must not overlap or contain the home page; problems are listed in the log',
+		value:
+			'Acts must not overlap or contain the home page. Any text in Acts hides First page, even text that is not ' +
+			'an act; problems are listed in the log',
 	},
 	{
 		id: 'compactViewsInfo',
@@ -229,7 +241,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 					'Allow page changes for the surface in Companion.',
 				default: pages.first,
 				min: 1,
-				max: 999,
+				max: LAST_COMPANION_PAGE,
 				isVisibleExpression: ownPages,
 			},
 			{
@@ -241,7 +253,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 					'0: no limit.',
 				default: pages.last ?? 0,
 				min: 0,
-				max: 999,
+				max: LAST_COMPANION_PAGE,
 				isVisibleExpression: ownPages,
 			},
 		]
@@ -255,7 +267,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 			'The surface follows the layer selected on the WING, so allow page changes for the surface in Companion.',
 		default: DEFAULT_CONNECTION_CONFIG.startPage,
 		min: 1,
-		max: 999,
+		max: LAST_COMPANION_PAGE,
 		isVisibleExpression: `${IS_NOT_COMPACT} && ${HAS_NO_ACTS}`,
 	},
 	{
@@ -428,7 +440,7 @@ export function defaultConnectionOptions(): OptionsObject {
 }
 
 /**
- * The settings of a stored connection that have no valid value, by field id. Companion's Save checks every field,
+ * The settings of a stored connection that have no valid value, by field id: missing, or out of the field's range. Companion's Save checks every field,
  * hidden ones too, and does nothing (with no visible message) while a number or dropdown has none. A connection
  * stored by an earlier version of the plugin lacks the fields added since, and Companion does not fill in their
  * defaults, so it cannot be saved: its new settings stay at their defaults until it is removed and added again.
@@ -436,18 +448,29 @@ export function defaultConnectionOptions(): OptionsObject {
 export function settingsBlockingSave(raw: OptionsObject): string[] {
 	return CONNECTION_CONFIG_FIELDS.filter((field) => {
 		const value = raw[field.id]
-		if (field.type === 'number') return value === undefined || value === null || value === '' || isNaN(Number(value))
+		if (field.type === 'number') {
+			if (value === undefined || value === null || value === '') return true
+			const n = Number(value)
+			return isNaN(n) || (field.min !== undefined && n < field.min) || (field.max !== undefined && n > field.max)
+		}
 		if (field.type === 'dropdown') return !field.choices.some((c) => c.id === value)
 		return false
 	}).map((field) => field.id)
 }
 
+/** The label of a setting, with the WING Compact mode its page fields belong to, as several share a label. */
+export function settingLabel(id: string): string {
+	const label = CONNECTION_CONFIG_FIELDS.find((f) => f.id === id)?.label ?? id
+	const mode = VIEW_CHECKBOXES.find((c) => id === firstPageId(c) || id === lastPageId(c))
+	return mode ? `${mode.name} mode ${label}` : label
+}
+
 const LAYER_COUNT = 16
-const PAGE_COUNT = 999
+const PAGE_COUNT = LAST_COMPANION_PAGE
 
 function listParts(text: string): string[] {
 	return text
-		.replace(/\s*-\s*/g, '-')
+		.replace(/\s*[-–—]\s*/g, '-')
 		.split(/[\s,]+/)
 		.filter((p) => p !== '')
 }
@@ -518,24 +541,34 @@ export function parseLayerList(text: string): { layers: string[]; ignored: strin
 	}
 }
 
-/** A typed number from 1 to `max`; null when empty or unreadable. */
-function parseNumberText(value: unknown, max: number): number | null {
+/** A typed number from 1 to `max`. `ignored`: the text typed, when it is not empty and cannot be read. */
+function parseNumberText(value: unknown, max: number): { number: number | null; ignored: string | null } {
 	const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : ''
 	const n = /^\d+$/.test(text) ? Number(text) : NaN
-	return n >= 1 && n <= max ? n : null
+	if (n >= 1 && n <= max) return { number: n, ignored: null }
+	return { number: null, ignored: text === '' ? null : text }
 }
 
 /** Falls back to the defaults for anything missing or invalid. */
 export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	const d = DEFAULT_CONNECTION_CONFIG
 	const int = (v: unknown, fallback: number, min: number, max: number) => {
-		const n = Number(v)
-		return Number.isInteger(n) && n >= min && n <= max ? n : fallback
+		const n = Math.round(Number(v))
+		return n >= min && n <= max ? n : fallback
 	}
 	const model = WING_MODELS.includes(raw.model as WingModel) ? (raw.model as WingModel) : d.model
 	const acts = parseActList(typeof raw.acts === 'string' ? raw.acts : '')
-	const homeLayerNumber = model === 'compact' ? null : parseNumberText(raw.homeLayer, LAYER_COUNT)
-	const homeLayer = homeLayerNumber === null ? null : String(homeLayerNumber)
+	const typedHomeLayer =
+		model === 'compact' ? { number: null, ignored: null } : parseNumberText(raw.homeLayer, LAYER_COUNT)
+	const homeLayer = typedHomeLayer.number === null ? null : String(typedHomeLayer.number)
+	const homePage = parseNumberText(raw.homePage, PAGE_COUNT)
+	const pagesPastLast: ConnectionConfig['pagesPastLast'] = []
+	const page = (id: string, fallback: number, min: number) => {
+		const n = int(raw[id], fallback, min, Infinity)
+		if (n <= PAGE_COUNT) return n
+		pagesPastLast.push({ id, page: n })
+		return PAGE_COUNT
+	}
 	const typed =
 		model === 'compact'
 			? { layers: VIEW_CHECKBOXES.filter((c) => (raw[c.id] ?? c.default) === true).map((c) => c.view), ignored: [] }
@@ -547,17 +580,21 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		nativePort: int(raw.nativePort, d.nativePort, 1, 65535),
 		views: typed.layers.filter((layer) => layer !== homeLayer),
 		ignoredLayers: typed.ignored,
-		startPage: int(raw.startPage, d.startPage, 1, 999),
+		startPage: page('startPage', d.startPage, 1),
 		acts: acts.acts,
 		ignoredActs: acts.ignored,
-		homePage: parseNumberText(raw.homePage, PAGE_COUNT),
+		homePage: homePage.number,
+		ignoredHomePage: homePage.ignored,
 		homeLayer,
+		ignoredHomeLayer: typedHomeLayer.ignored,
 		homeLayerInLayers: homeLayer !== null && typed.layers.includes(homeLayer),
+		pagesPastLast,
 		compactPages: Object.fromEntries(
 			VIEW_CHECKBOXES.map((c) => {
 				const pages = d.compactPages[c.view]
-				const last = int(raw[lastPageId(c)], pages.last ?? 0, 0, 999)
-				return [c.view, { first: int(raw[firstPageId(c)], pages.first, 1, 999), last: last === 0 ? null : last }]
+				const first = page(firstPageId(c), pages.first, 1)
+				const last = page(lastPageId(c), pages.last ?? 0, 0)
+				return [c.view, { first, last: last === 0 ? null : last }]
 			}),
 		),
 		compactWrap: typeof raw.compactWrap === 'boolean' ? raw.compactWrap : d.compactWrap,
@@ -578,6 +615,11 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 /** What is wrong with the layers, acts and home settings, one sentence per problem, saying what is done instead. */
 export function setupProblems(config: ConnectionConfig): string[] {
 	const problems: string[] = []
+	for (const { id, page } of config.pagesPastLast) {
+		problems.push(
+			`"${settingLabel(id)}" ${page} is past page ${PAGE_COUNT}, Companion's last page, so page ${PAGE_COUNT} is used.`,
+		)
+	}
 	for (const part of config.ignoredLayers) {
 		problems.push(`"${part}" in "Layers" is not a layer 1–16 or a range such as 1-4, so it is skipped.`)
 	}
@@ -585,8 +627,12 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		problems.push(
 			ignored.reason === 'overlaps'
 				? `Act "${ignored.act}" overlaps act ${ignored.other}, so it is ignored.`
-				: `Act "${ignored.act}" is not a page or a range such as 11-15, so it is ignored.`,
+				: `Act "${ignored.act}" is not a page 1–${PAGE_COUNT} or a range such as 11-15, so it is ignored.`,
 		)
+	}
+	const noActRead = config.acts.length === 0 && config.ignoredActs.length > 0
+	if (config.ignoredHomePage !== null) {
+		problems.push(`"${config.ignoredHomePage}" in "Home page" is not a page 1–${PAGE_COUNT}, so there is no home page.`)
 	}
 	const home = config.homePage
 	if (home !== null) {
@@ -601,16 +647,54 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		if (config.acts.length + config.ignoredActs.length > 0 && !config.views.includes(COMPACT_USER)) {
 			problems.push('"Acts" apply to User mode only, and "Use User mode" is off, so the acts are ignored.')
 		}
+		if ((home !== null || config.ignoredHomePage !== null) && !config.views.includes(COMPACT_USER)) {
+			problems.push('"Home page" applies to User mode only, and "Use User mode" is off, so the home page is ignored.')
+		}
+		const user = config.compactPages[COMPACT_USER]
+		const userPages = user.last === null ? `${user.first} and on` : `${user.first}-${user.last}`
+		if (noActRead && config.views.includes(COMPACT_USER)) {
+			problems.push(
+				`"Acts" has no act that can be read, so User mode uses its "First page" and "Last page" (${userPages}), which are hidden while Acts has text.`,
+			)
+		}
+		if (home !== null && config.acts.length === 0 && home >= user.first && (user.last === null || home <= user.last)) {
+			problems.push(
+				`Home page ${home} is inside User mode's pages ${userPages}, so page ${home} is the home page and not a page of User mode.`,
+			)
+		}
 		return problems
+	}
+	const pageless = config.views.filter((_, view) => config.acts.length === 0 && pageRangeOf(config, view) === undefined)
+	if (pageless.length > 0) {
+		problems.push(
+			`Layers ${pageless.join(', ')} would go past page ${PAGE_COUNT}, Companion's last page, so they have no page.`,
+		)
+	}
+	if (noActRead) {
+		problems.push(
+			`"Acts" has no act that can be read, so the layers start on "First page" ${config.startPage}, which is hidden while Acts has text.`,
+		)
 	}
 	if (config.homeLayerInLayers) {
 		problems.push(
 			`Layer ${config.homeLayer} is the Home layer and is also in "Layers", so it is used as the Home layer only.`,
 		)
 	}
-	if (config.homeLayer !== null && home === null) {
+	if (config.ignoredHomeLayer !== null) {
 		problems.push(
-			`Layer ${config.homeLayer} is the Home layer, but "Home page" is empty, so layer ${config.homeLayer} keeps its own controls.`,
+			`"${config.ignoredHomeLayer}" in "Home layer" is not a layer 1–${LAYER_COUNT}, so there is no Home layer.`,
+		)
+	}
+	if (config.homeLayer !== null && home === null) {
+		const why = config.ignoredHomePage === null ? 'is empty' : 'cannot be read'
+		problems.push(
+			`Layer ${config.homeLayer} is the Home layer, but "Home page" ${why}, so layer ${config.homeLayer} keeps its own controls.`,
+		)
+	}
+	const layer = config.views.find((_, view) => pageRangeOf(config, view)?.first === home)
+	if (config.homeLayer !== null && config.acts.length === 0 && layer !== undefined) {
+		problems.push(
+			`Home page ${home} is the page of layer ${layer}, so selecting page ${home} in Companion selects the Home layer, not layer ${layer}.`,
 		)
 	}
 	if (config.homeLayer === null && home !== null) {
@@ -630,10 +714,12 @@ export function sameSetup(a: ConnectionConfig, b: ConnectionConfig): boolean {
 			c.acts,
 			c.ignoredActs,
 			c.homePage,
+			c.ignoredHomePage,
 			c.homeLayer,
+			c.ignoredHomeLayer,
 			c.homeLayerInLayers,
 		])
-	return setup(a) === setup(b)
+	return setup(a) === setup(b) && JSON.stringify(setupProblems(a)) === JSON.stringify(setupProblems(b))
 }
 
 export interface SurfaceConfig {

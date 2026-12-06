@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { ParseExpression, ResolveExpression, type ResolveExpressionOptions } from '@companion-app/expressions'
 import { banksForModel, compactViewForMode, parseControlId, parseValPath, viewsForModel } from '../wing/banks.js'
 import { createGrid } from '../grid.js'
 import { compactBankColumn, compactPhysicalPosition, type CompactPhysicalPosition } from '../wing/compact.js'
@@ -14,6 +15,7 @@ import {
 	parseActList,
 	parseConnectionConfig,
 	parseLayerList,
+	sameSetup,
 	settingsBlockingSave,
 	setupProblems,
 } from '../config.js'
@@ -251,6 +253,21 @@ describe('PageFollower', () => {
 		follower.onDraw(11)
 		expect(follower.isCurrent(11)).toBe(true)
 		expect(follower.isCurrent(12)).toBe(false)
+	})
+
+	it('pulls a Companion page change back, without a warning, after a scan that ends on the page it was on', () => {
+		const { follower, steps, landed, stuck, advance } = setup(1, 2)
+		follower.onViewChanged(1)
+		follower.onDraw(9)
+		follower.onDraw(1)
+		advance(300)
+		follower.onDraw(2)
+		advance(300)
+		advance(2000)
+		steps.length = 0
+		follower.onDraw(21)
+		expect(stuck()).toBe(0)
+		expect(landed(21)).toBe(2)
 	})
 
 	it("writes only the shown layer's page while scanning", () => {
@@ -677,6 +694,83 @@ describe('holdPage: where holding a page button goes, from the page the press st
 		expect(holdPage(WING_PAGE, false, wing)).toBe(WING_PAGE)
 		expect(holdPage(WING_PAGE, true, wing)).toBe(14)
 	})
+
+	it('never goes back holding forward from a page before the range, as after the acts changed during the hold', () => {
+		const range: PageRange = { first: 41, last: 45, home: 10, wingPage: true, hold: { jump: 5 } }
+		expect(holdPage(22, true, range)).toBe(45)
+	})
+})
+
+describe("Companion's last page, 99", () => {
+	const open: PageRange = { first: 95, last: null, wrap: false, hold: { jump: 5 } }
+
+	it('a range without a last page stops at page 99', () => {
+		expect(stepPage(99, true, open)).toBe(99)
+		expect(stepPage(99, true, { ...open, wrap: true })).toBe(99)
+		expect(holdPage(97, true, open)).toBe(99)
+		expect(pageButtonDisplay(true, 99, open)).toEqual({ text: '', goes: false })
+	})
+
+	it('stays in step with Companion at its last page: a step past it does not land', () => {
+		let companionPage = 98
+		let now = 0
+		let stuck = 0
+		const follower = new PageFollower({
+			rangeOf: () => ({ first: 98, last: null }),
+			changePage: (forward) => {
+				companionPage = Math.min(99, Math.max(1, companionPage + (forward ? 1 : -1)))
+			},
+			onStuck: () => stuck++,
+			now: () => now,
+			setTimer: () => () => {},
+		})
+		follower.onDraw(98)
+		follower.onViewChanged(0)
+		follower.step(true)
+		now = 50
+		follower.onDraw(99)
+		now = 100
+		follower.step(true)
+		now = 150
+		follower.step(false)
+		now = 5000
+		follower.onDraw(companionPage)
+		expect(follower.targetPage).toBe(companionPage)
+		expect(stuck).toBe(0)
+	})
+
+	it('caps the page settings at 99', () => {
+		for (const id of ['startPage', 'compactUserFirstPage', 'compactUserLastPage', 'compactDcaFirstPage']) {
+			expect(
+				CONNECTION_CONFIG_FIELDS.find((f) => f.id === id),
+				id,
+			).toMatchObject({ max: 99 })
+		}
+	})
+
+	it('gives no page to a layer past page 99, and says so', () => {
+		const config = parseConnectionConfig({ model: 'full', layers: '1-4', startPage: 98 })
+		expect([0, 1, 2, 3].map((view) => pageRangeOf(config, view)?.first)).toEqual([98, 99, undefined, undefined])
+		expect(setupProblems(config)).toEqual([
+			"Layers 3, 4 would go past page 99, Companion's last page, so they have no page.",
+		])
+	})
+
+	it('reads a stored page setting past 99 as page 99, and says so', () => {
+		const config = parseConnectionConfig({ model: 'compact', compactUserFirstPage: 150, compactUserLastPage: 200 })
+		expect(config.compactPages.U).toEqual({ first: 99, last: 99 })
+		expect(setupProblems(config)).toEqual([
+			'"User mode First page" 150 is past page 99, Companion\'s last page, so page 99 is used.',
+			'"User mode Last page" 200 is past page 99, Companion\'s last page, so page 99 is used.',
+		])
+	})
+
+	it('skips an act or a home page past page 99, and says so', () => {
+		expect(setupProblems(parseConnectionConfig({ model: 'full', acts: '11-15, 95-105', homePage: '100' }))).toEqual([
+			'Act "95-105" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+			'"100" in "Home page" is not a page 1–99, so there is no home page.',
+		])
+	})
 })
 
 describe('toWingColor', () => {
@@ -842,7 +936,7 @@ describe('pageButtonDisplay', () => {
 
 	it('without a limit, goes on forward, and nowhere before the first page', () => {
 		expect(pageButtonDisplay(true, 3, unlimited)).toEqual({ text: 'PAGE 2 >', goes: true })
-		expect(pageButtonDisplay(true, 101, unlimited)).toEqual({ text: 'PAGE 100 >', goes: true })
+		expect(pageButtonDisplay(true, 98, unlimited)).toEqual({ text: 'PAGE 97 >', goes: true })
 		expect(pageButtonDisplay(false, 3, unlimited)).toEqual({ text: '', goes: false })
 		expect(pageButtonDisplay(false, 4, unlimited)).toEqual({ text: '< PAGE 1', goes: true })
 	})
@@ -917,7 +1011,7 @@ describe('pageButtonDisplay', () => {
 
 	it('fits a WING label', () => {
 		expect(pageButtonDisplay(true, 1, { first: 1, last: null }).text.length).toBeLessThanOrEqual(16)
-		expect(pageButtonDisplay(false, 1, { first: 1, last: 999 }).text).toBe('< PAGE 999')
+		expect(pageButtonDisplay(false, 1, { first: 1, last: 99 }).text).toBe('< PAGE 99')
 	})
 })
 
@@ -972,6 +1066,17 @@ describe('parseLayerList', () => {
 			layers: ['1'],
 			ignored: ['17', 'x', '5-2', '0', '2-3-4'],
 		})
+	})
+
+	it('reads a range typed with an en dash or an em dash, with or without spaces', () => {
+		for (const dash of ['–', '—']) {
+			expect(parseLayerList(`1 ${dash} 4`).layers).toEqual(['1', '2', '3', '4'])
+			expect(parseLayerList(`1${dash}4`).layers).toEqual(['1', '2', '3', '4'])
+			expect(parseActList(`11 ${dash} 15, 21${dash}25`).acts).toEqual([
+				{ first: 11, last: 15 },
+				{ first: 21, last: 25 },
+			])
+		}
 	})
 })
 
@@ -1058,6 +1163,17 @@ describe('parseConnectionConfig', () => {
 			eventSource: 'osc-subscription',
 			oscPort: 2223,
 			restoreOnClose: true,
+		})
+	})
+
+	it('rounds a whole-number setting typed with a fraction, which Companion lets through', () => {
+		expect(
+			parseConnectionConfig({ startPage: 10.5, midiChannel: 2.4, compactHoldPages: 2.5, compactUserLastPage: 14.6 }),
+		).toMatchObject({
+			startPage: 11,
+			midiChannel: 2,
+			compactHoldPages: 3,
+			compactPages: { U: { first: 11, last: 15 } },
 		})
 	})
 
@@ -1366,7 +1482,9 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 	it('hints under Acts what a wrong setup is, and where its problems are listed', () => {
 		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'actsHint')).toMatchObject({
 			type: 'static-text',
-			value: 'Acts must not overlap or contain the home page; problems are listed in the log',
+			value:
+				'Acts must not overlap or contain the home page. Any text in Acts hides First page, even text that is not ' +
+				'an act; problems are listed in the log',
 		})
 	})
 
@@ -1382,22 +1500,57 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 	})
 })
 
-/** Evaluates each isVisibleExpression the way Companion does, for these simple expressions only. */
-function visibleFieldIds(shown: Record<string, unknown>): string[] {
-	const options = { ...defaultConnectionOptions(), ...shown }
+/**
+ * Evaluates each isVisibleExpression as Companion 5.1.3 does (shared-lib/lib/IsVisible.ts and Expressions.ts, with
+ * @companion-app/expressions 1.1.1). Its edit form starts from the stored config as it is, without the defaults
+ * (webui Surfaces/Remote/EditPanel.tsx l.71-73), so an option missing there resolves to undefined.
+ */
+function visibleInCompanion(stored: Record<string, unknown>): string[] {
 	return CONNECTION_CONFIG_FIELDS.filter((f) => {
 		if (f.isVisibleExpression === undefined) return true
-		return f.isVisibleExpression.split(' && ').every((term) => {
-			const m = /^\$\(options:(\w+)\)(?: (==|!=) '([^']*)')?$/.exec(term)
-			if (!m) throw new Error(`Unexpected visibility expression: ${term}`)
-			const [, id, op, value] = m
-			if (op === undefined) return Boolean(options[id])
-			return op === '==' ? options[id] === value : options[id] !== value
-		})
+		try {
+			const val = ResolveExpression(ParseExpression(f.isVisibleExpression), {
+				getVariableValue: (idOrLabel, name) => {
+					const [label, option] = name === undefined ? idOrLabel.split(':') : [idOrLabel, name]
+					if (label !== 'options') throw new Error(`Unknown variable "${idOrLabel}"`)
+					return stored[option] as ReturnType<ResolveExpressionOptions['getVariableValue']>
+				},
+				parseVariables: null,
+				unknownVariableValue: '$NA',
+				processTemplateEscapes: false,
+				stringConcatenation: false,
+			})
+			return !!val && val !== 'false' && val !== '0'
+		} catch {
+			return true
+		}
 	}).map((f) => f.id)
 }
 
+function visibleFieldIds(shown: Record<string, unknown>): string[] {
+	return visibleInCompanion({ ...defaultConnectionOptions(), ...shown })
+}
+
 describe('connection settings as shown', () => {
+	it('shows First page for a WING connection stored before Acts existed', () => {
+		const { acts: _a, homePage: _h, homeLayer: _l, ...stored } = defaultConnectionOptions()
+		expect(parseConnectionConfig({ ...stored, model: 'full' }).acts).toEqual([])
+		expect(visibleInCompanion({ ...stored, model: 'full' })).toContain('startPage')
+	})
+
+	it("shows User mode's First and Last page for a Compact connection stored before Acts existed", () => {
+		const { acts: _a, homePage: _h, homeLayer: _l, ...stored } = defaultConnectionOptions()
+		const shown = visibleInCompanion({ ...stored, model: 'compact' })
+		expect(shown).toContain('compactUserFirstPage')
+		expect(shown).toContain('compactUserLastPage')
+	})
+
+	it('shows First page while Acts holds only spaces, and hides it once Acts has an act', () => {
+		expect(visibleFieldIds({ model: 'full', acts: '  ' })).toContain('startPage')
+		expect(visibleFieldIds({ model: 'compact', acts: ' ' })).toContain('compactUserFirstPage')
+		expect(visibleFieldIds({ model: 'full', acts: '11–15' })).not.toContain('startPage')
+	})
+
 	it('shows only the everyday fields, in order, until advanced settings are ticked', () => {
 		expect(visibleFieldIds({ model: 'full', eventSource: 'native', showAdvanced: false })).toEqual([
 			'model',
@@ -1625,6 +1778,12 @@ describe('settingsBlockingSave: a stored connection that Companion cannot save',
 		expect(settingsBlockingSave(stored)).toEqual(blockedInCompanion(stored))
 	})
 
+	it('names every setting Companion would refuse on Save, out-of-range and blank numbers too', () => {
+		const outOfRange = { ...defaultConnectionOptions(), startPage: 0, midiChannel: 17, oscPort: ' ' }
+		expect(blockedInCompanion(outOfRange)).toEqual(['startPage', 'midiChannel', 'oscPort'])
+		expect(settingsBlockingSave(outOfRange)).toEqual(blockedInCompanion(outOfRange))
+	})
+
 	it('names none for a connection added or discovered now', () => {
 		expect(settingsBlockingSave(defaultConnectionOptions())).toEqual([])
 		const { config } = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
@@ -1653,9 +1812,20 @@ describe('setupProblems: what is wrong with the acts and home settings', () => {
 	})
 
 	it('a range that cannot be read', () => {
-		expect(full({ acts: 'abc, 25-21' })).toEqual([
-			'Act "abc" is not a page or a range such as 11-15, so it is ignored.',
-			'Act "25-21" is not a page or a range such as 11-15, so it is ignored.',
+		expect(full({ acts: 'abc, 11-15, 25-21' })).toEqual([
+			'Act "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+			'Act "25-21" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+		])
+	})
+
+	it('Acts with no act that can be read, which hides the First page that is then used', () => {
+		expect(full({ acts: 'abc', startPage: 20 })).toEqual([
+			'Act "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+			'"Acts" has no act that can be read, so the layers start on "First page" 20, which is hidden while Acts has text.',
+		])
+		expect(compact({ acts: 'abc' })).toEqual([
+			'Act "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+			'"Acts" has no act that can be read, so User mode uses its "First page" and "Last page" (11-15), which are hidden while Acts has text.',
 		])
 	})
 
@@ -1671,6 +1841,17 @@ describe('setupProblems: what is wrong with the acts and home settings', () => {
 		])
 	})
 
+	it('a Home page or Home layer that cannot be read, not called empty', () => {
+		expect(full({ homePage: 'abc', homeLayer: '16' })).toEqual([
+			'"abc" in "Home page" is not a page 1–99, so there is no home page.',
+			'Layer 16 is the Home layer, but "Home page" cannot be read, so layer 16 keeps its own controls.',
+		])
+		expect(full({ homeLayer: '17' })).toEqual(['"17" in "Home layer" is not a layer 1–16, so there is no Home layer.'])
+		expect(full({ homeLayer: 'abc' })).not.toEqual([])
+		expect(full({ homePage: '0' })).not.toEqual([])
+		expect(full({ homePage: ' ', homeLayer: ' ' })).toEqual([])
+	})
+
 	it('a home page without a Home layer on a WING or WING Rack', () => {
 		const problem =
 			'Home page 10 has no Home layer to show it on the WING, so the surface leaves it like any page outside the acts.'
@@ -1682,6 +1863,46 @@ describe('setupProblems: what is wrong with the acts and home settings', () => {
 		expect(compact({ compactUser: false, compactDca: true, acts: '21-23' })).toEqual([
 			'"Acts" apply to User mode only, and "Use User mode" is off, so the acts are ignored.',
 		])
+	})
+
+	it('a home page set on the Compact while Use User mode is off', () => {
+		expect(compact({ compactUser: false, compactDca: true, homePage: '10' })).toEqual([
+			'"Home page" applies to User mode only, and "Use User mode" is off, so the home page is ignored.',
+		])
+	})
+
+	it('a Compact home page inside User mode pages, without acts, where the pages after it cannot be reached', () => {
+		const range = pageRangeOf(parseConnectionConfig({ model: 'compact', homePage: '12' }), 0)!
+		expect(stepPage(11, true, range)).toBe(12)
+		expect(stepPage(12, true, range)).toBe(WING_PAGE)
+		expect(compact({ homePage: '12' })).toEqual([
+			"Home page 12 is inside User mode's pages 11-15, so page 12 is the home page and not a page of User mode.",
+		])
+		expect(compact({ homePage: '40', compactUserLastPage: 0 })).toEqual([
+			"Home page 40 is inside User mode's pages 11 and on, so page 40 is the home page and not a page of User mode.",
+		])
+		expect(compact({ homePage: '12', acts: '21-25' })).toEqual([])
+	})
+
+	it('a WING home page that is also a layer page, without acts', () => {
+		expect(full({ layers: '1-4', startPage: 1, homePage: '2', homeLayer: '16' })).toEqual([
+			'Home page 2 is the page of layer 2, so selecting page 2 in Companion selects the Home layer, not layer 2.',
+		])
+		expect(full({ layers: '1-4', startPage: 1, homePage: '5', homeLayer: '16' })).toEqual([])
+	})
+
+	it('a Save that moves the pages onto the home page changes the setup', () => {
+		const before = parseConnectionConfig({
+			model: 'full',
+			layers: '1-4',
+			startPage: 10,
+			homePage: '2',
+			homeLayer: '16',
+		})
+		const after = parseConnectionConfig({ model: 'full', layers: '1-4', startPage: 1, homePage: '2', homeLayer: '16' })
+		expect(sameSetup(before, after)).toBe(false)
+		const moved = parseConnectionConfig({ model: 'full', layers: '1-4', startPage: 20, homePage: '2', homeLayer: '16' })
+		expect(sameSetup(before, moved)).toBe(true)
 	})
 
 	it('layer entries that are ignored', () => {
