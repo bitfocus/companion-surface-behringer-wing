@@ -175,7 +175,8 @@ fit the other:
   - When a button is emptied (deleted, or its text cleared and colour set to black), the control gets its
     recorded settings back at once, even with **Restore when closed** off. The next takeover records the
     settings again, so the engineer's latest version is what comes back.
-  - A layer is taken over once its page has been drawn, which happens when the layer is shown on the WING.
+  - When the surface starts, it goes through every chosen layer's page once, so Companion draws them all, and
+    takes over their used controls. A layer does not have to be shown on the WING first.
 
   Companion tells the plugin only the text and colour of a button, not whether it has actions. So:
   - A button with actions but blank text and a black colour counts as empty. The WING control is not taken
@@ -190,12 +191,14 @@ fit the other:
   **MIDI channel** (16 by default). This is how the WING reports a press over the network. The buttons also
   send real MIDI on that channel, so pick a channel nothing listens to.
 - The names of the controls taken over, and the colour and LED of their columns, are overwritten.
-- These settings are part of the WING show. A snapshot recall can undo them; the surface notices within
-  10 seconds and claims the buttons again.
+- These settings are part of the WING show. A snapshot recall can undo them; the surface takes the buttons
+  back at once (see below). It also checks every 10 seconds, in case the WING did not report a change.
 - When a control taken over is changed on the WING (by an engineer or a snapshot recall), Companion takes it
   back at once and shows why on the console: for 6 seconds the control's name is **COMPANION**, its column is
   red and the column's LED blinks. The WING has no blink setting, so the plugin switches the LED on and off
-  itself, twice a second. Then Companion's label and colour come back. The change is kept as the control's
+  itself, twice a second. Then Companion's label and colour come back. With **Write button text as WING labels**
+  or **Write button colours to the WING** off, the warning still shows, but afterwards the label or colour goes
+  back to what the WING showed before it, not to Companion's. The change is kept as the control's
   original, so it comes back when the button is emptied or the connection closes; the warning itself is never
   kept. If the control is emptied or the connection closes during the warning, the blinking stops at once.
 - Companion's log gets one line per control taken back, for example "Layer 3, column 1, upper button was changed

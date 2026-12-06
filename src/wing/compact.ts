@@ -35,7 +35,8 @@ export const COMPACT_GRIDS: ReadonlyArray<{ id: CompactGrid; label: string }> = 
 
 /**
  * Which two buttons flip pages: the top or the bottom button of each set (left = previous, right = next), or none.
- * Top is U1/1 and U1/2, Bottom is U4/3 and U4/4 (in USER mode; D1, D4 in DCA mode).
+ * Top is U1/1 and U1/2, Bottom is U4/3 and U4/4 in USER mode; in DCA mode Top is D1/1 and D1/2, Bottom is D4/3
+ * and D4/4.
  */
 export type CompactPageButtons = 'top' | 'bottom' | 'none'
 
