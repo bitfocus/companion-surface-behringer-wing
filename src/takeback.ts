@@ -32,6 +32,8 @@ export interface TakeBack {
 /** So unchanged values are not sent again. */
 export interface ColumnWritten {
 	names: Partial<Record<ControlPart, string>>
+	/** A label the WING keeps in another form: writing `asked` again would only change it to `kept` again */
+	unkeptNames?: Partial<Record<ControlPart, { asked: string; kept: string }>>
 	col?: number
 	led?: number
 }
@@ -92,6 +94,8 @@ export class TakeBacks {
 	readonly #warnings: TakeBackWarnings
 	/** Only while the column warns */
 	readonly #restores = new Map<string, WarningRestore>()
+	/** The latest name each name path reported, where the source passes text */
+	readonly #reportedNames = new Map<string, string>()
 	/** One line per control taken back, or one for a burst */
 	readonly #log: TakeBackLog
 
@@ -119,15 +123,17 @@ export class TakeBacks {
 			for (const setting of settingsOfPart(control.part)) settingPaths.set(`${path}/${setting}`, at)
 		}
 		this.#settingPaths = settingPaths
+		for (const path of this.#reportedNames.keys()) if (!settingPaths.has(path)) this.#reportedNames.delete(path)
 	}
 
 	/**
 	 * An event: if it is a setting of a column taken over, check that column (one check at a time) and return
 	 * true. The warning's own blink is ignored.
 	 */
-	onValue(path: string): boolean {
+	onValue(path: string, text?: string): boolean {
 		const at = this.#settingPaths.get(path)
 		if (!at) return false
+		if (text !== undefined && path.endsWith('/name')) this.#reportedNames.set(path, text)
 		if (path.endsWith('/led') && this.#warnings.parts(at.bank, at.column)) return true
 		// Mode and name are text, so the value only says that something changed
 		this.#onSettingChanged(at.bank, at.column)
@@ -263,9 +269,10 @@ export class TakeBacks {
 			if (name !== undefined) expected.set(partSetting(part, 'name'), name)
 		}
 		if (expected.size > 0 && written?.col !== undefined) expected.set('col', String(written.col))
-		// The LED of a warning column blinks: its Sets are ours, and it is written again when the warning ends
+		// The LED of a warning column blinks: what it shows now is our latest blink, so only another value is an edit
 		const warning = this.#warnings.parts(bank, column)
-		if (expected.size > 0 && written?.led !== undefined && !warning) expected.set('led', String(written.led))
+		if (expected.size > 0 && warning) expected.set('led', this.#warnings.ledOn ? '1' : '0')
+		else if (expected.size > 0 && written?.led !== undefined) expected.set('led', String(written.led))
 		return expected
 	}
 
@@ -303,7 +310,10 @@ export class TakeBacks {
 		}
 
 		const settings = [...expected.keys()]
-		const found = differing(settings, await read(settings))
+		const values = await read(settings)
+		const found = differing(settings, values)
+		if (gone()) return
+		await this.#keepOverwrittenNames(bank, column, settings, values, expected)
 		if (gone()) return
 		const doubtful = [...found].filter(([s, v]) => host.client.setRecently(`${path}/${s}`, v)).map(([s]) => s)
 		if (doubtful.length > 0) {
@@ -328,7 +338,9 @@ export class TakeBacks {
 		const edit: WingEdit = { parts: {} }
 		const changed: ColumnSetting[] = []
 		for (const [setting, value] of found) {
-			if (this.#isRepeat(`${path}/${setting}`, value)) {
+			// A mode is never changed by the WING itself, so the same mode again is the engineer or a recall again
+			const isMode = !isColumnWide(setting) && parsePartSetting(setting).key === 'mode'
+			if (!isMode && this.#isRepeat(`${path}/${setting}`, value)) {
 				this.#acceptUnkept(bank, column, setting, value)
 				continue
 			}
@@ -407,6 +419,35 @@ export class TakeBacks {
 		return restore
 	}
 
+	/**
+	 * A name the WING reported, but that reads as ours: the engineer set it just before our label overwrote it, such as
+	 * while the control was being taken over. It is the engineer's latest name, so it becomes the original.
+	 */
+	async #keepOverwrittenNames(
+		bank: Bank,
+		column: number,
+		settings: readonly ColumnSetting[],
+		values: readonly (string | undefined)[],
+		expected: ReadonlyMap<ColumnSetting, string>,
+	): Promise<void> {
+		const host = this.#host
+		const claims = host.claims()
+		const path = columnPath(bank, column)
+		const warning = this.#warnings.parts(bank, column)
+		for (const [i, setting] of settings.entries()) {
+			if (isColumnWide(setting)) continue
+			const { part, key } = parsePartSetting(setting)
+			const settingPath = `${path}/${setting}`
+			const reported = this.#reportedNames.get(settingPath)
+			this.#reportedNames.delete(settingPath)
+			const ours = expected.get(setting)
+			if (key !== 'name' || reported === undefined || warning?.has(part)) continue
+			if (values[i] !== ours || reported === ours || host.client.setRecently(settingPath, reported)) continue
+			const control = claims?.control(bank, column, part)
+			if (control) await claims?.keepOriginalName(control, reported)
+		}
+	}
+
 	/** The LED is left to the blink. */
 	#writeWarning(bank: Bank, column: number): void {
 		const host = this.#host
@@ -452,7 +493,10 @@ export class TakeBacks {
 			return
 		}
 		const { part, key } = parsePartSetting(setting)
-		if (key === 'name') written.names[part] = value
+		if (key !== 'name') return
+		const asked = written.names[part]
+		if (asked !== undefined) written.unkeptNames = { ...written.unkeptNames, [part]: { asked, kept: value } }
+		written.names[part] = value
 	}
 }
 

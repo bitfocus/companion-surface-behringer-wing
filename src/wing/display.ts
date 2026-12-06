@@ -21,7 +21,8 @@ export function isUsedDisplay(display: PartDisplay): boolean {
 
 /** A typed `\n` is a line break in Companion; the WING label is one line. */
 export function toWingName(text: string | undefined): string {
-	return (text ?? '').replace(/\\n/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME_LENGTH)
+	const line = (text ?? '').replace(/\\n/g, ' ').replace(/\s+/g, ' ').trim()
+	return [...line].slice(0, MAX_NAME_LENGTH).join('').trimEnd()
 }
 
 /**

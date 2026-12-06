@@ -224,6 +224,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#display.set(partPath(bank, column, part), display)
 		this.#awaitingDraw.delete(partPath(bank, column, part))
 		this.#drawOptions.set(partPath(bank, column, part), { names: options.names, colors: options.colors })
+		this.#forgetUnwritten(bank, column, part, options)
 		const control = this.#takesOverControlByControl ? this.#claims?.control(bank, column, part) : undefined
 		if (control) {
 			const used = this.#isUsed(control) === true
@@ -280,14 +281,16 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.emit('viewChanged', index)
 	}
 
-	/** Turns the LEDs of the shown view off but keeps the labels. */
+	/** Turns the LEDs of the shown view off but keeps the labels, and the controls taken over until the next draw. */
 	blank(): void {
 		const view = this.#activeView === null ? null : this.#views[this.#activeView]
 		for (const bank of view?.banks ?? []) {
 			for (let column = 1; column <= COLUMN_COUNT; column++) {
-				for (const part of bank.parts)
+				for (const part of bank.parts) {
 					this.#display.set(partPath(bank, column, part), { text: undefined, color: undefined })
-				this.#writeColumn(bank, column, { names: false, colors: true })
+					this.#awaitingDraw.add(partPath(bank, column, part))
+				}
+				this.#writeColumn(bank, column, { names: false, colors: this.#colorsDrawn(bank, column) })
 			}
 		}
 	}
@@ -390,7 +393,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		// After a reconnect the same claims go on, so they keep the originals and know what was taken over
 		const resumed = this.#claims !== null && this.#views.map((v) => v.id).join() === views.map((v) => v.id).join()
 		if (!resumed) {
-			this.#claims = new ControlClaims(this.#client, banks, this.config.midiChannel)
+			this.#claims = new ControlClaims(this.#client, banks, this.config.midiChannel, (control) =>
+				this.#drawOptionsOf(control.bank, control.column, control.part),
+			)
 			this.#onWingPage = new Set(hasWingPage(this.config) ? views.map((v) => v.id) : [])
 			this.#written.clear()
 		}
@@ -417,6 +422,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		if (resumed) this.#client.resendUnconfirmed()
 		else this.#client.dropUnconfirmed()
 		await this.readActiveViewNow()
+		if (this.#stopped) return
 
 		this.#clearTimers()
 		this.#verifyTimer = setInterval(() => {
@@ -473,9 +479,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#reconcileControls(filter)
 	}
 
+	/** Does nothing once stopping, so nothing is taken over again after the restore. */
 	#reconcileControls(filter: (control: ClaimedControl) => boolean): void {
 		const claims = this.#claims
-		if (!claims || !this.#client.isConnected) return
+		if (!claims || !this.#client.isConnected || this.#stopped) return
 		for (const control of claims.controls) {
 			if (!filter(control)) continue
 			const { bank, column, part } = control
@@ -510,7 +517,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#startSource(): ControlEventSource {
 		if (this.#source) return this.#source
 		const source = this.#createSource(this.#config, this.#client)
-		source.on('value', (path, value) => this.#onValue(path, value))
+		source.on('value', (path, value, text) => this.#onValue(path, value, text))
 		source.start()
 		this.#source = source
 		return source
@@ -596,6 +603,23 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		return this.#drawOptions.get(partPath(bank, column, part)) ?? { names: false, colors: false }
 	}
 
+	#colorsDrawn(bank: Bank, column: number): boolean {
+		const source = colorSource(this.#claims?.takenParts(bank, column) ?? [])
+		return source !== undefined && this.#drawOptionsOf(bank, column, source).colors
+	}
+
+	/** A label or colour Companion no longer writes is no longer defended, and is written again once it does. */
+	#forgetUnwritten(bank: Bank, column: number, part: ControlPart, options: DrawOptions): void {
+		const written = this.#written.get(columnPath(bank, column))
+		const warning = this.#takeBacks.warningParts(bank, column)
+		if (!written || warning) return
+		if (!options.names) delete written.names[part]
+		if (!options.colors && colorSource(this.#claims?.takenParts(bank, column) ?? []) === part) {
+			delete written.col
+			delete written.led
+		}
+	}
+
 	/** Lets its encoder and the native source follow a changed mode. */
 	#onTakenBack(takeBack: TakeBack, edit: WingEdit): void {
 		const modes = Object.values(edit.parts).some((values) => values.mode !== undefined)
@@ -608,13 +632,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.emit('takenBack', takeBack)
 	}
 
-	#onValue(path: string, value: number): void {
+	#onValue(path: string, value: number, text?: string): void {
 		if (path === LAYER_SELECT_PATH || path === COMPACT_MODE_PATH) {
 			// The event's own value may be 0- or 1-based (WRP p.72 fn 66), so read the ascii form instead
 			this.readActiveViewNow().catch((e) => this.#logger.debug(`Reading the layer failed: ${e}`))
 			return
 		}
-		if (this.#takeBacks.onValue(path)) return
+		if (this.#takeBacks.onValue(path, text)) return
 		if (Number.isNaN(value)) return
 		// The Subscription reports every control; a control that is not claimed (or nothing, when nothing is) is
 		// someone else's, and must not be decoded, let alone re-centred
@@ -655,7 +679,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 					warningName !== undefined && warning?.has(part)
 						? warningName
 						: toWingName(this.#display.get(partPath(bank, column, part))?.text)
-				if (options.force || written.names[part] !== name) {
+				const unkept = written.unkeptNames?.[part]
+				const kept = unkept?.asked === name ? unkept.kept : name
+				if (options.force || written.names[part] !== kept) {
 					written.names[part] = name
 					this.#client.set(`${path}/${part}/name`, name)
 				}

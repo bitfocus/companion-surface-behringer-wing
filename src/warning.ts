@@ -65,6 +65,11 @@ export class TakeBackWarnings {
 		this.#output.led(bank, column, this.#ledOn)
 	}
 
+	/** What the blink last wrote to every warning column */
+	get ledOn(): boolean {
+		return this.#ledOn
+	}
+
 	parts(bank: Bank, column: number): ReadonlySet<ControlPart> | undefined {
 		return this.#warnings.get(keyOf(bank, column))?.parts
 	}
@@ -136,7 +141,7 @@ export type LoggedTakeBack = Pick<TakeBack, 'bank' | 'column' | 'parts' | 'setti
 
 /**
  * The log lines for take-backs: one per control, but one summary line for a burst. Take-backs are collected until
- * none came for {@link BURST_WINDOW}.
+ * none came for {@link BURST_WINDOW}; a control taken back again meanwhile counts once.
  */
 export class TakeBackLog {
 	readonly #write: (line: string) => void
@@ -149,7 +154,9 @@ export class TakeBackLog {
 
 	add(takeBack: LoggedTakeBack): void {
 		for (const part of changedParts(takeBack.parts, takeBack.settings)) {
-			this.#pending.push({ bank: takeBack.bank, column: takeBack.column, part })
+			const control = { bank: takeBack.bank, column: takeBack.column, part }
+			const same = (c: typeof control) => c.bank === control.bank && c.column === control.column && c.part === part
+			if (!this.#pending.some(same)) this.#pending.push(control)
 		}
 		clearTimeout(this.#timer)
 		this.#timer = setTimeout(() => this.#flush(), BURST_WINDOW)

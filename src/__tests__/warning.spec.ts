@@ -60,4 +60,15 @@ describe('TakeBackLog', () => {
 		vi.advanceTimersByTime(5000)
 		expect(lines).toHaveLength(2)
 	})
+
+	it('counts a column changed twice in a second as its controls, not as a recall', () => {
+		log.add({ bank: layer1, column: 1, parts: ['bu', 'bd'], settings: ['col'] })
+		vi.advanceTimersByTime(300)
+		log.add({ bank: layer1, column: 1, parts: ['bu', 'bd'], settings: ['col'] })
+		vi.advanceTimersByTime(2000)
+		expect(lines).toEqual([
+			'Layer 1, column 1, upper button was changed on the WING; Companion took it back',
+			'Layer 1, column 1, lower button was changed on the WING; Companion took it back',
+		])
+	})
 })

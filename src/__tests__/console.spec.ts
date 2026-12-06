@@ -112,7 +112,7 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 		console_.draw(bank, 3, 'bu', { text: 'Play\nCue 1 with a long name', color: '#ff0000' }, opts)
 		console_.draw(bank, 3, 'bu', { text: 'Play\nCue 1 with a long name', color: '#ff0000' }, opts)
 		await waitFor(() => wing.values.get('/$ctl/user/U1/3/led') === '1')
-		expect(wing.values.get('/$ctl/user/U1/3/bu/name')).toBe('Play Cue 1 with ')
+		expect(wing.values.get('/$ctl/user/U1/3/bu/name')).toBe('Play Cue 1 with')
 		expect(wing.values.get('/$ctl/user/U1/3/col')).toBe('9')
 		expect(wing.setsTo('/$ctl/user/U1/3/bu/name')).toHaveLength(1)
 
