@@ -77,6 +77,24 @@ describe('WingConsole on a fake full WING: takes over and gives back', () => {
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
 	})
 
+	it('leaves a control to the engineer while its original mode cannot be read, and tries again on the next draw', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		wing.values.delete('/$ctl/user/1/1/bu/mode')
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await new Promise((r) => setTimeout(r, 2500))
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await new Promise((r) => setTimeout(r, 2500))
+		expect(wing.setsTo('/$ctl/user/1/1/bu/mode')).toEqual([])
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
+		wing.values.set('/$ctl/user/1/1/bu/mode', 'MUTE')
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		console_.draw(layer1, 1, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
+	}, 10000)
+
 	it("keeps the console's value when an original cannot be read at all", async () => {
 		await connect()
 		const layer1 = views[0].banks[0]

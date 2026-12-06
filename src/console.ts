@@ -233,6 +233,11 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			this.#setUsed(control, used, ended)
 			return
 		}
+		const unreadable = this.#claims?.control(bank, column, part)
+		if (unreadable && this.#claims?.isUnreadable(unreadable)) {
+			this.#setUsed(unreadable, true, false)
+			return
+		}
 		this.#writeColumn(bank, column, options)
 	}
 
@@ -414,7 +419,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		if (this.#stopped) return
 		if (resumed) this.#takeBacks.endStoppedWarnings()
 		else this.#takeBacks.forgetStoppedWarnings()
-		if (this.#takesOverControlByControl) this.#reconcile()
+		if (this.#takesOverControlByControl) {
+			this.#reconcile()
+			this.#reconcileControls((control) => claims.isUnreadable(control))
+		}
 		this.#startSource()
 		this.#onTakenChanged()
 		// The engineer may have edited the console during the drop: their values become the originals

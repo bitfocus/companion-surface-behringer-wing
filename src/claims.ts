@@ -12,9 +12,12 @@ export const BUTTON_PRESS_VALUE = 127
 
 const MIDI_MODES = new Set(['MIDICCT', 'MIDICCP', 'MIDINT', 'MIDINP', 'MIDICC'])
 
-/** A setting whose Get had no answer is left out, so the give-back leaves the console's value. */
+/**
+ * A setting whose Get had no answer is left out, so the give-back leaves the console's value. The mode never is: a
+ * control whose mode can't be read is not taken over, so a give-back never leaves Companion's MIDI mode behind.
+ */
 interface OriginalPart {
-	mode?: string
+	mode: string
 	name?: string
 	/** Only kept when the original mode was a MIDI mode, because only then do these children exist */
 	midi?: { ch?: string; cc?: string; note?: string; val?: string }
@@ -77,6 +80,8 @@ export class ControlClaims {
 	/** Kept across reconnects, so a reconnect never records our own mode as the original. */
 	readonly #originalParts = new Map<string, OriginalPart>()
 	readonly #originalColumns = new Map<string, OriginalColumn>()
+	/** Logged once until a takeover of it succeeds */
+	readonly #unreadable = new Set<string>()
 
 	/** `writes`: whether Companion writes the control's label and its column's colour; only those are restored. */
 	constructor(
@@ -130,6 +135,11 @@ export class ControlClaims {
 		return bank.parts.some((part) => this.#taken.has(partPath(bank, column, part)))
 	}
 
+	/** Its original mode could not be read, so it is not taken over until its next draw or a reconnect. */
+	isUnreadable(control: ClaimedControl): boolean {
+		return this.#unreadable.has(control.path)
+	}
+
 	get valPaths(): string[] {
 		return this.taken.map((c) => `${c.path}/val`)
 	}
@@ -176,7 +186,8 @@ export class ControlClaims {
 			for (const [part, values] of Object.entries(edit.parts) as [ControlPart, PartEdit][]) {
 				const control = this.control(bank, column, part)
 				if (!control || !this.#taken.has(control.path)) continue // given back meanwhile
-				const original = this.#originalParts.get(control.path) ?? {}
+				const original = this.#originalParts.get(control.path)
+				if (!original) continue
 				if (values.name !== undefined) original.name = values.name
 				if (values.mode !== undefined) {
 					original.mode = values.mode
@@ -228,10 +239,20 @@ export class ControlClaims {
 		const stored = this.#originalColumns.get(column)
 		// Taken again after a reconnect: reads that went unanswered in the drop are read now, before ours are sent again
 		const incomplete = this.#taken.has(control.path) && (stored?.col === undefined || stored.led === undefined)
-		await Promise.all([
+		const [read] = await Promise.all([
 			this.#readOriginalPart(control),
 			firstOfColumn || !stored || incomplete ? this.#readOriginalColumn(column) : undefined,
 		])
+		if (!read) {
+			this.#wanted.delete(control.path)
+			if (firstOfColumn) this.#originalColumns.delete(column)
+			if (!this.#unreadable.has(control.path)) {
+				logger.warn(`Could not read the mode of ${control.path}; leaving it to the engineer until it is tried again`)
+			}
+			this.#unreadable.add(control.path)
+			return
+		}
+		this.#unreadable.delete(control.path)
 		this.#taken.add(control.path)
 		this.#applyMode(control)
 		logger.debug(`Took over ${control.path}`)
@@ -243,7 +264,7 @@ export class ControlClaims {
 		this.#originalParts.delete(control.path)
 		const writes = this.#writes(control)
 		if (original) {
-			if (original.mode !== undefined) this.#client.set(`${control.path}/mode`, original.mode)
+			this.#client.set(`${control.path}/mode`, original.mode)
 			if (original.midi) {
 				for (const [key, value] of Object.entries(original.midi)) {
 					if (value !== undefined) this.#client.set(`${control.path}/${key}`, value)
@@ -261,15 +282,19 @@ export class ControlClaims {
 		logger.debug(`Gave back ${control.path}`)
 	}
 
-	async #readOriginalPart(control: ClaimedControl): Promise<void> {
+	/** Returns whether the control has an original mode to give back. */
+	async #readOriginalPart(control: ClaimedControl): Promise<boolean> {
 		const [mode, name] = await Promise.all([
 			this.#readOriginal(`${control.path}/mode`),
 			this.#readOriginal(`${control.path}/name`),
 		])
-		if (mode === modeFor(control.part) && this.#originalParts.has(control.path)) return
-		const original: OriginalPart = definedOnly({ mode, name })
-		if (mode !== undefined && MIDI_MODES.has(mode)) original.midi = await this.#readMidi(control)
+		const recorded = this.#originalParts.has(control.path)
+		if (mode === undefined) return recorded
+		if (mode === modeFor(control.part) && recorded) return true
+		const original: OriginalPart = { mode, ...definedOnly({ name }) }
+		if (MIDI_MODES.has(mode)) original.midi = await this.#readMidi(control)
 		this.#originalParts.set(control.path, original)
+		return true
 	}
 
 	async #readMidi(control: ClaimedControl): Promise<OriginalPart['midi']> {
