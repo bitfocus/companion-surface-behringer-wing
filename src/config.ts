@@ -1,7 +1,7 @@
 import type { OptionsObject, SomeCompanionInputField } from '@companion-surface/base'
 import { modelDisplayName, WING_MODELS, WING_NATIVE_PORT, WING_OSC_PORT, type WingModel } from './wing/info.js'
 import type { ControlEventSourceKind } from './events/source.js'
-import { COMPACT_GRIDS, type CompactGrid } from './wing/compact.js'
+import { COMPACT_GRIDS, COMPACT_PAGE_BUTTONS, type CompactGrid, type CompactPageButtons } from './wing/compact.js'
 import { viewsForModel } from './wing/banks.js'
 import type { PageRange } from './page-follower.js'
 
@@ -24,6 +24,8 @@ export interface ConnectionConfig {
 	/** Compact: the pages of each mode, by view id (`U`, `D`, `MM`), whether it is used or not */
 	compactPages: Record<string, PageRange>
 	compactGrid: CompactGrid
+	/** Compact: the two buttons that flip pages (left = previous, right = next); they are not on the grid */
+	compactPageButtons: CompactPageButtons
 	eventSource: ControlEventSourceKind
 	midiChannel: number
 	restoreOnClose: boolean
@@ -38,7 +40,9 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	ignoredLayers: [],
 	startPage: 1,
 	compactPages: { U: { first: 1, last: null }, D: { first: 2, last: null }, MM: { first: 3, last: null } },
-	compactGrid: '8x2',
+	// 2 wide, as on the console: a Companion page then looks like the buttons in front of the engineer
+	compactGrid: '2x8',
+	compactPageButtons: 'bottom',
 	eventSource: 'osc-subscription',
 	midiChannel: 16,
 	restoreOnClose: true,
@@ -181,6 +185,18 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		isVisibleExpression: IS_COMPACT,
 	},
 	{
+		id: 'compactPageButtons',
+		type: 'dropdown',
+		label: 'Page buttons',
+		tooltip:
+			'Two WING Compact buttons that flip pages: the top or the bottom button of each set. The left one goes to ' +
+			"the previous page, the right one to the next, within the mode's pages. They are not on the Companion grid, " +
+			'so a page has 14 buttons. In Main/Matrix mode only the top ones exist.',
+		default: DEFAULT_CONNECTION_CONFIG.compactPageButtons,
+		choices: COMPACT_PAGE_BUTTONS.map((b) => ({ id: b.id, label: b.label })),
+		isVisibleExpression: IS_COMPACT,
+	},
+	{
 		id: 'showAdvanced',
 		type: 'checkbox',
 		label: 'Show advanced settings',
@@ -306,6 +322,9 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 			}),
 		),
 		compactGrid: COMPACT_GRIDS.some((g) => g.id === raw.compactGrid) ? (raw.compactGrid as CompactGrid) : d.compactGrid,
+		compactPageButtons: COMPACT_PAGE_BUTTONS.some((b) => b.id === raw.compactPageButtons)
+			? (raw.compactPageButtons as CompactPageButtons)
+			: d.compactPageButtons,
 		eventSource: raw.eventSource === 'native' ? 'native' : 'osc-subscription',
 		midiChannel: int(raw.midiChannel, d.midiChannel, 1, 16),
 		restoreOnClose: typeof raw.restoreOnClose === 'boolean' ? raw.restoreOnClose : d.restoreOnClose,

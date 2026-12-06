@@ -54,7 +54,13 @@ describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21
 
 		const fake = fakeContext()
 		calls = fake.calls
-		surface = new WingSurface('wing-test', 'WING', console_, createGrid('full', '8x2'), fake.context)
+		surface = new WingSurface(
+			'wing-test',
+			'WING',
+			console_,
+			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
+			fake.context,
+		)
 		await surface.init()
 	})
 
@@ -130,7 +136,13 @@ describe('WingSurface on a fake full WING, layers typed as "9, 1-4" from page 10
 		console_.on('ready', () => (ready = true))
 		console_.start()
 		const fake = fakeContext()
-		const surface = new WingSurface('wing-test', 'WING', console_, createGrid('full', '8x2'), fake.context)
+		const surface = new WingSurface(
+			'wing-test',
+			'WING',
+			console_,
+			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
+			fake.context,
+		)
 		const signal = new AbortController().signal
 		const pageCalls = () => fake.calls.filter((c) => c.startsWith('page'))
 		try {
@@ -175,7 +187,13 @@ describe('WingSurface on a fake WING Compact, User on pages 1-3 and DCA from pag
 		console_.on('ready', () => (ready = true))
 		console_.start()
 		const fake = fakeContext()
-		const surface = new WingSurface('wing-test', 'WING Compact', console_, createGrid('compact', '8x2'), fake.context)
+		const surface = new WingSurface(
+			'wing-test',
+			'WING Compact',
+			console_,
+			createGrid('compact', { grid: '8x2', pageButtons: 'none' }),
+			fake.context,
+		)
 		const signal = new AbortController().signal
 		const pageCalls = () => fake.calls.filter((c) => c.startsWith('page'))
 		try {
@@ -208,6 +226,115 @@ describe('WingSurface on a fake WING Compact, User on pages 1-3 and DCA from pag
 			await surface.close()
 			await console_.stop()
 			wing.stop()
+		}
+	})
+})
+
+describe('WingSurface on a fake WING Compact with page buttons', () => {
+	async function setup(raw: Record<string, unknown>) {
+		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+		await wing.start()
+		const config = parseConnectionConfig({ model: 'compact', address: '127.0.0.1', oscPort: wing.port, ...raw })
+		const console_ = new WingConsole(config, (_config, client) => new OscSubscriptionSource(client))
+		let ready = false
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		const fake = fakeContext()
+		const grid = createGrid('compact', { grid: config.compactGrid, pageButtons: config.compactPageButtons })
+		const surface = new WingSurface('wing-test', 'WING Compact', console_, grid, fake.context)
+		await waitFor(() => ready)
+		await surface.init()
+		const cleanup = async () => {
+			await surface.close()
+			await console_.stop()
+			wing.stop()
+		}
+		return { wing, console_, surface, calls: fake.calls, cleanup }
+	}
+	const signal = new AbortController().signal
+	const name = (wing: FakeWing, path: string) => wing.values.get(`/$ctl/user/${path}/bu/name`)
+
+	it('flips pages with the bottom buttons, wrapping within the mode, and shows the page on their labels', async () => {
+		const { wing, console_, surface, calls, cleanup } = await setup({
+			compactUserFirstPage: 1,
+			compactUserLastPage: 3,
+			compactDca: true,
+			compactDcaFirstPage: 10,
+			compactDcaLastPage: 0,
+			compactMain: true,
+		})
+		const pageCalls = () => calls.filter((c) => c.startsWith('page'))
+		try {
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
+			await waitFor(() => name(wing, 'U4/4') === 'PAGE 1/3 >')
+			expect(name(wing, 'U4/3')).toBe('< PAGE')
+			expect(Number(wing.values.get('/$ctl/user/U4/4/led'))).toBe(1)
+
+			// Next: a page step, not a Companion press
+			wing.press('/$ctl/user/U4/4/bu')
+			await waitFor(() => pageCalls().length === 1)
+			wing.release('/$ctl/user/U4/4/bu')
+			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2/3 >')
+			expect(pageCalls()).toEqual(['page+'])
+
+			// Previous twice: page 1, then wraps to page 3
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
+			wing.press('/$ctl/user/U4/3/bu')
+			wing.release('/$ctl/user/U4/3/bu')
+			await waitFor(() => name(wing, 'U4/4') === 'PAGE 1/3 >')
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
+			wing.press('/$ctl/user/U4/3/bu')
+			wing.release('/$ctl/user/U4/3/bu')
+			await waitFor(() => name(wing, 'U4/4') === 'PAGE 3/3 >')
+			expect(pageCalls()).toEqual(['page+', 'page-', 'page+', 'page+'])
+			expect(calls.filter((c) => !c.startsWith('page'))).toEqual([])
+
+			// A page change made in Companion updates the label too
+			await new Promise((r) => setTimeout(r, 1600)) // let the step settle
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 3, text: 'Three', pressed: false })
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
+			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2/3 >')
+
+			// DCA mode has no limit: its own buttons show the page without a total
+			wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
+			await waitFor(() => name(wing, 'D4/4') === 'PAGE 1 >')
+			expect(name(wing, 'D4/3')).toBe('< PAGE')
+
+			// Main/Matrix has only the top two rows: no bottom page buttons, so its 4 buttons stay Companion's
+			wing.consoleSet('/$ctl/cfg/cscmode', 'MAIN')
+			await waitFor(() => console_.activeView === 2)
+			await new Promise((r) => setTimeout(r, 100))
+			expect(
+				wing.received.some((m) => m.address.startsWith('/$ctl/user/MM/') && String(m.args[0]?.value).includes('PAGE')),
+			).toBe(false)
+		} finally {
+			await cleanup()
+		}
+	})
+
+	it('uses the top buttons (U1/1, U1/2) with Top, and passes every button to Companion with None', async () => {
+		const top = await setup({ compactPageButtons: 'top', compactUserFirstPage: 4, compactUserLastPage: 0 })
+		try {
+			await top.surface.draw(signal, { controlId: 'b2', pageNumber: 4, text: 'x', pressed: false })
+			await waitFor(() => name(top.wing, 'U1/2') === 'PAGE 1 >')
+			expect(name(top.wing, 'U1/1')).toBe('< PAGE')
+			top.wing.press('/$ctl/user/U1/2/bu')
+			await waitFor(() => top.calls.includes('page+'))
+			top.wing.press('/$ctl/user/U4/4/bu')
+			await waitFor(() => top.calls.includes('down b16'))
+		} finally {
+			await top.cleanup()
+		}
+
+		const none = await setup({ compactPageButtons: 'none' })
+		try {
+			await none.surface.draw(signal, { controlId: 'b16', pageNumber: 1, text: 'Go', pressed: false })
+			await waitFor(() => name(none.wing, 'U4/4') === 'Go')
+			none.wing.press('/$ctl/user/U4/4/bu')
+			await waitFor(() => none.calls.includes('down b16'))
+			expect(none.calls.filter((c) => c.startsWith('page'))).toEqual([])
+		} finally {
+			await none.cleanup()
 		}
 	})
 })

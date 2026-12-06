@@ -5,9 +5,11 @@ import {
 	compactBankColumn,
 	compactControlId,
 	compactGridCell,
+	compactPageButtonRow,
 	compactPhysicalPosition,
 	parseCompactControlId,
 	type CompactGrid,
+	type CompactPageButtons,
 } from './wing/compact.js'
 
 /** A control of the active view: the `bankIndex`-th bank of the view, a column, a part. */
@@ -17,19 +19,35 @@ export interface ViewControl {
 	part: ControlPart
 }
 
+/** A console button the plugin uses to flip pages itself; it is not on the Companion grid. */
+export interface PageButton {
+	bankIndex: number
+	column: number
+	/** true: next page, false: previous page */
+	forward: boolean
+}
+
 /** The surface's Companion grid, and how its control ids map to the controls of whatever view is active. */
 export interface SurfaceGrid {
 	readonly layout: SurfaceSchemaLayoutDefinition
 	resolve(controlId: string): ViewControl | null
 	idFor(control: ViewControl): string | null
+	/** The page buttons, previous first. Empty unless the Compact uses them */
+	readonly pageButtons: readonly PageButton[]
+}
+
+/** The Compact's grid choices. Ignored for the WING and WING Rack */
+export interface CompactGridOptions {
+	grid: CompactGrid
+	pageButtons: CompactPageButtons
 }
 
 const STYLE_PRESETS: SurfaceSchemaLayoutDefinition['stylePresets'] = {
 	default: { text: true, colors: 'hex' },
 }
 
-export function createGrid(model: WingModel, compactGrid: CompactGrid): SurfaceGrid {
-	return model === 'compact' ? createCompactGrid(compactGrid) : createLayerGrid()
+export function createGrid(model: WingModel, compact: CompactGridOptions): SurfaceGrid {
+	return model === 'compact' ? createCompactGrid(compact) : createLayerGrid()
 }
 
 /**
@@ -50,28 +68,38 @@ function createLayerGrid(): SurfaceGrid {
 			return parsed ? { bankIndex: 0, column: parsed.column, part: parsed.part } : null
 		},
 		idFor: (control) => (control.bankIndex === 0 ? controlId(control.part, control.column) : null),
+		pageButtons: [],
 	}
 }
 
-/** Compact: the 16 buttons, arranged as the user chose. */
-function createCompactGrid(grid: CompactGrid): SurfaceGrid {
+/** Compact: the 16 buttons, arranged as the user chose, less the page buttons. */
+function createCompactGrid({ grid, pageButtons }: CompactGridOptions): SurfaceGrid {
 	const controls: SurfaceSchemaLayoutDefinition['controls'] = {}
 	for (let bankIndex = 0; bankIndex < 4; bankIndex++) {
 		for (let column = 1; column <= COLUMN_COUNT; column++) {
 			const position = compactPhysicalPosition(bankIndex, column)
-			controls[compactControlId(position)] = compactGridCell(position, grid)
+			const cell = compactGridCell(position, grid, pageButtons)
+			if (cell) controls[compactControlId(position)] = cell
 		}
 	}
+	const pageRow = compactPageButtonRow(pageButtons)
+	const pageButtonList: PageButton[] =
+		pageRow === null
+			? []
+			: ([0, 1] as const).map((set) => ({ ...compactBankColumn({ set, row: pageRow }), forward: set === 1 }))
+	const onGrid = (id: string) => id in controls
 	return {
 		layout: { stylePresets: STYLE_PRESETS, controls },
 		resolve: (id) => {
 			const position = parseCompactControlId(id)
-			if (!position) return null
+			if (!position || !onGrid(id)) return null
 			return { ...compactBankColumn(position), part: 'bu' }
 		},
-		idFor: (control) =>
-			control.part === 'bu' && control.bankIndex < 4
-				? compactControlId(compactPhysicalPosition(control.bankIndex, control.column))
-				: null,
+		idFor: (control) => {
+			if (control.part !== 'bu' || control.bankIndex >= 4) return null
+			const id = compactControlId(compactPhysicalPosition(control.bankIndex, control.column))
+			return onGrid(id) ? id : null
+		},
+		pageButtons: pageButtonList,
 	}
 }
