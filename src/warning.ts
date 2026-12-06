@@ -66,9 +66,15 @@ export class TakeBackWarnings {
 		return this.#warnings.get(keyOf(bank, column))?.parts
 	}
 
-	/** End a column's warning now, without writing anything (the caller does). */
-	stop(bank: Bank, column: number): boolean {
-		return this.#remove(keyOf(bank, column))
+	/**
+	 * A control of a column is given back: it no longer shows the warning. Ends the column's warning, without
+	 * writing anything (the caller does), once none of its controls shows it. Returns whether it ended.
+	 */
+	release(bank: Bank, column: number, part: ControlPart): boolean {
+		const key = keyOf(bank, column)
+		const warning = this.#warnings.get(key)
+		if (!warning?.parts.delete(part)) return false
+		return warning.parts.size === 0 && this.#remove(key)
 	}
 
 	/** End every warning now, and have Companion's label, colour and LED written. Returns whether any was shown. */

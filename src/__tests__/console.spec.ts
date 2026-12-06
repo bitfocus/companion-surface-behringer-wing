@@ -836,6 +836,30 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		expect(wing.values.get(LED)).toBe('0')
 	})
 
+	it('keeps warning when another control of the column is emptied, while a warned control is still used', async () => {
+		await connect()
+		console_.draw(layer1, 1, 'bd', { text: 'Stop', color: '#000000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bd/name') === 'Stop')
+		wing.consoleSet(NAME, 'Talk')
+		await waitFor(() => wing.values.get(NAME) === 'COMPANION')
+		// The lower button is not warning: emptying it gives it back, and the upper button keeps warning
+		console_.draw(layer1, 1, 'bd', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bd/mode') === 'OFF')
+		// An empty redraw of a control that is not taken over changes nothing either
+		console_.draw(layer1, 1, 'bd', empty, opts)
+		console_.draw(layer1, 1, 'enc', empty, opts)
+		await vi.advanceTimersByTimeAsync(1000)
+		const ledSets = wing.setsTo(LED).length
+		await vi.advanceTimersByTimeAsync(1000)
+		expect(wing.setsTo(LED).length).toBeGreaterThan(ledSets)
+		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(COL)).toBe('9')
+		await vi.advanceTimersByTimeAsync(4100)
+		await waitFor(() => wing.values.get(NAME) === 'Go')
+		expect(wing.values.get(COL)).toBe('5')
+		expect(wing.values.get(LED)).toBe('1')
+	})
+
 	it("stops blinking on close: the originals come back with Restore when closed on, else Companion's", async () => {
 		await connect()
 		wing.consoleSet(NAME, 'Talk')

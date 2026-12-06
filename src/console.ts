@@ -226,8 +226,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const control = this.#takeOnUse ? this.#claims?.control(bank, column, part) : undefined
 		if (control) {
 			const used = isUsedDisplay(display)
-			// A control given back ends its column's warning; the rest of the column shows Companion's again
-			const force = !used && this.#warnings.stop(bank, column)
+			// The last warning control given back ends its column's warning; the rest shows Companion's again
+			const force = !used && this.#warnings.release(bank, column, part)
 			this.#use(control, used, { ...options, force })
 			return
 		}
