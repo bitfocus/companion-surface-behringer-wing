@@ -87,7 +87,6 @@ function distance(a: Hsv, b: Hsv): number {
 }
 
 /**
- * Map a Companion colour to the nearest WING palette entry.
  * Black (or near-black) turns the LED off and gives the neutral `col`, because the display shows the colour next
  * to the name whatever the LED does: keeping the old index would leave a stale colour there.
  */

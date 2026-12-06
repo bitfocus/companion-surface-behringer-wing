@@ -26,10 +26,7 @@ const createEventSource: EventSourceFactory = (config, client) =>
 		? new NativeEventSource({ host: config.address, port: config.nativePort })
 		: new OscSubscriptionSource(client)
 
-/**
- * A console found on the network, offered as a connection with its type and its first layer chosen, and every other
- * setting at its default (see `defaultConnectionOptions`).
- */
+/** Every setting but the type and first layer at its default: see `defaultConnectionOptions`. */
 export function discoveredConnection(info: WingInfo): DiscoveredRemoteSurfaceInfo {
 	return {
 		id: info.address,
@@ -45,15 +42,11 @@ export function discoveredConnection(info: WingInfo): DiscoveredRemoteSurfaceInf
 	}
 }
 
-/** What `openSurface` gets: the console, which is the surface. */
 export interface WingSurfaceInfo {
 	console: WingConsole
 }
 
-/**
- * Remote connections to WING consoles. Each connection is one console, and is announced as one surface once
- * it answers and its layers are claimed.
- */
+/** Each connection is one console, announced as one surface once it answers and its layers are claimed. */
 export class WingRemoteService
 	extends EventEmitter<SurfacePluginRemoteEvents<WingSurfaceInfo>>
 	implements SurfacePluginRemote<WingSurfaceInfo>

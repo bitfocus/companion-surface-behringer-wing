@@ -54,17 +54,15 @@ export { NativeFrameDecoder, encodeFrame, AUDIO_ENGINE_CHANNEL } from './framing
 export * from './tokens.js'
 export * from './resolver.js'
 
-/** The native protocol's TCP port (WRP p.82). */
+/** WRP p.82 */
 export const NATIVE_PORT = 2222
 /** libwing's keep-alive period; the console drops a connection after 10 s without input (WRP p.82). */
 export const KEEP_ALIVE_INTERVAL = 7000
 
 export interface NativeEventSourceOptions {
 	host: string
-	/** Default 2222. */
 	port?: number
-	/** Timing knobs, mainly for tests. Defaults: keep-alive 7000, request timeout 3000, resolve retry 5000,
-	 * connect timeout 5000, reconnect backoff 1000 doubling to 30000 (all ms). */
+	/** The timing options are mainly for tests. */
 	keepAliveIntervalMs?: number
 	requestTimeoutMs?: number
 	resolveRetryMs?: number
@@ -84,9 +82,7 @@ interface InflightRequest {
 	timer: NodeJS.Timeout
 }
 
-/**
- * Receives console change events over a native TCP connection. EXPERIMENTAL and unverified; see the file header.
- */
+/** EXPERIMENTAL and unverified; see the file header. */
 export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> implements ControlEventSource {
 	readonly kind = 'native' as const
 
@@ -138,12 +134,11 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 		this.#logger = createModuleLogger(`Native/${this.#host}:${this.#port}`)
 	}
 
-	/** True while a TCP connection is open. */
 	get isConnected(): boolean {
 		return this.#connected
 	}
 
-	/** The resolved node id per watched path, for diagnostics. */
+	/** For diagnostics. */
 	get resolvedIds(): ReadonlyMap<string, number> {
 		return this.#resolved
 	}
@@ -172,8 +167,6 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 		}
 		void this.#resolveAll()
 	}
-
-	// ---- connection ----
 
 	#connect(): void {
 		if (this.#stopped) return
@@ -218,7 +211,7 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 		this.#reconnectDelay = this.#reconnectMinMs
 		this.#logger.info('Connected')
 
-		// Select the Audio Engine channel; this is libwing's whole handshake and its keep-alive
+		// This is libwing's whole handshake, and its keep-alive
 		this.#write(encodeFrame(AUDIO_ENGINE_CHANNEL, new Uint8Array()))
 		this.#keepAliveTimer = setInterval(() => {
 			if (this.#socket === socket) this.#write(encodeFrame(AUDIO_ENGINE_CHANNEL, new Uint8Array()))
@@ -227,7 +220,6 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 		void this.#resolveAll()
 	}
 
-	/** Closes the socket and clears every per-connection timer and cache. */
 	#teardownConnection(): void {
 		this.#connected = false
 		this.#generation++
@@ -269,8 +261,6 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 		if (!this.#socket || !this.#connected) return
 		this.#socket.write(data)
 	}
-
-	// ---- receive ----
 
 	#onData(chunk: Buffer): void {
 		for (const { channel, data } of this.#decoder.push(chunk)) {
@@ -315,8 +305,6 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 		if (!paths) return
 		for (const path of paths) this.emit('value', path, value)
 	}
-
-	// ---- node id resolution ----
 
 	async #requestChildren(parentId: number): Promise<NodeDefinition[]> {
 		return new Promise((resolve, reject) => {

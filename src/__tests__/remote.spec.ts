@@ -33,7 +33,6 @@ async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
  *   `#startStopConnections` (ChildHandler l.198-222), neither waiting for the other.
  */
 class FakeCompanion {
-	/** Companion's panels, by surface id, with the layout each was opened with */
 	readonly panels = new Map<string, SurfaceSchemaLayoutDefinition>()
 	readonly #open = new Map<string, SurfaceInstance | null>()
 	readonly #closedWhileOpening = new Set<string>()
@@ -87,7 +86,6 @@ class FakeCompanion {
 		surface.close().catch(() => undefined)
 	}
 
-	/** Saving the connection in Surfaces → Remote with a changed config */
 	async save(connectionId: string, config: OptionsObject): Promise<unknown> {
 		return Promise.all([
 			WingPlugin.remote!.stopConnections([connectionId]),
@@ -143,7 +141,6 @@ describe('saving a remote connection', () => {
 		await WingPlugin.remote!.stopConnections(['c1'])
 		await new Promise((r) => setTimeout(r, 100))
 		expect(companion.panels.has('wing-S0001')).toBe(false)
-		// So the next start opens the surface again
 		await WingPlugin.remote!.startConnections([{ connectionId: 'c1', config: { ...config, compactGrid: '8x2' } }])
 		await waitFor(() => companion.panels.has('wing-S0001'))
 	})

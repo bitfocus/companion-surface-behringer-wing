@@ -3,22 +3,20 @@ import osc from 'osc'
 import { createModuleLogger, type ModuleLogger } from '@companion-surface/base'
 import { parseInfoReply, WING_OSC_PORT, type WingInfo } from './info.js'
 
-/** How often to send `/?`. It is both the keep-alive and how we notice the console (WRP p.14). */
-const IDENTIFY_INTERVAL = 3000
-/** No reply for this long means the console is lost (the console drops idle clients after 10 s). */
-const LOST_AFTER = 10000
-/** How long to wait for the reply to a Get. */
-const GET_TIMEOUT = 1000
-/** Messages per burst, and the pause between bursts, so a full redraw cannot flood the console. */
+/** `/?` is both the keep-alive and how we notice the console (WRP p.14). */
+const IDENTIFY_INTERVAL_MS = 3000
+/** The console drops idle clients after 10 s. */
+const LOST_AFTER_MS = 10000
+const GET_TIMEOUT_MS = 1000
+/** Bursts with a pause between them, so a full redraw cannot flood the console. */
 const SEND_BURST_SIZE = 20
-const SEND_BURST_INTERVAL = 5
-/** How long a Set is remembered, so a late report of it is known as our own. */
-const RECENT_SET_WINDOW = 3000
+const SEND_BURST_INTERVAL_MS = 5
+/** Long enough for a late report of our own Set to be known as ours. */
+const RECENT_SET_WINDOW_MS = 3000
 
 export interface WingOscClientEvents {
 	/** The console answered `/?` for the first time, or again after it was lost */
 	connected: [info: WingInfo]
-	/** The console stopped answering */
 	lost: []
 	/** Any message other than the `/?` reply */
 	message: [address: string, args: osc.MetaArgument[]]
@@ -34,10 +32,7 @@ interface PendingGet {
 	timer: NodeJS.Timeout
 }
 
-/**
- * The OSC (UDP 2223) side of one console: `/?` liveness, Gets and Sets.
- * It never subscribes; that is the job of the OSC subscription event source.
- */
+/** Never subscribes: that is the job of the OSC subscription event source. */
 export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	readonly host: string
 	readonly port: number
@@ -52,7 +47,7 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	#queue: osc.OscMessage[] = []
 	#flushTimer: NodeJS.Timeout | undefined
 	readonly #pendingGets = new Map<string, PendingGet[]>()
-	/** Per path: the values set lately (as ascii), and when */
+	/** Per path: ascii value -> when it was set */
 	readonly #recentSets = new Map<string, Map<string, number>>()
 
 	constructor(options: WingOscClientOptions) {
@@ -96,7 +91,7 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 		this.#identifyTimer = setInterval(() => {
 			this.#identify()
 			this.#checkLost()
-		}, IDENTIFY_INTERVAL)
+		}, IDENTIFY_INTERVAL_MS)
 	}
 
 	stop(): void {
@@ -125,7 +120,7 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	}
 
 	/**
-	 * Set a parameter. Strings go as `,s`, which the console also accepts for numeric parameters as their
+	 * Strings go as `,s`, which the console also accepts for numeric parameters as their
 	 * ascii form (probe item 4). Messages are sent in order.
 	 */
 	set(path: string, value: string | number): void {
@@ -138,21 +133,21 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 		this.#enqueue({ address: path, args: [arg] })
 		const now = Date.now()
 		const recent = this.#recentSets.get(path) ?? new Map<string, number>()
-		for (const [v, at] of recent) if (now - at > RECENT_SET_WINDOW) recent.delete(v)
+		for (const [v, at] of recent) if (now - at > RECENT_SET_WINDOW_MS) recent.delete(v)
 		recent.set(String(value), now)
 		this.#recentSets.set(path, recent)
 	}
 
 	/**
-	 * Whether this client set `path` to `value` (ascii) in the last few seconds. The console reports changes on the
+	 * `value` is ascii. The console reports changes on the
 	 * same socket and address as Get replies, so a value read may be our own earlier Set, reported late.
 	 */
 	setRecently(path: string, value: string): boolean {
 		const at = this.#recentSets.get(path)?.get(value)
-		return at !== undefined && Date.now() - at <= RECENT_SET_WINDOW
+		return at !== undefined && Date.now() - at <= RECENT_SET_WINDOW_MS
 	}
 
-	/** Send a message with no arguments, such as `/*S`, right away, bypassing the queue. */
+	/** Bypasses the queue. */
 	sendRaw(path: string): void {
 		if (!this.#udp || !this.#ready) return
 		try {
@@ -163,8 +158,8 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	}
 
 	/**
-	 * Get a parameter's ascii value. Resolves `undefined` if the console does not answer in time
-	 * (for example because the path does not exist).
+	 * Resolves the ascii value, or `undefined` if the console does not answer in time (for example because the path
+	 * does not exist).
 	 */
 	async get(path: string): Promise<string | undefined> {
 		if (!this.#udp || !this.#ready) return undefined
@@ -177,7 +172,7 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 					if (list && i >= 0) list.splice(i, 1)
 					if (list?.length === 0) this.#pendingGets.delete(path)
 					resolve(undefined)
-				}, GET_TIMEOUT),
+				}, GET_TIMEOUT_MS),
 			}
 			const list = this.#pendingGets.get(path) ?? []
 			list.push(entry)
@@ -206,7 +201,7 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 				this.#logger.warn(`Failed to send ${msg.address}: ${e}`)
 			}
 		}
-		if (this.#queue.length > 0) this.#flushTimer = setTimeout(() => this.#flush(), SEND_BURST_INTERVAL)
+		if (this.#queue.length > 0) this.#flushTimer = setTimeout(() => this.#flush(), SEND_BURST_INTERVAL_MS)
 	}
 
 	#identify(): void {
@@ -214,7 +209,7 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	}
 
 	#checkLost(): void {
-		if (this.#info && Date.now() - this.#lastReceived > LOST_AFTER) {
+		if (this.#info && Date.now() - this.#lastReceived > LOST_AFTER_MS) {
 			this.#logger.info('Console stopped responding')
 			this.#info = null
 			this.#failPendingGets()

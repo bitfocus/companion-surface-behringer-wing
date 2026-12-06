@@ -22,10 +22,7 @@
 export const COMPACT_BUTTON_COUNT = 16
 export const COMPACT_SET_SIZE = 8
 
-/**
- * How the buttons are arranged as a Companion grid: 2 wide (as on the console) or 2 high. With page buttons the
- * grid is 7 long instead of 8.
- */
+/** With page buttons the grid is 7 long instead of 8. */
 export type CompactGrid = '2x8' | '8x2'
 
 export const COMPACT_GRIDS: ReadonlyArray<{ id: CompactGrid; label: string }> = [
@@ -34,36 +31,30 @@ export const COMPACT_GRIDS: ReadonlyArray<{ id: CompactGrid; label: string }> = 
 ]
 
 /**
- * Which two buttons flip pages: the top or the bottom button of each set (left = previous, right = next), or none.
- * Top is U1/1 and U1/2, Bottom is U4/3 and U4/4 in USER mode; in DCA mode Top is D1/1 and D1/2, Bottom is D4/3
+ * The top or the bottom button of each set (left = previous, right = next). Top is U1/1 and U1/2, Bottom is U4/3 and U4/4 in USER mode; in DCA mode Top is D1/1 and D1/2, Bottom is D4/3
  * and D4/4.
  */
 export type CompactPageButtons = 'top' | 'bottom' | 'none'
 
-/** The choices of the "Page buttons" connection setting (Compact only), in the order shown. */
 export const COMPACT_PAGE_BUTTONS: ReadonlyArray<{ id: CompactPageButtons; label: string }> = [
 	{ id: 'top', label: 'Top' },
 	{ id: 'bottom', label: 'Bottom' },
 	{ id: 'none', label: 'None' },
 ]
 
-/** The row of each set that holds the page buttons, or null. */
 export function compactPageButtonRow(pageButtons: CompactPageButtons): number | null {
 	if (pageButtons === 'top') return 0
 	if (pageButtons === 'bottom') return COMPACT_SET_SIZE - 1
 	return null
 }
 
-/** Where a button sits on the console: which set (0 = left, 1 = right) and its row in that set (0 = top). */
+/** `set` 0 is the left set; `row` 0 is the top row of the set. */
 export interface CompactPhysicalPosition {
 	set: 0 | 1
 	row: number
 }
 
-/**
- * The physical position of button `column` (1..4) of the `bankIndex`-th bank (0..3) of a view.
- * See the assumption above.
- */
+/** `column` is 1..4, `bankIndex` 0..3. See the assumption above. */
 export function compactPhysicalPosition(bankIndex: number, column: number): CompactPhysicalPosition {
 	const index = column - 1
 	return { set: (index % 2) as 0 | 1, row: bankIndex * 2 + Math.floor(index / 2) }
@@ -90,7 +81,7 @@ export function compactGridCell(
 	return { row: Math.floor(bankIndex / 2), column: (bankIndex % 2) * 4 + column - 1 }
 }
 
-/** Stable control id of a physical button, `b1`..`b16`: left set top to bottom, then the right set. */
+/** `b1`..`b16`: left set top to bottom, then the right set. Stable across modes. */
 export function compactControlId(position: CompactPhysicalPosition): string {
 	return `b${position.set * COMPACT_SET_SIZE + position.row + 1}`
 }

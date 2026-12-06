@@ -3,9 +3,8 @@ import dgram from 'node:dgram'
 import { createModuleLogger } from '@companion-surface/base'
 import { parseInfoReply, WING_NATIVE_PORT, type WingInfo } from './info.js'
 
-const QUERY_INTERVAL = 10000
-/** Consoles not seen for this long are forgotten */
-const FORGET_AFTER = 35000
+const QUERY_INTERVAL_MS = 10000
+const FORGET_AFTER_MS = 35000
 
 export interface WingDiscoveryEvents {
 	found: [info: WingInfo]
@@ -46,7 +45,7 @@ export class WingDiscovery extends EventEmitter<WingDiscoveryEvents> {
 		this.#timer = setInterval(() => {
 			this.#forgetStale()
 			this.#query()
-		}, QUERY_INTERVAL)
+		}, QUERY_INTERVAL_MS)
 	}
 
 	stop(): void {
@@ -68,7 +67,7 @@ export class WingDiscovery extends EventEmitter<WingDiscoveryEvents> {
 	}
 
 	#forgetStale(): void {
-		const cutoff = Date.now() - FORGET_AFTER
+		const cutoff = Date.now() - FORGET_AFTER_MS
 		for (const [address, entry] of this.#known) {
 			if (entry.lastSeen < cutoff) {
 				this.#known.delete(address)

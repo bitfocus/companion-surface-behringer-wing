@@ -12,31 +12,28 @@ import {
 	type CompactPageButtons,
 } from './wing/compact.js'
 
-/** A control of the active view: the `bankIndex`-th bank of the view, a column, a part. */
 export interface ViewControl {
 	bankIndex: number
 	column: number
 	part: ControlPart
 }
 
-/** A console button the plugin uses to flip pages itself; it is not on the Companion grid. */
+/** Flips pages in the plugin itself; it is not on the Companion grid. */
 export interface PageButton {
 	bankIndex: number
 	column: number
-	/** true: next page, false: previous page */
 	forward: boolean
 }
 
-/** The surface's Companion grid, and how its control ids map to the controls of whatever view is active. */
 export interface SurfaceGrid {
 	readonly layout: SurfaceSchemaLayoutDefinition
 	resolve(controlId: string): ViewControl | null
 	idFor(control: ViewControl): string | null
-	/** The page buttons, previous first. Empty unless the Compact uses them */
+	/** Previous first. Empty unless the Compact uses them */
 	readonly pageButtons: readonly PageButton[]
 }
 
-/** The Compact's grid choices. Ignored for the WING and WING Rack */
+/** Ignored for the WING and WING Rack */
 export interface CompactGridOptions {
 	grid: CompactGrid
 	pageButtons: CompactPageButtons
@@ -46,17 +43,10 @@ const STYLE_PRESETS: SurfaceSchemaLayoutDefinition['stylePresets'] = {
 	default: { text: true, colors: 'hex' },
 }
 
-/**
- * The Companion grid of a console model: the layer grid (an encoder row over two button rows) for WING and Rack,
- * or the Compact's 16 buttons arranged as chosen in the connection settings, without the page buttons.
- */
 export function createGrid(model: WingModel, compact: CompactGridOptions): SurfaceGrid {
 	return model === 'compact' ? createCompactGrid(compact) : createLayerGrid()
 }
 
-/**
- * Full and Rack: one layer of 4 columns. Row 0 is the encoders, row 1 the upper buttons, row 2 the lower buttons.
- */
 function createLayerGrid(): SurfaceGrid {
 	const parts: ControlPart[] = ['enc', 'bu', 'bd']
 	const controls: SurfaceSchemaLayoutDefinition['controls'] = {}
@@ -76,7 +66,6 @@ function createLayerGrid(): SurfaceGrid {
 	}
 }
 
-/** Compact: the 16 buttons, arranged as the user chose, less the page buttons. */
 function createCompactGrid({ grid, pageButtons }: CompactGridOptions): SurfaceGrid {
 	const controls: SurfaceSchemaLayoutDefinition['controls'] = {}
 	for (let bankIndex = 0; bankIndex < 4; bankIndex++) {

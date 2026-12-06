@@ -54,7 +54,7 @@ export const NODE_TYPES = [
 ] as const
 export type NodeType = (typeof NODE_TYPES)[number] | 'unknown'
 
-/** The header of a node definition record. Type-specific data (ranges, enum items) is not decoded. */
+/** Type-specific data (ranges, enum items) is not decoded. */
 export interface NodeDefinition {
 	/** Hash of the parent node. 0 for children of the root (WRP p.25 example). Unsigned. */
 	parentId: number
@@ -105,9 +105,7 @@ function view(buf: Uint8Array): DataView {
 	return new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
 }
 
-/**
- * Splits an unescaped Audio Engine stream into tokens. Stops before the first token that is not complete yet.
- */
+/** Stops before the first token that is not complete yet. */
 export function parseTokens(buf: Uint8Array): ParseResult {
 	const tokens: Token[] = []
 	const dv = view(buf)
@@ -117,7 +115,7 @@ export function parseTokens(buf: Uint8Array): ParseResult {
 		if (pos >= buf.length) break
 		const start = pos
 		const t = buf[pos]
-		const avail = buf.length - pos - 1 // bytes after the token byte
+		const bytesAfterToken = buf.length - pos - 1
 		let token: Token | undefined
 		let size = 1
 
@@ -127,12 +125,12 @@ export function parseTokens(buf: Uint8Array): ParseResult {
 			token = { kind: 'node-index', index: t - TOKEN.NODE_INDEX_FIRST + 1 }
 		} else if (t < TOKEN.NODE_NAME_FIRST) {
 			const n = t - TOKEN.STRING_FIRST + 1
-			if (avail < n) break
+			if (bytesAfterToken < n) break
 			token = { kind: 'string', value: text(buf, pos + 1, n) }
 			size += n
 		} else if (t < TOKEN.EMPTY_STRING) {
 			const n = t - TOKEN.NODE_NAME_FIRST + 1
-			if (avail < n) break
+			if (bytesAfterToken < n) break
 			token = { kind: 'node-name', name: text(buf, pos + 1, n) }
 			size += n
 		} else {
@@ -141,40 +139,40 @@ export function parseTokens(buf: Uint8Array): ParseResult {
 					token = { kind: 'string', value: '' }
 					break
 				case TOKEN.BYTE_STRING: {
-					if (avail < 1) break
+					if (bytesAfterToken < 1) break
 					const n = buf[pos + 1] + 1
-					if (avail < 1 + n) break
+					if (bytesAfterToken < 1 + n) break
 					token = { kind: 'string', value: text(buf, pos + 2, n) }
 					size += 1 + n
 					break
 				}
 				case TOKEN.WORD_NODE_INDEX:
-					if (avail < 2) break
+					if (bytesAfterToken < 2) break
 					token = { kind: 'node-index', index: dv.getUint16(pos + 1) + 1 }
 					size += 2
 					break
 				case TOKEN.INT16:
-					if (avail < 2) break
+					if (bytesAfterToken < 2) break
 					token = { kind: 'int', value: dv.getInt16(pos + 1) }
 					size += 2
 					break
 				case TOKEN.INT32:
-					if (avail < 4) break
+					if (bytesAfterToken < 4) break
 					token = { kind: 'int', value: dv.getInt32(pos + 1) }
 					size += 4
 					break
 				case TOKEN.FLOAT32:
-					if (avail < 4) break
+					if (bytesAfterToken < 4) break
 					token = { kind: 'float', value: dv.getFloat32(pos + 1) }
 					size += 4
 					break
 				case TOKEN.RAW_FLOAT32:
-					if (avail < 4) break
+					if (bytesAfterToken < 4) break
 					token = { kind: 'raw-float', value: dv.getFloat32(pos + 1) }
 					size += 4
 					break
 				case TOKEN.NODE_HASH:
-					if (avail < 4) break
+					if (bytesAfterToken < 4) break
 					token = { kind: 'node-hash', id: dv.getUint32(pos + 1) }
 					size += 4
 					break
@@ -182,7 +180,7 @@ export function parseTokens(buf: Uint8Array): ParseResult {
 					token = { kind: 'click' }
 					break
 				case TOKEN.STEP:
-					if (avail < 1) break
+					if (bytesAfterToken < 1) break
 					token = { kind: 'step', value: dv.getInt8(pos + 1) }
 					size += 1
 					break
@@ -203,11 +201,11 @@ export function parseTokens(buf: Uint8Array): ParseResult {
 					break
 				case TOKEN.DEFINITION: {
 					// WRP p.84: 0xdf, len.w, [len.l], record. "If len.w==0 then len.l is used"
-					if (avail < 2) break
+					if (bytesAfterToken < 2) break
 					let length = dv.getUint16(pos + 1)
 					let header = 3
 					if (length === 0) {
-						if (avail < 6) break
+						if (bytesAfterToken < 6) break
 						length = dv.getUint32(pos + 3)
 						header = 7
 					}

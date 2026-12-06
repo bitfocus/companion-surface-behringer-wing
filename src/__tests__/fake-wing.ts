@@ -4,25 +4,16 @@ import osc from 'osc'
 /**
  * A minimal stand-in for a WING's OSC side, for tests only. It is NOT the emulator from the Wing module repo;
  * see docs/emulator-request-cc-buttons.md for that.
- *
- * - `/?` answers `WING,<ip>,<name>,<model>,<serial>,<fw>`
- * - a Get (no args) of a known path answers `,s <ascii>`; unknown paths get no reply
- * - a Set stores the ascii form of its argument (no validation)
- * - `/*S` makes the sender the single Subscription holder; `press`/`release`/`consoleSet` push to it
- * - `echoRemoteSets` also pushes our own Sets to it, as a console that reports every change would
- * - `onChange` and `onSubscribe` let a tool (tools/fake-wing-web.ts) follow the state without polling
  */
 export class FakeWing {
 	readonly values = new Map<string, string>()
 	readonly received: Array<{ address: string; args: osc.MetaArgument[] }> = []
 	#socket: dgram.Socket | null = null
-	/** Also push remote Sets to the Subscription holder, as a console may report every change, ours included. */
+	/** A console may report every change, ours included. */
 	echoRemoteSets = false
 	#holder: { address: string; port: number } | null = null
 	port = 0
-	/** Called after a value is stored, by a remote Set (`source` 'remote') or `consoleSet` ('console'). */
 	onChange: ((path: string, value: string, source: 'remote' | 'console') => void) | null = null
-	/** Called on every `/*S`, including renewals. */
 	onSubscribe: ((holder: { address: string; port: number }) => void) | null = null
 
 	readonly model: string
@@ -65,12 +56,10 @@ export class FakeWing {
 		return this.#holder
 	}
 
-	/** Sets received for a path, in order, as ascii. */
 	setsTo(path: string): string[] {
 		return this.received.filter((m) => m.address === path && m.args.length > 0).map((m) => String(m.args[0].value))
 	}
 
-	/** A change made at the console: stored, and pushed to the Subscription holder as `,i` (or `,s`). */
 	consoleSet(path: string, value: number | string): void {
 		this.values.set(path, String(value))
 		this.onChange?.(path, String(value), 'console')
@@ -123,7 +112,6 @@ export class FakeWing {
 	}
 }
 
-/** Values a Compact bank has before the surface claims it. */
 export function compactBankValues(bank: string): Record<string, string> {
 	const values: Record<string, string> = {}
 	for (let c = 1; c <= 4; c++) {
@@ -135,10 +123,6 @@ export function compactBankValues(bank: string): Record<string, string> {
 	return values
 }
 
-/**
- * The state the interactive fakes (tools/) start with: `compactBankValues` for every bank, plus empty `bd` and
- * `enc` and the selected layer on the full console and the Rack.
- */
 export function fakeInitialValues(model: string): Record<string, string> {
 	const isCompact = model.includes('compact')
 	const banks = isCompact

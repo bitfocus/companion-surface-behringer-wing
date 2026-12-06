@@ -371,9 +371,7 @@
 			const TITLES = { compact: 'WING Compact (fake)', full: 'WING full-size (fake)', rack: 'WING Rack (fake)' }
 
 			let state = null // the snapshot: model, banks, compactLayout, palette, values, holder
-			let built = '' // what the DOM was built for, so it is only rebuilt when that changes
-
-			// --- talking to the server -------------------------------------------------------------------
+			let builtFor = ''
 
 			// POSTs go out one at a time, so a quick press and release can never arrive in the wrong order
 			let queue = Promise.resolve()
@@ -407,7 +405,7 @@
 					const msg = JSON.parse(e.data)
 					if (msg.type === 'snapshot') {
 						state = msg
-						built = ''
+						builtFor = ''
 					} else if (msg.type === 'patch' && state) {
 						Object.assign(state.values, msg.values)
 						state.holder = msg.holder
@@ -417,8 +415,6 @@
 				}
 			}
 
-			// --- reading the tree --------------------------------------------------------------------------
-
 			const v = (path) => state.values[path]
 
 			function currentLayer() {
@@ -426,13 +422,11 @@
 				return n >= 1 && n <= 16 ? String(n) : '1'
 			}
 
-			/** The Compact's custom control mode (/$ctl/cfg/cscmode): USER, DCA or MAIN. */
 			function currentView() {
 				const mode = v('/$ctl/cfg/cscmode')
 				return state.compactLayout && mode in state.compactLayout ? mode : 'USER'
 			}
 
-			/** What the page is drawn for: the Compact's view, or the selected user layer. */
 			function currentBank() {
 				return state.model === 'compact' ? currentView() : currentLayer()
 			}
@@ -453,7 +447,6 @@
 				return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`
 			}
 
-			/** What the LCD shows for a part: the name, else $fname, else nothing. */
 			function labelOf(partPath) {
 				const name = v(`${partPath}/name`) ?? ''
 				if (name !== '') {
@@ -463,7 +456,7 @@
 				return { text: v(`${partPath}/$fname`) ?? '', inverted: false }
 			}
 
-			// --- building the DOM (only when the model, the view or the layer changes) -----------------------
+			// Rebuilt only when the model, the view or the layer changes
 
 			function el(tag, cls, text) {
 				const e = document.createElement(tag)
@@ -624,10 +617,6 @@
 				return [...state.compactLayout[view]].sort((a, b) => a.number - b.number)
 			}
 
-			/**
-			 * One entry of the Compact's display: a number box and the name, on at most two centred lines. Both are
-			 * drawn in the column's `col` colour whatever its LED does. The tooltip gives the bank/column.
-			 */
 			function compactEntry(button) {
 				const entry = el('div', 'compact-entry')
 				entry.append(el('div', 'number', String(button.number)))
@@ -733,15 +722,15 @@
 				main.append(panel)
 			}
 
-			// --- updating in place (every patch) ----------------------------------------------------------
+			// Updated in place on every patch
 
 			function render() {
 				if (!state) return
 				const bank = currentBank()
 				const key = `${state.model}/${bank}`
 				const main = document.getElementById('main')
-				if (built !== key) {
-					built = key
+				if (builtFor !== key) {
+					builtFor = key
 					main.replaceChildren()
 					document.getElementById('title').textContent =
 						`${TITLES[state.model] ?? 'WING (fake)'} · ${state.modelString}`
