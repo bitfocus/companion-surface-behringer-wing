@@ -527,7 +527,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			const display = source && this.#display.get(partPath(bank, column, source))
 			const color = toWingColor(display?.color)
 			const col = warning ? WARNING_COLOR : color.index
-			const led = color.on ? 1 : 0
+			const led = (display?.led ?? color.on) ? 1 : 0
 			if (options.force || written.col !== col) {
 				written.col = col
 				// As ascii text, which avoids the unverified int offset (research §2.4)

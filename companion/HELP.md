@@ -184,8 +184,10 @@ itself, without any setup in Companion:
   mode's page 3, they show `< PAGE 2` and `PAGE 4 >`. With a last page they wrap: on page 1 of 5 the left button
   shows `< PAGE 5`, and on page 5 the right button shows `PAGE 1 >`. A button that goes nowhere (the left button
   on the first page without a last page, or a button at the first or last page with **Wrap around** unticked)
-  has an empty label and is not lit. Pressing it does nothing. The labels change on every page
-  change, also one made in Companion. A button that goes to a page is lit with the lightest WING colour.
+  has an empty label. Pressing it does nothing. The labels change on every page change, also one made in
+  Companion. A button that goes to a page has the lightest WING colour.
+- Their LEDs are off. A page button's LED lights only while you hold it down, and goes off when you let go. A
+  button that goes nowhere stays off, even while pressed.
 - In **MAIN** mode only the top two rows exist. With Top (the default), MM/1 and MM/2 are the page buttons too,
   so every mode can flip its pages from the WING, and MM/3 and MM/4 are Companion's. With Bottom there are no
   page buttons in MAIN mode: all four MM buttons are Companion's, and the page changes only from Companion.

@@ -545,36 +545,37 @@ describe('pageButtonDisplay', () => {
 	const unlimited = { first: 3, last: null }
 
 	it("shows the page each button goes to, counted from the mode's first page", () => {
-		expect(pageButtonDisplay(false, 12, five)).toEqual({ text: '< PAGE 2', goes: true })
-		expect(pageButtonDisplay(true, 12, five)).toEqual({ text: 'PAGE 4 >', goes: true })
+		expect(pageButtonDisplay(false, 12, five)).toEqual({ text: '< PAGE 2', goes: true, led: false })
+		expect(pageButtonDisplay(true, 12, five)).toEqual({ text: 'PAGE 4 >', goes: true, led: false })
 	})
 
 	it('wraps with a last page: before the first is the last, past the last is the first', () => {
-		expect(pageButtonDisplay(false, 10, five)).toEqual({ text: '< PAGE 5', goes: true })
-		expect(pageButtonDisplay(true, 14, five)).toEqual({ text: 'PAGE 1 >', goes: true })
+		expect(pageButtonDisplay(false, 10, five)).toEqual({ text: '< PAGE 5', goes: true, led: false })
+		expect(pageButtonDisplay(true, 14, five)).toEqual({ text: 'PAGE 1 >', goes: true, led: false })
 	})
 
 	it('without a limit, goes on forward, and nowhere before the first page', () => {
-		expect(pageButtonDisplay(true, 3, unlimited)).toEqual({ text: 'PAGE 2 >', goes: true })
-		expect(pageButtonDisplay(true, 101, unlimited)).toEqual({ text: 'PAGE 100 >', goes: true })
-		expect(pageButtonDisplay(false, 3, unlimited)).toEqual({ text: '', goes: false })
-		expect(pageButtonDisplay(false, 4, unlimited)).toEqual({ text: '< PAGE 1', goes: true })
+		expect(pageButtonDisplay(true, 3, unlimited)).toEqual({ text: 'PAGE 2 >', goes: true, led: false })
+		expect(pageButtonDisplay(true, 101, unlimited)).toEqual({ text: 'PAGE 100 >', goes: true, led: false })
+		expect(pageButtonDisplay(false, 3, unlimited)).toEqual({ text: '', goes: false, led: false })
+		expect(pageButtonDisplay(false, 4, unlimited)).toEqual({ text: '< PAGE 1', goes: true, led: false })
 	})
 
 	it('goes nowhere in a range of one page (a last page before the first counts as one), with an empty label', () => {
-		expect(pageButtonDisplay(false, 5, { first: 5, last: 2 })).toEqual({ text: '', goes: false })
-		expect(pageButtonDisplay(true, 5, { first: 5, last: 5 })).toEqual({ text: '', goes: false })
+		expect(pageButtonDisplay(false, 5, { first: 5, last: 2 })).toEqual({ text: '', goes: false, led: false })
+		expect(pageButtonDisplay(true, 5, { first: 5, last: 5 })).toEqual({ text: '', goes: false, led: false })
 	})
 
 	it('without wrapping, stops at the first and last page with an empty label', () => {
 		const noWrap = { first: 10, last: 14, wrap: false }
-		expect(pageButtonDisplay(false, 10, noWrap)).toEqual({ text: '', goes: false })
-		expect(pageButtonDisplay(true, 10, noWrap)).toEqual({ text: 'PAGE 2 >', goes: true })
-		expect(pageButtonDisplay(true, 14, noWrap)).toEqual({ text: '', goes: false })
-		expect(pageButtonDisplay(false, 14, noWrap)).toEqual({ text: '< PAGE 4', goes: true })
+		expect(pageButtonDisplay(false, 10, noWrap)).toEqual({ text: '', goes: false, led: false })
+		expect(pageButtonDisplay(true, 10, noWrap)).toEqual({ text: 'PAGE 2 >', goes: true, led: false })
+		expect(pageButtonDisplay(true, 14, noWrap)).toEqual({ text: '', goes: false, led: false })
+		expect(pageButtonDisplay(false, 14, noWrap)).toEqual({ text: '< PAGE 4', goes: true, led: false })
 		expect(pageButtonDisplay(true, 50, { first: 3, last: null, wrap: false })).toEqual({
 			text: 'PAGE 49 >',
 			goes: true,
+			led: false,
 		})
 	})
 
@@ -585,26 +586,49 @@ describe('pageButtonDisplay', () => {
 			expect(pageButtonDisplay(true, WING_PAGE, wing({ first: 10, last: 14, wrap: false }))).toEqual({
 				text: 'PAGE 1 >',
 				goes: true,
+				led: false,
 			})
-			expect(pageButtonDisplay(false, 10, wing({ first: 10, last: 14 }))).toEqual({ text: '< WING', goes: true })
-			expect(pageButtonDisplay(false, 11, wing({ first: 10, last: 14 }))).toEqual({ text: '< PAGE 1', goes: true })
+			expect(pageButtonDisplay(false, 10, wing({ first: 10, last: 14 }))).toEqual({
+				text: '< WING',
+				goes: true,
+				led: false,
+			})
+			expect(pageButtonDisplay(false, 11, wing({ first: 10, last: 14 }))).toEqual({
+				text: '< PAGE 1',
+				goes: true,
+				led: false,
+			})
 		})
 
 		it('wraps through the WING page with a last page: past the last page is the WING page, before it the last', () => {
-			expect(pageButtonDisplay(true, 14, wing({ first: 10, last: 14 }))).toEqual({ text: 'WING >', goes: true })
+			expect(pageButtonDisplay(true, 14, wing({ first: 10, last: 14 }))).toEqual({
+				text: 'WING >',
+				goes: true,
+				led: false,
+			})
 			expect(pageButtonDisplay(false, WING_PAGE, wing({ first: 10, last: 14 }))).toEqual({
 				text: '< PAGE 5',
 				goes: true,
+				led: false,
 			})
 		})
 
 		it('goes nowhere before the WING page without a last page or without wrapping', () => {
-			expect(pageButtonDisplay(false, WING_PAGE, wing({ first: 3, last: null }))).toEqual({ text: '', goes: false })
+			expect(pageButtonDisplay(false, WING_PAGE, wing({ first: 3, last: null }))).toEqual({
+				text: '',
+				goes: false,
+				led: false,
+			})
 			expect(pageButtonDisplay(false, WING_PAGE, wing({ first: 3, last: 5, wrap: false }))).toEqual({
 				text: '',
 				goes: false,
+				led: false,
 			})
-			expect(pageButtonDisplay(true, 5, wing({ first: 3, last: 5, wrap: false }))).toEqual({ text: '', goes: false })
+			expect(pageButtonDisplay(true, 5, wing({ first: 3, last: 5, wrap: false }))).toEqual({
+				text: '',
+				goes: false,
+				led: false,
+			})
 		})
 
 		it('steps between the WING page and the only page of a one-page range', () => {
@@ -612,6 +636,12 @@ describe('pageButtonDisplay', () => {
 			expect(stepPage(WING_PAGE, true, wing({ first: 5, last: 5 }))).toBe(5)
 			expect(stepPage(WING_PAGE, false, wing({ first: 5, last: 5 }))).toBe(5)
 		})
+	})
+
+	it('lights only while held, also once the press has paged to where the button goes nowhere', () => {
+		expect(pageButtonDisplay(true, 12, five, true)).toEqual({ text: 'PAGE 4 >', goes: true, led: true })
+		expect(pageButtonDisplay(true, 12, five, false).led).toBe(false)
+		expect(pageButtonDisplay(true, 14, { ...five, wrap: false }, true)).toEqual({ text: '', goes: false, led: true })
 	})
 
 	it('fits a WING label', () => {

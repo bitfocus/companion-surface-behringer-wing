@@ -349,8 +349,8 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
 			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2 >')
 			expect(name(wing, 'U4/3')).toBe('< PAGE 3')
-			expect(Number(wing.values.get('/$ctl/user/U4/4/led'))).toBe(1)
-			expect(Number(wing.values.get('/$ctl/user/U4/3/led'))).toBe(1)
+			expect(Number(wing.values.get('/$ctl/user/U4/4/led'))).toBe(0)
+			expect(Number(wing.values.get('/$ctl/user/U4/3/led'))).toBe(0)
 
 			// Next: a page step, not a Companion press
 			wing.press('/$ctl/user/U4/4/bu')
@@ -384,7 +384,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await waitFor(() => name(wing, 'D4/4') === 'PAGE 2 >')
 			expect(name(wing, 'D4/3')).toBe('')
 			await waitFor(() => Number(wing.values.get('/$ctl/user/D4/3/led')) === 0)
-			expect(Number(wing.values.get('/$ctl/user/D4/4/led'))).toBe(1)
+			expect(Number(wing.values.get('/$ctl/user/D4/4/led'))).toBe(0)
 
 			// Main/Matrix has only the top two rows: no bottom page buttons, so its 4 buttons stay Companion's
 			wing.consoleSet('/$ctl/cfg/cscmode', 'MAIN')
@@ -430,7 +430,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await waitFor(() => name(wing, 'U4/3') === '< PAGE 1')
 			expect(name(wing, 'U4/4')).toBe('')
 			await waitFor(() => led('U4/4') === 0)
-			expect(led('U4/3')).toBe(1)
+			expect(led('U4/3')).toBe(0)
 			wing.press('/$ctl/user/U4/4/bu')
 			wing.release('/$ctl/user/U4/4/bu')
 			await new Promise((r) => setTimeout(r, 100))
@@ -446,7 +446,6 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
 			expect(console_.updateConfig(parseConnectionConfig({ ...raw, oscPort: wing.port, compactWrap: true }))).toBe(true)
 			await waitFor(() => name(wing, 'U4/4') === 'PAGE 1 >')
-			await waitFor(() => led('U4/4') === 1)
 		} finally {
 			await cleanup()
 		}
@@ -556,6 +555,45 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await new Promise((r) => setTimeout(r, 100))
 			expect(mode('U1/1')).toBe('MUTE')
 			expect(mode('U4/3')).toBe('MUTE')
+		} finally {
+			await cleanup()
+		}
+	})
+
+	it('lights a page button only while it is held, and never one that goes nowhere', async () => {
+		const { wing, console_, surface, cleanup } = await setup({
+			compactPageButtons: 'bottom',
+			compactUserFirstPage: 1,
+			compactUserLastPage: 2,
+			compactWrap: false,
+		})
+		const led = (path: string) => Number(wing.values.get(`/$ctl/user/${path}/led`))
+		const ledSets = (path: string) =>
+			wing.received.filter((m) => m.address === `/$ctl/user/${path}/led` && m.args.length > 0).length
+		try {
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
+			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2 >')
+			expect(led('U4/4')).toBe(0)
+
+			wing.press('/$ctl/user/U4/4/bu')
+			await waitFor(() => led('U4/4') === 1)
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
+			await waitFor(() => name(wing, 'U4/3') === '< PAGE 1')
+			wing.release('/$ctl/user/U4/4/bu')
+			await waitFor(() => led('U4/4') === 0)
+
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two again', pressed: false })
+			await console_.verifyNow()
+			await new Promise((r) => setTimeout(r, 100))
+			expect(led('U4/4')).toBe(0)
+			expect(led('U4/3')).toBe(0)
+
+			const before = ledSets('U4/4')
+			wing.press('/$ctl/user/U4/4/bu')
+			await new Promise((r) => setTimeout(r, 100))
+			expect(led('U4/4')).toBe(0)
+			expect(ledSets('U4/4')).toBe(before)
+			wing.release('/$ctl/user/U4/4/bu')
 		} finally {
 			await cleanup()
 		}
