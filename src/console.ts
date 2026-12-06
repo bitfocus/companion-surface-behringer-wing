@@ -35,7 +35,6 @@ const LIVE_SETTINGS: ReadonlyArray<keyof ConnectionConfig> = [
 	'startPage',
 	'sets',
 	'ignoredSets',
-	'homePage',
 	'compactPages',
 	'compactWrap',
 	'restoreOnClose',

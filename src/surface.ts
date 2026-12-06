@@ -26,7 +26,6 @@ import {
 	COMPACT_USER,
 	DEFAULT_SURFACE_CONFIG,
 	hasWingPage,
-	homeViewOf,
 	pageRangeOf,
 	parseSurfaceConfig,
 	setNames,
@@ -221,31 +220,19 @@ export class WingSurface implements SurfaceInstance {
 		this.#pages.remember(memory.pages)
 	}
 
-	/** The Compact has no layer to select: its User mode starts on the home page instead. */
+	/** WING and Rack start on the layer the WING shows. */
 	#startAtHome(): void {
 		const config = this.#console.config
-		if (config.model !== 'compact') {
-			this.#goHome()
-			return
-		}
+		if (config.model !== 'compact') return
 		const user = config.views.indexOf(COMPACT_USER)
 		const home = this.#rangeOf(user)?.home
-		if (home === undefined || (home === MENU_PAGE && hasWingPage(config))) return
+		if (home === undefined || hasWingPage(config)) return
 		this.#pages.goTo(home, user)
 	}
 
-	/** WING and Rack: selects the Home layer, if there is one and the home page is set. */
-	#goHome(): boolean {
-		const config = this.#console.config
-		const home = homeViewOf(config)
-		if (home === undefined || config.homePage === null) return false
-		this.#console.selectView(home)
-		return true
-	}
-
 	/**
-	 * WING and Rack: the home page selects the Home layer; a page in a set makes it the current set, and selects the
-	 * layer that shows the page. Compact: a page in a set makes it the current set while User mode is shown.
+	 * WING and Rack: a page in a set makes it the current set, and selects the layer that shows the page.
+	 * Compact: a page in a set makes it the current set while User mode is shown.
 	 */
 	#enterSet(page: number): boolean {
 		const config = this.#console.config
@@ -256,7 +243,6 @@ export class WingSurface implements SurfaceInstance {
 			this.#setIndex = set
 			return true
 		}
-		if (page === config.homePage && this.#goHome()) return true
 		if (set === undefined) return false
 		this.#setIndex = set
 		const view = page - config.sets[set].first

@@ -3,7 +3,7 @@ import { ParseExpression, ResolveExpression, type ResolveExpressionOptions } fro
 import { banksForModel, compactViewForMode, parseControlId, parseValPath, viewsForModel } from '../wing/banks.js'
 import { createGrid } from '../grid.js'
 import { compactBankColumn, compactPhysicalPosition, type CompactPhysicalPosition } from '../wing/compact.js'
-import { holdPage, PageFollower, stepPage, WING_PAGE, type PageRange } from '../page-follower.js'
+import { holdPage, MENU_PAGE, PageFollower, stepPage, WING_PAGE, type PageRange } from '../page-follower.js'
 import { parseInfoReply } from '../wing/info.js'
 import { toWingColor } from '../wing/palette.js'
 import { ControlInputDecoder } from '../events/decoder.js'
@@ -15,7 +15,6 @@ import {
 	parseSetList,
 	parseConnectionConfig,
 	parseLayerList,
-	sameSetup,
 	settingsBlockingSave,
 	setupProblems,
 } from '../config.js'
@@ -785,10 +784,9 @@ describe("Companion's last page, 99", () => {
 		])
 	})
 
-	it('skips a set or a home page past page 99, and says so', () => {
-		expect(setupProblems(parseConnectionConfig({ model: 'full', sets: '11-15, 95-105', homePage: '100' }))).toEqual([
+	it('skips a set past page 99, and says so', () => {
+		expect(setupProblems(parseConnectionConfig({ model: 'full', sets: '11-15, 95-105' }))).toEqual([
 			'Set "95-105" is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
-			'"100" in "Home page" is not a page 1–99, so there is no home page.',
 		])
 	})
 })
@@ -1335,33 +1333,31 @@ describe('parseConnectionConfig', () => {
 		expect(pageRangeOf(noSets, 1, 0)).toEqual({ first: 6, last: 6 })
 	})
 
-	it('reads the Home page and the Home layer, empty by default', () => {
-		expect(defaultConnectionOptions()).toMatchObject({ homePage: '', homeLayer: '' })
-		expect(parseConnectionConfig(defaultConnectionOptions())).toMatchObject({ homePage: null, homeLayer: null })
-		expect(parseConnectionConfig({ homePage: ' 10 ', homeLayer: '16' })).toMatchObject({
-			homePage: 10,
-			homeLayer: '16',
-		})
-		for (const bad of ['abc', '0', '1000', '2-3']) expect(parseConnectionConfig({ homePage: bad }).homePage).toBe(null)
+	it('reads the Home layer, empty by default, and ignores a stored Home page', () => {
+		expect(defaultConnectionOptions()).toMatchObject({ homeLayer: '' })
+		expect(defaultConnectionOptions()).not.toHaveProperty('homePage')
+		expect(parseConnectionConfig(defaultConnectionOptions())).toMatchObject({ homeLayer: null })
+		expect(parseConnectionConfig({ homePage: '10', homeLayer: '16' })).not.toHaveProperty('homePage')
 		for (const bad of ['abc', '0', '17', '1-2']) expect(parseConnectionConfig({ homeLayer: bad }).homeLayer).toBe(null)
 		expect(parseConnectionConfig({ model: 'compact', homeLayer: '5' }).homeLayer).toBe(null)
 	})
 
-	it('shows the home page on the Home layer, a view after the chosen layers, in every set', () => {
-		const config = parseConnectionConfig({ layers: '1-3', homeLayer: '8', homePage: 10, sets: '21-23, 31-33' })
+	it('makes the Home layer one more view after the chosen layers, with no Companion page in any set', () => {
+		const config = parseConnectionConfig({
+			layers: '1-3',
+			homeLayer: '8',
+			homePage: '10',
+			sets: 'Opener 21-23, Headliner 31-33',
+		})
 		expect(config.views).toEqual(['1', '2', '3'])
 		expect(homeViewOf(config)).toBe(3)
-		expect(pageRangeOf(config, 3, 0)).toEqual({ first: 10, last: 10 })
-		expect(pageRangeOf(config, 3, 1)).toEqual({ first: 10, last: 10 })
+		expect(pageRangeOf(config, 3, 0)).toBe(undefined)
+		expect(pageRangeOf(config, 3, 1)).toBe(undefined)
 		expect(pageRangeOf(config, 2, 1)).toEqual({ first: 33, last: 33 })
-		expect(homeViewOf(parseConnectionConfig({ layers: '1-3', homePage: 10 }))).toBe(undefined)
-		// A Home layer without a home page has no page
-		const noHome = parseConnectionConfig({ layers: '1-3', homeLayer: '8' })
-		expect(homeViewOf(noHome)).toBe(3)
-		expect(pageRangeOf(noHome, 3)).toBe(undefined)
+		expect(homeViewOf(parseConnectionConfig({ layers: '1-3' }))).toBe(undefined)
 	})
 
-	it("on a Compact, gives User mode the current set's pages and the home page; DCA and Main keep their own", () => {
+	it("on a Compact, gives User mode the current set's pages and the set menu as home; DCA and Main keep their own", () => {
 		const config = parseConnectionConfig({
 			model: 'compact',
 			compactUser: true,
@@ -1370,29 +1366,27 @@ describe('parseConnectionConfig', () => {
 			compactDcaLastPage: 0,
 			compactWrap: false,
 			compactWingPage: true,
-			sets: '21-25, Encore 31-33',
+			sets: 'Opener 11-15, Headliner 21-25, Encore 40',
 			homePage: '10',
 		})
 		expect(config.views).toEqual(['U', 'D'])
-		expect(pageRangeOf(config, 0, 0)).toMatchObject({ first: 21, last: 25, home: 10, set: 'SET 1', wingPage: true })
-		expect(pageRangeOf(config, 0, 1)).toMatchObject({ first: 31, last: 33, home: 10, set: 'Encore' })
+		expect(pageRangeOf(config, 0, 0)).toMatchObject({ first: 11, last: 15, home: MENU_PAGE, set: 'Opener' })
+		expect(pageRangeOf(config, 0, 2)).toMatchObject({ first: 40, last: 40, home: MENU_PAGE, set: 'Encore' })
 		const dca = pageRangeOf(config, 1, 1)
 		expect(dca).toMatchObject({ first: 50, last: null })
 		expect(dca?.home).toBe(undefined)
 		expect(dca?.set).toBe(undefined)
-		// A home page without sets: User keeps its own pages
-		const homeOnly = parseConnectionConfig({
+		const noSets = parseConnectionConfig({
 			model: 'compact',
 			compactUserFirstPage: 3,
 			compactUserLastPage: 4,
 			homePage: '1',
 		})
-		expect(pageRangeOf(homeOnly, 0)).toMatchObject({ first: 3, last: 4, home: 1 })
-		expect(pageRangeOf(homeOnly, 0)?.set).toBe(undefined)
+		expect(pageRangeOf(noSets, 0)?.home).toBe(undefined)
 	})
 
 	it('drops the Home layer from Layers, and notes that it did', () => {
-		const config = parseConnectionConfig({ layers: '1-4', homeLayer: '2', homePage: 10 })
+		const config = parseConnectionConfig({ layers: '1-4', homeLayer: '2' })
 		expect(config.views).toEqual(['1', '3', '4'])
 		expect(config.homeLayer).toBe('2')
 		expect(config.homeLayerInLayers).toBe(true)
@@ -1617,13 +1611,13 @@ function visibleFieldIds(shown: Record<string, unknown>): string[] {
 
 describe('connection settings as shown', () => {
 	it('shows First page for a WING connection stored before Sets existed', () => {
-		const { sets: _a, homePage: _h, homeLayer: _l, ...stored } = defaultConnectionOptions()
+		const { sets: _a, homeLayer: _l, ...stored } = defaultConnectionOptions()
 		expect(parseConnectionConfig({ ...stored, model: 'full' }).sets).toEqual([])
 		expect(visibleInCompanion({ ...stored, model: 'full' })).toContain('startPage')
 	})
 
 	it("shows User mode's First and Last page for a Compact connection stored before Sets existed", () => {
-		const { sets: _a, homePage: _h, homeLayer: _l, ...stored } = defaultConnectionOptions()
+		const { sets: _a, homeLayer: _l, ...stored } = defaultConnectionOptions()
 		const shown = visibleInCompanion({ ...stored, model: 'compact' })
 		expect(shown).toContain('compactUserFirstPage')
 		expect(shown).toContain('compactUserLastPage')
@@ -1694,8 +1688,7 @@ describe('connection settings as shown', () => {
 			'compactPageButtons',
 			'showAdvanced',
 		])
-		expect(visibleFieldIds({ model: 'compact' })).not.toContain('homePage')
-		expect(visibleFieldIds({ model: 'compact', showAdvanced: true })).toContain('homePage')
+		expect(visibleFieldIds({ model: 'compact', showAdvanced: true })).not.toContain('homePage')
 		expect(visibleFieldIds({ model: 'compact' })).not.toContain('homeLayer')
 	})
 
@@ -1706,7 +1699,6 @@ describe('connection settings as shown', () => {
 			'layers',
 			'sets',
 			'startPage',
-			'homePage',
 			'homeLayer',
 			'showAdvanced',
 			'eventSource',
@@ -1893,9 +1885,17 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 	const compact = (raw: Record<string, unknown>) => setupProblems(parseConnectionConfig({ model: 'compact', ...raw }))
 
 	it('finds nothing wrong in a good setup', () => {
-		expect(full({ layers: '1-3', sets: '21-23, 31-33', homePage: '10', homeLayer: '16' })).toEqual([])
-		expect(compact({ sets: '21-23', homePage: '10' })).toEqual([])
+		expect(full({ layers: '1-3', sets: '21-23, 31-33', homeLayer: '16' })).toEqual([])
+		expect(full({ homeLayer: '16' })).toEqual([])
+		expect(compact({ sets: '21-23' })).toEqual([])
 		expect(full({})).toEqual([])
+	})
+
+	it('says nothing about a stored Home page', () => {
+		expect(full({ homePage: 'abc', homeLayer: '16' })).toEqual([])
+		expect(full({ layers: '1-4', startPage: 1, homePage: '2' })).toEqual([])
+		expect(compact({ compactUser: false, compactDca: true, homePage: '10' })).toEqual([])
+		expect(compact({ homePage: '12' })).toEqual([])
 	})
 
 	it('a set that overlaps another set', () => {
@@ -1909,13 +1909,6 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 			'The set menu has buttons for 14 sets, so sets 15–16 are left off it; a page change in Companion still reaches them.',
 		])
 		expect(compact({ compactUser: true, sets: sets(15), compactPageButtons: 'none' })).toEqual([])
-		expect(compact({ compactUser: true, sets: sets(16), homePage: '1' })).toEqual([])
-	})
-
-	it('a set that contains the home page', () => {
-		expect(full({ sets: '1-15', homePage: '10', homeLayer: '16' })).toEqual([
-			'Set 1-15 contains the home page 10, so page 10 is the home page and not a page of the set.',
-		])
 	})
 
 	it('a range that cannot be read', () => {
@@ -1941,79 +1934,21 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 	})
 
 	it('a Home layer that is also in Layers', () => {
-		expect(full({ layers: '1-4', homePage: '10', homeLayer: '4' })).toEqual([
+		expect(full({ layers: '1-4', homeLayer: '4' })).toEqual([
 			'Layer 4 is the Home layer and is also in "Layers", so it is used as the Home layer only.',
 		])
 	})
 
-	it('a Home layer without a home page', () => {
-		expect(full({ homeLayer: '16' })).toEqual([
-			'Layer 16 is the Home layer, but "Home page" is empty, so layer 16 keeps its own controls.',
-		])
-	})
-
-	it('a Home page or Home layer that cannot be read, not called empty', () => {
-		expect(full({ homePage: 'abc', homeLayer: '16' })).toEqual([
-			'"abc" in "Home page" is not a page 1–99, so there is no home page.',
-			'Layer 16 is the Home layer, but "Home page" cannot be read, so layer 16 keeps its own controls.',
-		])
+	it('a Home layer that cannot be read', () => {
 		expect(full({ homeLayer: '17' })).toEqual(['"17" in "Home layer" is not a layer 1–16, so there is no Home layer.'])
 		expect(full({ homeLayer: 'abc' })).not.toEqual([])
-		expect(full({ homePage: '0' })).not.toEqual([])
-		expect(full({ homePage: ' ', homeLayer: ' ' })).toEqual([])
-	})
-
-	it('a home page without a Home layer on a WING or WING Rack', () => {
-		const problem =
-			'Home page 10 has no Home layer to show it on the console, so a page change onto it is pulled back like any page outside the sets.'
-		expect(full({ homePage: '10' })).toEqual([problem])
-		expect(setupProblems(parseConnectionConfig({ model: 'rack', homePage: '10' }))).toEqual([problem])
+		expect(full({ homeLayer: ' ' })).toEqual([])
 	})
 
 	it('sets set on the Compact while Use User mode is off', () => {
 		expect(compact({ compactUser: false, compactDca: true, sets: '21-23' })).toEqual([
 			'"Sets" apply to User mode only, and "Use User mode" is off, so the sets are ignored.',
 		])
-	})
-
-	it('a home page set on the Compact while Use User mode is off', () => {
-		expect(compact({ compactUser: false, compactDca: true, homePage: '10' })).toEqual([
-			'"Home page" applies to User mode only, and "Use User mode" is off, so the home page is ignored.',
-		])
-	})
-
-	it('a Compact home page inside User mode pages, without sets, where the pages after it cannot be reached', () => {
-		const range = pageRangeOf(parseConnectionConfig({ model: 'compact', homePage: '12' }), 0)!
-		expect(stepPage(11, true, range)).toBe(12)
-		expect(stepPage(12, true, range)).toBe(WING_PAGE)
-		expect(compact({ homePage: '12' })).toEqual([
-			"Home page 12 is inside User mode's pages 11-15, so page 12 is the home page and not a page of User mode.",
-		])
-		expect(compact({ homePage: '40', compactUserLastPage: 0 })).toEqual([
-			"Home page 40 is inside User mode's pages 11 and on, so page 40 is the home page and not a page of User mode.",
-		])
-		expect(compact({ homePage: '12', sets: '21-25' })).toEqual([])
-	})
-
-	it('a WING home page that is also a layer page, without sets', () => {
-		expect(full({ layers: '1-4', startPage: 1, homePage: '2', homeLayer: '16' })).toEqual([
-			'Home page 2 is the page of layer 2, so selecting page 2 in Companion selects the Home layer, not layer 2.',
-		])
-		expect(full({ layers: '1-4', startPage: 1, homePage: '5', homeLayer: '16' })).toEqual([])
-	})
-
-	it('a Save that moves the pages onto the home page changes the setup', () => {
-		const before = parseConnectionConfig({
-			model: 'full',
-			layers: '1-4',
-			startPage: 10,
-			homePage: '2',
-			homeLayer: '16',
-		})
-		const after = parseConnectionConfig({ model: 'full', layers: '1-4', startPage: 1, homePage: '2', homeLayer: '16' })
-		expect(sameSetup(before, after)).toBe(false)
-		const moved = parseConnectionConfig({ model: 'full', layers: '1-4', startPage: 20, homePage: '2', homeLayer: '16' })
-		expect(sameSetup(before, moved)).toBe(true)
 	})
 
 	it('layer entries that are ignored', () => {

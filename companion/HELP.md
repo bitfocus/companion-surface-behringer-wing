@@ -17,7 +17,7 @@ Needs Companion 5.1 or later.
    - WING and WING Rack: type them in **Layers**. Use layer numbers 1–16 and ranges such as `1-4`, separated
      by commas or spaces, for example `1-4, 9`. A range may also be typed with an en or em dash (`1–4`). The
      default is `1`. Parts that are not a layer or a range (`17`, `abc`, `4-1`) are skipped, with a warning for
-     each (see "When the layers, sets or home page are wrong").
+     each (see "When the layers or sets are wrong").
    - WING Compact: under **Modes to use**, tick **Use User mode** (on by default), **Use DCA mode** and **Use
      Main/Matrix mode**. Companion uses the buttons of a used mode on its Companion pages (see "The WING page on
      the WING Compact" and **Take over only used buttons**).
@@ -33,19 +33,18 @@ Needs Companion 5.1 or later.
      hidden.
    - WING Compact: each used mode has its own **First page** and **Last page** (`0` = up to page 99). See "Pages on
      the WING Compact" below. To start on the console's own buttons, see "The WING page on the WING Compact".
-     **Sets** gives User mode a different block of pages for each part of a show; see "Sets and the home page on
+     **Sets** gives User mode a different block of pages for each part of a show; see "Sets and the set menu on
      the WING Compact".
    - Companion has pages 1–99, so every page setting is a page from 1 to 99.
-   - On the WING Compact, Sets with no Home page give a set menu to go home to, drawn on the console. Under
-     **Show advanced settings**, a **Home page** replaces it with a Companion page you design, and on the WING and
-     WING Rack a **Home layer** shows it. See "The home page on the WING and WING Rack" and "Sets and the home page
-     on the WING Compact" below.
+   - On the WING Compact, Sets give a set menu to go home to, drawn on the console. See "Sets and the set menu
+     on the WING Compact" below. On the WING and WING Rack, the **Home layer** is the layer for the set menu; see
+     "The Home layer on the WING and WING Rack".
 5. The console appears as one surface. In **Surfaces**, open its settings and tick **Follows the layer selected
    on the WING**: the surface then follows the layer or mode selected on the WING to its page. Without that it
    stays on one page and logs a warning, and the console shows **PAGE LOCK?** on column 1 of the layer shown (on
    the WING Compact the top left button, which is the left page button with **Page buttons** Top) in red with its
    LED blinking for 6 seconds, once per connection start or **Save** that changes a setting, like **SETUP?** (see
-   "When the layers, sets or home page are wrong").
+   "When the layers or sets are wrong").
 
 Most settings have a **?** hint that explains them. The settings you rarely need are hidden: tick **Show advanced
 settings** to see **Receive presses via**, **MIDI channel**, **Restore when closed**, **Take over only used
@@ -58,8 +57,8 @@ logs a warning that names them. Remove the connection in **Surfaces → Remote**
 
 ### Saving changes
 
-A **Save** applies these settings at once, without a reconnect: **First page**, **Last page**, **Sets**, **Home
-page**, **Wrap around**, **Hold a page button**, **Pages per jump**, **Start on the WING's own buttons**, **Take
+A **Save** applies these settings at once, without a reconnect: **First page**, **Last page**, **Sets**,
+**Wrap around**, **Hold a page button**, **Pages per jump**, **Start on the WING's own buttons**, **Take
 over only used buttons** and **Restore when closed**. The surface stays where it is, apart from what the change
 itself does (a change to **Sets** starts again from the first set).
 
@@ -67,7 +66,7 @@ A Save that changes any other setting (**Console**, **IP address**, **Layers**, 
 mode** boxes, **Button grid**, **Page buttons**, **Receive presses via**, **MIDI channel**, **OSC port** or
 **Native port**) restarts the connection. With **Restore when closed** on, the original settings are written back;
 then the controls are taken over again, the setup check runs again, and the surface starts again as after a
-start: on the Home layer and home page, or on the WING page.
+start: on the layer selected on the WING, or on the WING page.
 
 Disabling or removing the connection takes about 1 second: the plugin first waits to see whether it is a Save.
 
@@ -102,7 +101,7 @@ layer 4 page 24 and layer 9 page 25.
   layers, the extra pages cannot be reached from the WING.
 - A set whose pages are not a page or a range (`abc`, `Opener 25-21`, `Encore`), a set named with numbers only
   (a missing comma, as in `11-15 21-25`), and a set that overlaps an earlier one, are
-  skipped, with a warning (see "When the layers, sets or home page are wrong").
+  skipped, with a warning (see "When the layers or sets are wrong").
 - A change to **Sets** applies at once, without a reconnect, and starts again from the first set.
 - With **Sets** empty, **First page** is used as before. Any text in **Sets** hides **First page**, even text
   that is not a set: then **First page** is still used, with a warning. Clear **Sets** to see it again.
@@ -113,29 +112,14 @@ Example: layers `1-3`, Sets `Opener 11-13, Headliner 21-23`. In Companion, a but
 this surface goes to the set Headliner: the WING switches to layer 1, and the surface shows page 21.
 Selecting layer 2 on the WING then shows page 22.
 
-### The home page on the WING and WING Rack
+### The Home layer on the WING and WING Rack
 
-The **Home page** (under **Show advanced settings**) is a normal Companion page that you design: typically one button per set, each
-jumping to the set's first page on this surface. The **Home layer** is the WING layer that shows
-it, for example `16`.
+The **Home layer** is the WING layer for the set menu, for example `16`. The set menu on the WING and WING Rack
+is not built yet: until then, selecting the Home layer shows no Companion page, and the layer keeps its own
+custom controls. The other chosen layers show the current set (or their page from **First page**, without
+sets). The connection starts on the layer selected on the WING.
 
-- **Selecting the Home layer** on the WING shows the home page. The other chosen layers show the current set (or
-  their page from **First page**, without sets).
-- **At start** the surface goes to the home page, and the WING is switched to the Home layer. After a network
-  drop it stays where it was.
-- **Going home from Companion:** when Companion moves the surface to the home page, the plugin selects the Home
-  layer. Going from home into a set selects the set's matching layer, as above. The set you came from stays
-  current, so selecting one of the other layers on the WING goes back into it.
 - The Home layer must not be one of the **Layers**. If it is, it is used as the Home layer only, with a warning.
-- Without a Home layer, the home page has no layer to show it on the WING or WING Rack: it is pulled back like
-  any other page outside the sets.
-- Home page and Sets work on their own: a home page without sets gives a page to go home to, and sets without a
-  home page can be switched by buttons or triggers.
-
-Example: layers `1-3`, Sets `Opener 21-23, Headliner 31-33`, **Home page** `10`, **Home layer** `16`. Make page 10 in
-Companion with a button `OPENER` (jump to page 21 on this surface) and a button `HEADLINER` (→ page 31). The
-connection starts with layer 16 selected and page 10 on it. Press `HEADLINER` on the WING: the WING switches to
-layer 1, which shows page 31. A Companion button on page 31 that jumps to page 10 on this surface goes home again.
 
 ### Pages on the WING Compact
 
@@ -144,7 +128,7 @@ User on pages 11–15, DCA from page 2 and Main/Matrix from page 3, these two up
 
 - When the mode is switched on the WING, the surface goes to the page last used in that mode. After a start,
   that is the mode's WING page (with **Start on the WING's own buttons**, the default), or its first page. User
-  mode with a **Home page** starts on the home page.
+  mode with Sets and without the WING page starts on the set menu.
 - A page change made in Companion (an action, a trigger or a click) stays while it is inside the range. Past
   the last page, the surface goes back to the last page; before the first page, to the first page. With
   **Wrap around** ticked, it goes round instead: past the last page to the first, before the first to the last.
@@ -199,9 +183,9 @@ own function. Only the two page buttons are taken over, so you can go on to the 
   nothing.
 - Ticking or unticking it applies at once, without a reconnect.
 
-### Sets and the home page on the WING Compact
+### Sets and the set menu on the WING Compact
 
-On the WING Compact, **Sets**, the set menu and **Home page** apply to **User mode** only. DCA and Main/Matrix keep their own
+On the WING Compact, **Sets** and the set menu apply to **User mode** only. DCA and Main/Matrix keep their own
 **First page** and **Last page** in every set. Sets need **Use User mode** ticked.
 
 - **Sets:** type one block of Companion pages per set, each with an optional name, for example
@@ -214,10 +198,9 @@ On the WING Compact, **Sets**, the set menu and **Home page** apply to **User mo
   becomes current and the surface stays on that page. A page outside every set is pulled back into the current
   set, as described under "Pages on the WING Compact" (round with **Wrap around**, else to the nearest end). At
   start the first set is current.
-- **Home** comes before the set's first page (and before its WING page). With Sets it is the set menu (below);
-  with a **Home page** (advanced) it is that Companion page, which User mode starts on: it shows as soon as the
-  Compact is in User mode. The plugin does not change the Compact's mode. After a
-  network drop it stays where it was. The home page is never pulled back.
+- **Home** comes before the set's first page (and before its WING page). It is the set menu (below). Without
+  Sets there is no home. The plugin does not change the Compact's mode. After a network drop the surface stays
+  where it was.
 - **Page buttons in a set:** the page numbers count within the set: `PAGE 1` is the set's first page. A short
   press never goes home, so a show cannot end up there by accident. Back from the set's first page goes to its WING
   page. Back on the WING page does nothing, or goes to the set's last page with **Wrap around** ticked.
@@ -225,15 +208,9 @@ On the WING Compact, **Sets**, the set menu and **Home page** apply to **User mo
   from the console, whatever **Hold a page button** says. There the left button is labelled `HOLD HOME`; its
   light comes on only while it is held. Without **Start on the WING's own buttons**, hold the left button on the
   set's first page instead.
-- **Page buttons on the home page:** the right button goes back to the set you came from, on the page you left,
-  labelled with the set's name, cut to fit (`Opener >`), or `SET n >` for a set without a name (n is its
-  place in **Sets**, from 1). The left button goes nowhere: no label, no
-  light.
-- **Holding a page button:** everywhere except where it goes home, holding the left button works as without a
-  home page: to the first page (or the WING page), or N pages back. Holding the right button works as before.
-- **A home page without sets:** the same, with User mode's pages as the set. On the home page the right button,
-  labelled `USER >`, goes back to the page you left.
-- **The set menu:** with Sets and **Home page** empty, home is a menu the plugin draws on the Compact itself; no
+- **Holding a page button:** everywhere except where it goes home, holding the left button works as without
+  Sets: to the first page (or the WING page), or N pages back. Holding the right button works as before.
+- **The set menu:** home is a menu the plugin draws on the Compact itself; no
   Companion page is involved. It is reached as home is: hold the left button on the set's WING page (or its first
   page). The menu shows one button per set in reading order (left to right, then top to bottom), skipping the page
   buttons, labelled with the set's name or `SET n`, in light grey, with the current set's light on. One press enters
@@ -244,42 +221,23 @@ On the WING Compact, **Sets**, the set menu and **Home page** apply to **User mo
   page is pulled back to the menu. Without **Start on the WING's own buttons**, the connection starts on the menu.
   The menu has room for 14 sets (16 with **Page buttons** None); further sets are left off it, with a warning, and
   Companion jumps still reach them.
-- **A Home page instead (advanced override):** under **Show advanced settings**, a **Home page** replaces the
-  set menu with that Companion page, typically one button per set that jumps to the set's first page. Empty means
-  the set menu.
+  Example: **Sets** `Opener 11-15, Headliner 21-25, Encore 40`, **Start on the WING's own buttons** ticked. The
+  connection starts on Opener's WING page (`HOLD HOME`, `Opener >`). Holding the left button shows the set menu:
+  `Opener` (lit), `Headliner` and `Encore`; pressing `Headliner` goes to page 21.
 
-Example: **Sets** `Opener 21-23, 31-33`, **Home page** empty, **Start on the WING's own buttons** ticked. The
-connection starts on Opener's WING page (`HOLD HOME`, `Opener >`). Holding the left button shows the set menu:
-`Opener` (lit) and `SET 2`; pressing `SET 2` goes to page 31.
-
-Example with **Home page** `10` (advanced): the connection starts on page 10, and the page buttons show nothing and
-`Opener >`. The right button goes to Opener's WING page (`HOLD HOME`, `Opener >`), then to page 21. A Companion button on page 10 that jumps to page 31 on this surface goes
-into set 2; paging back from page 31 goes to set 2's WING page. Holding the left button there goes home, where
-the right button shows `SET 2 >`.
-
-### When the layers, sets or home page are wrong
+### When the layers or sets are wrong
 
 The plugin checks the settings for these problems:
 
 - a set that overlaps another set (the later one is ignored)
-- a set that contains the home page (that page is the home page, not a page of the set)
 - a set in **Sets** whose pages are not a page 1–99 or a range, such as `abc`, `Opener 25-21` or `95-105`, or
   whose name is only numbers, such as `11-15 21-25` (it is ignored)
 - text in **Sets** with no set that can be read (**First page**, and on the WING Compact User mode's **Last
   page**, are used, although they are hidden while **Sets** has text)
-- a **Home page** that is not a page 1–99, such as `abc` or `120` (there is no home page)
 - a **Home layer** that is not a layer 1–16 (there is no Home layer)
 - a **Home layer** that is also in **Layers** (it is used as the Home layer only)
-- a **Home layer** without a **Home page** (the layer keeps its own custom controls)
-- a **Home page** without a **Home layer** on a WING or WING Rack (it is pulled back like any page outside the
-  sets)
-- on a WING or WING Rack without sets, a **Home page** that is also a layer's page (choosing that page in
-  Companion selects the Home layer, not the layer)
-- on a WING Compact without sets, a **Home page** inside User mode's pages (that page is the home page, not a
-  page of User mode)
-- **Sets** or a **Home page** on a WING Compact with **Use User mode** off (they are ignored)
-- on a WING Compact without a **Home page**, more sets than the set menu has buttons for (the extra sets are left
-  off the menu)
+- **Sets** on a WING Compact with **Use User mode** off (they are ignored)
+- on a WING Compact, more sets than the set menu has buttons for (the extra sets are left off the menu)
 - a part of **Layers** that is not a layer 1–16 or a range, such as `17` or `1000` (it is skipped)
 - layers whose page would be past page 99, such as layers `1-4` with **First page** `98` (they have no page)
 - a page setting stored past page 99, for example by an earlier version of the plugin (page 99 is used)
@@ -295,7 +253,7 @@ given back afterwards; its presses do not reach Companion. **Write button colour
 take-back warning (see "What it changes on the console").
 
 The check runs when the connection starts (also when a **Save** restarts it, see "Saving changes") and after
-each **Save** that changes the layers, sets or home settings, not after a network drop.
+each **Save** that changes the layers, sets or Home layer, not after a network drop.
 
 ## The grid
 
