@@ -83,6 +83,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#listener: InputListener | null = null
 
 	#claims: ControlClaims | null = null
+	/** Set aside while a console of another type answers, for when the configured one comes back */
+	#parked: {
+		claims: ControlClaims
+		views: View[]
+		written: Map<string, ColumnWritten>
+		onWingPage: Set<string>
+	} | null = null
 	/** The plugin's own, so always used */
 	#pageButtonPaths = new Set<string>()
 	readonly #awaitingDraw = new Set<string>()
@@ -125,6 +132,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			this.#onConnected(info).catch((e) => this.#logger.error(`Failed to set up the console: ${e}`))
 		})
 		this.#client.on('lost', () => this.#onLost())
+		// The release of a held control may be lost with it: Companion must not keep the key down
+		this.#client.on('interrupted', () => this.#releaseHeld())
 	}
 
 	get config(): ConnectionConfig {
@@ -374,29 +383,44 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}
 
 		const banks = views.flatMap((v) => v.banks)
+		if (this.#parked && !this.#claims) {
+			this.#claims = this.#parked.claims
+			this.#views = this.#parked.views
+			this.#onWingPage = this.#parked.onWingPage
+			for (const [path, written] of this.#parked.written) this.#written.set(path, written)
+		}
+		this.#parked = null
 		// After a reconnect the same claims go on, so they keep the originals and know what was taken over
-		if (!this.#claims || this.#views.map((v) => v.id).join() !== views.map((v) => v.id).join()) {
+		const resumed = this.#claims !== null && this.#views.map((v) => v.id).join() === views.map((v) => v.id).join()
+		if (!resumed) {
 			this.#claims = new ControlClaims(this.#client, banks, this.config.midiChannel, (control) =>
 				this.#drawOptionsOf(control.bank, control.column, control.part),
 			)
+			this.#onWingPage = new Set(hasWingPage(this.config) ? views.map((v) => v.id) : [])
+			this.#written.clear()
 		}
+		const claims = this.#claims!
 		this.#views = views
 		this.#activeView = null
 		this.#decoder.reset()
 		this.#takeBacks.stopWarnings()
-		this.#written.clear()
 		this.#claimedValPaths = new Set()
 		this.#setupHolds = new Set()
 		this.#takeBacks.follow([])
-		this.#onWingPage = new Set(hasWingPage(this.config) ? views.map((v) => v.id) : [])
 
 		// The Compact: every control, unless it takes over only what is used. Else only what was taken over before a
 		// reconnect; the rest follows Companion's draws
-		await (this.#takesOverControlByControl ? this.#claims.claim(this.#claims.taken) : this.#claims.claim())
+		await (this.#takesOverControlByControl ? claims.claim(claims.taken) : claims.claim())
 		if (this.#stopped) return
 		if (this.#takesOverControlByControl) this.#reconcile()
 		this.#startSource()
 		this.#onTakenChanged()
+		// The engineer may have edited the console during the drop: their values become the originals
+		if (resumed) await this.#takeBacks.checkAll()
+		if (this.#stopped) return
+		// After the check, so what Companion wrote during the drop is not taken for the engineer's
+		if (resumed) this.#client.resendUnconfirmed()
+		else this.#client.dropUnconfirmed()
 		await this.readActiveViewNow()
 		if (this.#stopped) return
 
@@ -445,7 +469,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	}
 
 	#viewIdOf(control: ClaimedControl): string {
-		return this.#views.find((v) => v.banks.includes(control.bank))?.id ?? ''
+		// By path: after a reconnect the claims keep the banks of the views they were made with
+		return this.#views.find((v) => v.banks.some((bank) => bank.path === control.bank.path))?.id ?? ''
 	}
 
 	/** Does nothing before the console answers: connecting applies it then. */
@@ -471,7 +496,12 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/** Hold nothing on a console of another type: no claims to restore, and no Subscription or native connection. */
 	#refuse(): void {
+		this.#client.dropUnconfirmed()
 		this.#stopSource()
+		if (this.#claims) {
+			const written = new Map(this.#written)
+			this.#parked = { claims: this.#claims, views: this.#views, written, onWingPage: this.#onWingPage }
+		}
 		this.#claims = null
 		this.#onWingPage = new Set()
 		this.#claimedValPaths = new Set()
@@ -505,9 +535,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#takeBacks.stopWarnings()
 		this.#takeBacks.flushLog()
 		// Release anything held, so Companion does not keep a button pressed forever
-		for (const ref of this.#decoder.heldControls()) this.#listener?.onInput({ type: 'up', ref })
+		this.#releaseHeld()
 		this.#decoder.reset()
 		this.emit('lost')
+	}
+
+	#releaseHeld(): void {
+		for (const ref of this.#decoder.releaseAll()) this.#listener?.onInput({ type: 'up', ref })
 	}
 
 	#releaseSetupHolds(bank: Bank, column: number): void {

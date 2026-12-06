@@ -45,7 +45,7 @@ export interface DrawOptions {
 }
 
 export interface TakeBackHost {
-	readonly client: Pick<WingOscClient, 'get' | 'set' | 'setRecently' | 'isConnected'>
+	readonly client: Pick<WingOscClient, 'get' | 'set' | 'setRecently' | 'isConnected' | 'confirm' | 'ownValues'>
 	readonly logger: ModuleLogger
 	/** What Companion wrote to each column, by column path; shared, so the warning and unkept values are recorded */
 	readonly written: Map<string, ColumnWritten>
@@ -303,7 +303,8 @@ export class TakeBacks {
 				const value = values[i]
 				const want = expected.get(setting)
 				if (value === undefined || want === undefined || now.get(setting) !== want) return
-				if (!sameValue(setting, value, want)) found.set(setting, value)
+				if (sameValue(setting, value, want)) host.client.confirm(`${path}/${setting}`)
+				else found.set(setting, value)
 			})
 			return found
 		}
@@ -320,6 +321,18 @@ export class TakeBacks {
 			const again = differing(doubtful, await read(doubtful))
 			if (gone()) return
 			for (const setting of doubtful) if (again.get(setting) !== found.get(setting)) found.delete(setting)
+		}
+
+		for (const [setting, value] of found) {
+			// A lost mode takes ch, cc and val with it, which only a take-back writes again; the LED has two values,
+			// both ours while it blinks
+			if (setting === 'led' || (!isColumnWide(setting) && parsePartSetting(setting).key === 'mode')) continue
+			const settingPath = `${path}/${setting}`
+			const ours = host.client.ownValues(settingPath).slice(0, -1)
+			if (!ours.some((earlier) => sameValue(setting, value, earlier))) continue
+			// Our earlier value: the later Set was lost on the way (a network drop), so it is sent again
+			found.delete(setting)
+			host.client.set(settingPath, expected.get(setting)!)
 		}
 
 		const edit: WingEdit = { parts: {} }

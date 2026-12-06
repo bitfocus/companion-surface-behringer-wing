@@ -728,7 +728,11 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 		await new Promise((r) => setTimeout(r, 300))
 		await afterWarning()
 		await new Promise((r) => setTimeout(r, 300))
-		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual(['Go', 'COMPANION', 'Go', 'COMPANION', 'Go'])
+		// A fake-time jump can make a keep-alive look lost, which sends the latest label once more: not a loop
+		const sets = wing.setsTo('/$ctl/user/1/1/bu/name')
+		expect(sets.slice(0, 5)).toEqual(['Go', 'COMPANION', 'Go', 'COMPANION', 'Go'])
+		expect(sets.slice(5).filter((name) => name !== 'Go')).toEqual([])
+		expect(sets.length).toBeLessThanOrEqual(6)
 		expect(takenBack).toHaveLength(1)
 	})
 })
@@ -841,7 +845,8 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		await vi.advanceTimersByTimeAsync(100)
 		const ledSets = wing.setsTo(LED).length
 		await vi.advanceTimersByTimeAsync(7000)
-		expect(wing.setsTo(LED).length).toBe(ledSets)
+		// No blink; a fake-time jump can make a keep-alive look lost, which sends the LED's latest value once more
+		expect(wing.setsTo(LED).slice(ledSets)).not.toContain('1')
 		expect(wing.values.get(NAME)).toBe('Talk')
 		expect(wing.values.get(COL)).toBe('3')
 		expect(wing.values.get(LED)).toBe('0')
@@ -1211,4 +1216,202 @@ describe('WingConsole on a fake Compact: warns SETUP? on button 1', () => {
 		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
 		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Orig 1')
 	})
+})
+
+describe('WingConsole after a network drop', () => {
+	const opts = { names: true, colors: true }
+	const go = { text: 'Go', color: '#ff0000' }
+	const empty = { text: '', color: '#000000' }
+	let wing: FakeWing
+	let console_: WingConsole
+	let views: View[]
+
+	async function connect(
+		initial: Record<string, string> = fakeInitialValues('ngc-full'),
+		config: Partial<ConnectionConfig> = {},
+	) {
+		wing = new FakeWing(config.model === 'compact' ? 'wing-compact' : 'ngc-full', initial)
+		await wing.start()
+		let ready: View[] | null = null
+		console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'], ...config },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', (_info, v) => (ready = v))
+		console_.start()
+		await waitFor(() => ready !== null && wing.holder !== null)
+		views = ready!
+	}
+
+	async function waitUntilLost(): Promise<void> {
+		let lost = false
+		console_.on('lost', () => (lost = true))
+		await new Promise((r) => setTimeout(r, 100))
+		const realNow = Date.now
+		const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 11000)
+		await waitFor(() => lost, 8000)
+		now.mockRestore()
+	}
+
+	async function startAgain(fake = wing, port = wing.port): Promise<void> {
+		let readyAgain = false
+		console_.on('ready', () => (readyAgain = true))
+		await fake.start(port)
+		await waitFor(() => readyAgain && fake.holder !== null, 8000)
+	}
+
+	/** `meanwhile`: what happens while the console cannot be reached */
+	async function dropAndReconnect(meanwhile: () => void | Promise<void> = () => {}): Promise<void> {
+		const port = wing.port
+		wing.stop()
+		await waitUntilLost()
+		await meanwhile()
+		await startAgain(wing, port)
+	}
+
+	afterEach(async () => {
+		vi.restoreAllMocks()
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('Compact: going to the WING page after a drop gives the buttons back', async () => {
+		await connect(
+			{ ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' },
+			{ model: 'compact', views: ['U'], compactWingPage: true },
+		)
+		console_.setWingPages([])
+		await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/mode') === 'MIDICCP')
+		await dropAndReconnect()
+		console_.setWingPages([])
+		console_.setWingPages([0])
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Orig 1')
+	}, 25000)
+
+	it('Compact: a drop off the WING page keeps the buttons, as the surface stays where it was', async () => {
+		await connect(
+			{ ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' },
+			{ model: 'compact', views: ['U'], compactWingPage: true },
+		)
+		console_.setWingPages([])
+		await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/mode') === 'MIDICCP')
+		await dropAndReconnect()
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.setsTo('/$ctl/user/U1/1/bu/mode')).not.toContain('MUTE')
+	}, 25000)
+
+	it('full WING: a layer with no page in the act is given back after a drop', async () => {
+		await connect()
+		console_.draw(views[0].banks[0], 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await dropAndReconnect()
+		console_.setWingPages([0])
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
+	}, 25000)
+
+	it('gives back after the reconnect a control emptied before the drop was noticed', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		const port = wing.port
+		wing.stop()
+		console_.draw(layer1, 1, 'bu', empty, opts)
+		await waitUntilLost()
+		await startAgain(wing, port)
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('3')
+	}, 25000)
+
+	it('gives back after the reconnect a control emptied while the console was lost', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await dropAndReconnect(() => console_.draw(layer1, 1, 'bu', empty, opts))
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
+	}, 25000)
+
+	it('Compact replaced by a full WING for a while and back: closing still restores the originals', async () => {
+		await connect(
+			{ ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' },
+			{ model: 'compact', views: ['U'], compactWingPage: false },
+		)
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')
+		const compact = wing
+		const port = compact.port
+		compact.stop()
+		await waitUntilLost()
+		const full = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		await full.start(port)
+		await waitFor(() => console_.info?.model === 'full', 8000)
+		full.stop()
+		await waitUntilLost()
+		await startAgain(compact, port)
+		await console_.stop()
+		expect(compact.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+		expect(compact.values.get('/$ctl/user/U1/1/bu/name')).toBe('Orig 1')
+		expect(full.received.filter((m) => m.args.length > 0 && m.address.startsWith('/$ctl/user/'))).toEqual([])
+	}, 40000)
+
+	it('keeps a label the engineer changed during the drop as the original', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await dropAndReconnect(() => {
+			wing.values.set('/$ctl/user/1/1/bu/name', 'Talk')
+		})
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await new Promise((r) => setTimeout(r, 200))
+		console_.draw(layer1, 1, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		await new Promise((r) => setTimeout(r, 100))
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
+	}, 25000)
+
+	it('reads the colour again when a snapshot recall during the drop changed it', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '9')
+		await dropAndReconnect(() => {
+			wing.values.set('/$ctl/user/1/1/bu/mode', 'TAP')
+			wing.values.set('/$ctl/user/1/1/bu/name', 'Tap')
+			wing.values.set('/$ctl/user/1/1/col', '5')
+		})
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await new Promise((r) => setTimeout(r, 200))
+		console_.draw(layer1, 1, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'TAP')
+		await new Promise((r) => setTimeout(r, 100))
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Tap')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
+	}, 25000)
+
+	it('a control taken over while the console was unreachable gets its colour and LED back', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		const port = wing.port
+		wing.stop()
+		console_.draw(layer1, 2, 'bu', go, opts)
+		await new Promise((r) => setTimeout(r, 1500))
+		await waitUntilLost()
+		await startAgain(wing, port)
+		console_.draw(layer1, 2, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/2/col') === '9')
+		console_.draw(layer1, 2, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/2/bu/mode') === 'MUTE')
+		await new Promise((r) => setTimeout(r, 100))
+		expect(wing.values.get('/$ctl/user/1/2/bu/name')).toBe('Orig 2')
+		expect(wing.values.get('/$ctl/user/1/2/col')).toBe('3')
+		expect(wing.values.get('/$ctl/user/1/2/led')).toBe('0')
+	}, 25000)
 })

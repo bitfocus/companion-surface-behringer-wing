@@ -482,6 +482,28 @@ describe('WingSurface on a fake full WING, layers 1-3 with acts 21-25 and 31-33,
 		await waitFor(() => companion.page === 33)
 	})
 
+	it('stays in the act it was in after a network drop', async () => {
+		await companionGoesTo(32)
+		await waitFor(() => wing.values.get('/$ctl/user/sel') === '2')
+		await settle()
+		// Companion closes the surface and opens a new one once the console is ready again
+		await surface.close()
+		Object.defineProperty(console_, 'reconnected', { get: () => true, configurable: true })
+		surface = new WingSurface(
+			'wing-test',
+			'WING',
+			console_,
+			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
+			companion.context,
+		)
+		companion.surface = surface
+		await surface.init()
+		await companion.drawPage()
+		await new Promise((r) => setTimeout(r, 3000))
+		expect(wing.values.get('/$ctl/user/sel')).toBe('2')
+		expect(companion.page).toBe(32)
+	}, 20000)
+
 	it('a Companion jump made while a layer change is settling is followed, not ignored or undone', async () => {
 		wing.consoleSet('/$ctl/user/sel', 2)
 		await waitFor(() => companion.page === 22)
@@ -601,7 +623,8 @@ describe('WingSurface on a fake full WING whose Layers "1000" left only the Home
 			await waitFor(() => lost, 8000)
 			now.mockRestore()
 			await surface.close()
-			again = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '16' })
+			// The console kept what it showed through the drop
+			again = new FakeWing('ngc-full', { ...Object.fromEntries(wing.values), '/$ctl/user/sel': '16' })
 			await again.start(port)
 			await waitFor(() => readyCount === 2, 8000)
 			surface = open()
@@ -1411,6 +1434,38 @@ describe('WingSurface on a fake WING Compact, User mode with acts 21-23 and 31-3
 		fireHolds()
 		wing.release('/$ctl/user/U4/3/bu')
 	}
+
+	async function reopenAfterDrop(): Promise<void> {
+		await surface.close()
+		Object.defineProperty(console_, 'reconnected', { get: () => true, configurable: true })
+		const grid = createGrid('compact', { grid: '2x8', pageButtons: 'bottom' })
+		surface = new WingSurface('wing-test', 'WING Compact', console_, grid, companion.context, holdTimer)
+		companion.surface = surface
+		await surface.init()
+		await companion.drawPage()
+		await new Promise((r) => setTimeout(r, 2000))
+	}
+
+	it('stays on the act page it was on after a network drop', async () => {
+		await start()
+		await waitFor(() => companion.page === 10 && labels().join() === ',ACT 1 >')
+		await settle()
+		await companionGoesTo(32)
+		await waitFor(() => labels().join() === '< PAGE 1,PAGE 3 >')
+		await settle()
+		await reopenAfterDrop()
+		expect(companion.page).toBe(32)
+		expect(labels().join()).toBe('< PAGE 1,PAGE 3 >')
+	}, 15000)
+
+	it('stays at home after a network drop', async () => {
+		await start()
+		await waitFor(() => companion.page === 10 && labels().join() === ',ACT 1 >')
+		await settle()
+		await reopenAfterDrop()
+		expect(companion.page).toBe(10)
+		expect(labels().join()).toBe(',ACT 1 >')
+	}, 15000)
 
 	it('starts at home, pages into the act and home by holding back, and back from home to the page left', async () => {
 		await start()

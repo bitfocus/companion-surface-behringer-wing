@@ -225,9 +225,12 @@ export class ControlClaims {
 	async #take(control: ClaimedControl): Promise<void> {
 		const column = columnPath(control.bank, control.column)
 		const firstOfColumn = !this.isColumnTaken(control.bank, control.column)
+		const stored = this.#originalColumns.get(column)
+		// Taken again after a reconnect: reads that went unanswered in the drop are read now, before ours are sent again
+		const incomplete = this.#taken.has(control.path) && (stored?.col === undefined || stored.led === undefined)
 		await Promise.all([
 			this.#readOriginalPart(control),
-			firstOfColumn || !this.#originalColumns.has(column) ? this.#readOriginalColumn(column) : undefined,
+			firstOfColumn || !stored || incomplete ? this.#readOriginalColumn(column) : undefined,
 		])
 		this.#taken.add(control.path)
 		this.#applyMode(control)

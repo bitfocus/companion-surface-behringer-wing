@@ -24,6 +24,12 @@ export interface PageRange {
 
 export type PageHold = 'ends' | 'none' | { jump: number }
 
+/** Where each view was, so a new follower can go on from there */
+export interface PageMemory {
+	lastUsed: ReadonlyMap<number, number>
+	leftForHome: ReadonlyMap<number, number>
+}
+
 /** Companion numbers its pages from 1, so 0 can never be one of them. */
 export const WING_PAGE = 0
 
@@ -175,6 +181,16 @@ export class PageFollower {
 	close(): void {
 		this.#scan?.cancelTimer?.()
 		this.#scan = undefined
+	}
+
+	get memory(): PageMemory {
+		return { lastUsed: new Map(this.#lastUsed), leftForHome: new Map(this.#leftForHome) }
+	}
+
+	/** Before the first draw */
+	remember(memory: PageMemory): void {
+		for (const [view, page] of memory.lastUsed) this.#lastUsed.set(view, page)
+		for (const [view, page] of memory.leftForHome) this.#leftForHome.set(view, page)
 	}
 
 	/**
