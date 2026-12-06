@@ -284,7 +284,7 @@ export class WingSurface implements SurfaceInstance {
 		const range = this.#rangeOf(view)
 		const to = range && holdPage(startPage, forward, range)
 		if (to === null || to === undefined) return
-		this.#pages.goTo(to)
+		this.#pages.goTo(to, view, startPage)
 		this.#followWingPages()
 		this.#writePageButtons()
 	}

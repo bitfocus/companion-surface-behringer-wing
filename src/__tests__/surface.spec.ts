@@ -1484,6 +1484,36 @@ describe('WingSurface on a fake WING Compact, User mode with acts 21-23 and 31-3
 		await waitFor(() => companion.page === 23 && labels().join() === '< PAGE 2,WING >')
 	}, 10000)
 
+	it('with Wrap around and no WING page, forward from home goes back to the first page the hold home started on', async () => {
+		await start({ compactWrap: true, compactWingPage: false })
+		await waitFor(() => companion.page === 10 && labels().join() === ',ACT 1 >')
+		tap('U4/4')
+		await waitFor(() => companion.page === 21)
+		await settle()
+		await holdBack()
+		await waitFor(() => companion.page === 10 && labels().join() === ',ACT 1 >')
+		await settle()
+		tap('U4/4')
+		await new Promise((r) => setTimeout(r, 300))
+		await settle()
+		expect(companion.page).toBe(21)
+	}, 15000)
+
+	it('with Wrap around, forward from home goes back to the WING page the hold home started on', async () => {
+		await start({ compactWrap: true })
+		await waitFor(() => companion.page === 10 && labels().join() === ',ACT 1 >')
+		tap('U4/4')
+		await waitFor(() => companion.page === 21 && labels().join() === 'HOLD HOME,PAGE 1 >')
+		await settle()
+		await holdBack()
+		await waitFor(() => companion.page === 10 && labels().join() === ',ACT 1 >')
+		await settle()
+		tap('U4/4')
+		await new Promise((r) => setTimeout(r, 300))
+		await settle()
+		expect(labels().join()).toBe('HOLD HOME,PAGE 1 >')
+	}, 15000)
+
 	it('without acts, goes home from User mode and back to it', async () => {
 		await start({ acts: '', compactUserFirstPage: 1, compactUserLastPage: 3, compactWingPage: false })
 		await waitFor(() => companion.page === 10 && labels().join() === ',USER >')

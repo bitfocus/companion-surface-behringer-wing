@@ -275,10 +275,13 @@ export class PageFollower {
 		this.#align()
 	}
 
-	/** A view that is not shown only remembers the page, for when it is. */
-	goTo(page: number, view = this.#view): void {
+	/**
+	 * A view that is not shown only remembers the page, for when it is. `left` is the page that going home leaves,
+	 * if not the view's page now.
+	 */
+	goTo(page: number, view = this.#view, left?: number): void {
 		if (view === null) return
-		this.#use(view, page)
+		this.#use(view, page, left)
 		if (view === this.#view) this.#align()
 	}
 
@@ -338,9 +341,8 @@ export class PageFollower {
 		if (this.#scan === scan) this.#scan = undefined
 	}
 
-	#use(view: number, page: number): void {
+	#use(view: number, page: number, from = this.pageOf(view)): void {
 		const range = this.#options.rangeOf(view)
-		const from = this.pageOf(view)
 		if (range?.home !== undefined && page === range.home && from !== undefined && from !== range.home) {
 			this.#leftForHome.set(view, from)
 		}
