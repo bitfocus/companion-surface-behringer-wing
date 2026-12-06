@@ -1033,6 +1033,27 @@ describe('soak: network blips', () => {
 		vi.useRealTimers()
 	})
 
+	it('the setup warning ends during a network blip: the column is given back once the WING answers again', async () => {
+		fakeTime()
+		// Home layer without a home page: the SETUP? warning on column 1 for 6 s; Companion uses nothing there
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', homeLayer: '11', startPage: 1 },
+			{ 1: {} },
+			{
+				wing: { '/$ctl/user/sel': '1' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'wait', ms: 2500 },
+			{ t: 'link', up: false },
+			{ t: 'wait', ms: 1500 },
+			{ t: 'link', up: true },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
 	it('a release lost in a network blip still releases the Companion key', async () => {
 		fakeTime()
 		const s = scenarioOf(

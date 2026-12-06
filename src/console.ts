@@ -399,6 +399,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		// The engineer may have edited the console during the drop: their values become the originals
 		if (resumed) await this.#takeBacks.checkAll()
 		if (this.#stopped) return
+		// After the check, so what Companion wrote during the drop is not taken for the engineer's
+		if (resumed) this.#client.resendUnconfirmed()
+		else this.#client.dropUnconfirmed()
 		await this.readActiveViewNow()
 
 		this.#clearTimers()
@@ -472,6 +475,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/** Hold nothing on a console of another type: no claims to restore, and no Subscription or native connection. */
 	#refuse(): void {
+		this.#client.dropUnconfirmed()
 		this.#stopSource()
 		this.#claims = null
 		this.#onWingPage = new Set()

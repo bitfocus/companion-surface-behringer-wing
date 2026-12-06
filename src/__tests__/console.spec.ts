@@ -728,7 +728,11 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 		await new Promise((r) => setTimeout(r, 300))
 		await afterWarning()
 		await new Promise((r) => setTimeout(r, 300))
-		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual(['Go', 'COMPANION', 'Go', 'COMPANION', 'Go'])
+		// A fake-time jump can make a keep-alive look lost, which sends the latest label once more: not a loop
+		const sets = wing.setsTo('/$ctl/user/1/1/bu/name')
+		expect(sets.slice(0, 5)).toEqual(['Go', 'COMPANION', 'Go', 'COMPANION', 'Go'])
+		expect(sets.slice(5).filter((name) => name !== 'Go')).toEqual([])
+		expect(sets.length).toBeLessThanOrEqual(6)
 		expect(takenBack).toHaveLength(1)
 	})
 })
@@ -841,7 +845,8 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		await vi.advanceTimersByTimeAsync(100)
 		const ledSets = wing.setsTo(LED).length
 		await vi.advanceTimersByTimeAsync(7000)
-		expect(wing.setsTo(LED).length).toBe(ledSets)
+		// No blink; a fake-time jump can make a keep-alive look lost, which sends the LED's latest value once more
+		expect(wing.setsTo(LED).slice(ledSets)).not.toContain('1')
 		expect(wing.values.get(NAME)).toBe('Talk')
 		expect(wing.values.get(COL)).toBe('3')
 		expect(wing.values.get(LED)).toBe('0')
@@ -1305,6 +1310,33 @@ describe('WingConsole after a network drop', () => {
 		console_.setWingPages([0])
 		await new Promise((r) => setTimeout(r, 300))
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
+	}, 25000)
+
+	it('gives back after the reconnect a control emptied before the drop was noticed', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		const port = wing.port
+		wing.stop()
+		console_.draw(layer1, 1, 'bu', empty, opts)
+		await waitUntilLost()
+		await startAgain(wing, port)
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('3')
+	}, 25000)
+
+	it('gives back after the reconnect a control emptied while the console was lost', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await dropAndReconnect(() => console_.draw(layer1, 1, 'bu', empty, opts))
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
 	}, 25000)
 
 	it('keeps a label the engineer changed during the drop as the original', async () => {

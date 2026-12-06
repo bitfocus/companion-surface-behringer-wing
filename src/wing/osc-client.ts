@@ -3,10 +3,7 @@ import osc from 'osc'
 import { createModuleLogger, type ModuleLogger } from '@companion-surface/base'
 import { parseInfoReply, WING_OSC_PORT, type WingInfo } from './info.js'
 
-/**
- * `/?` is both the keep-alive and how we notice the console (WRP p.14). Often, so an unanswered one shows a short
- * network drop, whose Sets may be lost.
- */
+/** `/?` is both the keep-alive and how we notice the console (WRP p.14), and a short network drop (`#identify`). */
 const IDENTIFY_INTERVAL_MS = 1000
 /** The console drops idle clients after 10 s. */
 const LOST_AFTER_MS = 10000
@@ -21,7 +18,7 @@ export interface WingOscClientEvents {
 	/** The console answered `/?` for the first time, or again after it was lost, or a different console answered */
 	connected: [info: WingInfo]
 	lost: []
-	/** A `/?` went unanswered: Sets sent from shortly before may be lost. Once until the console answers again. */
+	/** A network drop was noticed, short or long: Sets and reports, a release too, may have been lost */
 	interrupted: []
 	/** Any message other than the `/?` reply */
 	message: [address: string, args: osc.MetaArgument[]]
@@ -47,8 +44,15 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	#ready = false
 	#info: WingInfo | null = null
 	#lastReceived = 0
-	#identifyPendingSince: number | undefined
-	#interrupted = false
+	#identifiesSent = 0
+	#identifyReplies = 0
+	#repliedSinceTick = false
+	#gapSeen = false
+	#lastIdentifyAt: number | undefined
+	/** The latest Set of each path since the last `/?` known to be answered was sent; older ones reached the console */
+	readonly #sent = new Map<string, { value: string | number; at: number }>()
+	/** Since the console was lost, the latest Set of each path, to send again once it is set up again */
+	readonly #unconfirmed = new Map<string, string | number>()
 	#identifyTimer: NodeJS.Timeout | undefined
 
 	#queue: osc.OscMessage[] = []
@@ -119,8 +123,12 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 			this.#udp = null
 		}
 		this.#ready = false
-		this.#identifyPendingSince = undefined
-		this.#interrupted = false
+		this.#identifiesSent = 0
+		this.#identifyReplies = 0
+		this.#gapSeen = false
+		this.#lastIdentifyAt = undefined
+		this.#sent.clear()
+		this.#unconfirmed.clear()
 
 		if (this.#info) {
 			this.#info = null
@@ -141,6 +149,9 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 					: { type: 'f', value }
 		this.#enqueue({ address: path, args: [arg] })
 		const now = Date.now()
+		this.#sent.set(path, { value, at: now })
+		if (this.#info) this.#unconfirmed.delete(path)
+		else this.#unconfirmed.set(path, value)
 		const recent = this.#recentSets.get(path) ?? new Map<string, number>()
 		for (const [v, at] of recent) if (now - at > RECENT_SET_WINDOW_MS) recent.delete(v)
 		recent.set(String(value), now)
@@ -154,6 +165,20 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	setRecently(path: string, value: string): boolean {
 		const at = this.#recentSets.get(path)?.get(value)
 		return at !== undefined && Date.now() - at <= RECENT_SET_WINDOW_MS
+	}
+
+	/**
+	 * After the console was lost: send again the Sets that may not have reached it, each path's latest, unless the
+	 * path was set again since it answers. A short drop sends them again by itself.
+	 */
+	resendUnconfirmed(): void {
+		const unconfirmed = [...this.#unconfirmed]
+		this.#unconfirmed.clear()
+		for (const [path, value] of unconfirmed) this.set(path, value)
+	}
+
+	dropUnconfirmed(): void {
+		this.#unconfirmed.clear()
 	}
 
 	/** Bypasses the queue. */
@@ -213,18 +238,35 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 		if (this.#queue.length > 0) this.#flushTimer = setTimeout(() => this.#flush(), SEND_BURST_INTERVAL_MS)
 	}
 
+	/**
+	 * A `/?` still unanswered over two ticks in which later ones were answered was lost: so may be the Sets sent
+	 * since the last `/?` answered before it. A reply more than two ticks late counts as lost too; sending the
+	 * latest values again then does no harm.
+	 */
 	#identify(): void {
-		if (this.#identifyPendingSince !== undefined && this.#info && !this.#interrupted) {
-			this.#interrupted = true
+		if (!this.#udp || !this.#ready) return
+		const unanswered = this.#identifiesSent - this.#identifyReplies
+		const gap = this.#info !== null && unanswered > 0 && this.#repliedSinceTick
+		const lost = gap && this.#gapSeen
+		this.#gapSeen = gap && !lost
+		if (lost) {
+			this.#identifyReplies = this.#identifiesSent
 			this.emit('interrupted')
+			for (const [path, { value }] of [...this.#sent]) this.set(path, value)
+		} else if (unanswered <= 0 && this.#lastIdentifyAt !== undefined) {
+			for (const [path, { at }] of this.#sent) if (at < this.#lastIdentifyAt) this.#sent.delete(path)
 		}
-		this.#identifyPendingSince ??= Date.now()
+		this.#repliedSinceTick = false
+		this.#lastIdentifyAt = Date.now()
+		this.#identifiesSent++
 		this.sendRaw('/?')
 	}
 
 	#checkLost(): void {
 		if (this.#info && Date.now() - this.#lastReceived > LOST_AFTER_MS) {
 			this.#logger.info('Console stopped responding')
+			for (const [path, { value }] of this.#sent) this.#unconfirmed.set(path, value)
+			this.emit('interrupted')
 			this.#info = null
 			this.#failPendingGets()
 			this.emit('lost')
@@ -250,15 +292,17 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 			(msg.address === '/*' && typeof args[0]?.value === 'string' && args[0].value.startsWith('WING,'))
 		) {
 			const reply = args[0]?.type === 's' ? parseInfoReply(args[0].value, this.host) : null
-			this.#identifyPendingSince = undefined
-			this.#interrupted = false
+			this.#identifyReplies++
+			this.#repliedSinceTick = true
 			if (reply && this.#info && (reply.serial !== this.#info.serial || reply.modelString !== this.#info.modelString)) {
 				this.#logger.info(`A different console answers: ${reply.modelString} ${reply.serial}`)
 				this.#info = null
+				this.#unconfirmed.clear()
 				this.#failPendingGets()
 				this.emit('lost')
 			}
 			if (reply && !this.#info) {
+				this.#identifyReplies = this.#identifiesSent
 				this.#info = reply
 				this.#logger.info(`Connected to ${reply.name} (${reply.modelString}, firmware ${reply.firmware})`)
 				this.emit('connected', reply)
