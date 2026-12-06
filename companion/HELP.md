@@ -221,7 +221,8 @@ fit the other:
   crash they are not.
 - The WING has one colour and LED per column, not per button. The colour of the upper button is used if it is
   taken over, else that of the lower button, else that of the encoder. When none of them is taken over, the
-  column keeps its own colour and LED. Black turns the LED off.
+  column keeps its own colour and LED. Black turns the LED off and sets the column to the WING's default colour
+  (Gray blue), which the display shows as white/grey.
 
 ## Receiving presses
 
@@ -235,4 +236,6 @@ Choose with **Receive presses via** (under **Show advanced settings**).
 ## Known limits
 
 - Encoder turns are read from MIDI CC values and are unverified on hardware.
-- The 12 WING colours have no published RGB values, so colour matching is approximate.
+- The 12 WING colours have no published RGB values, so colour matching is approximate. The display shows a
+  column's colour next to its names whether the LED is on or off, so a black button cannot hide the colour: it
+  gets the WING's default colour (Gray blue, white/grey on the display), like a control nobody has set.
