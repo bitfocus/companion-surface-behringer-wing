@@ -13,14 +13,14 @@ import { OscSubscriptionSource } from './events/osc-subscription.js'
 import { NativeEventSource } from './events/native/index.js'
 import { WingDiscovery } from './wing/discovery.js'
 import { modelDisplayName, type WingInfo } from './wing/info.js'
-import { CONNECTION_CONFIG_FIELDS, firstViewTicked, parseConnectionConfig } from './config.js'
+import { CONNECTION_CONFIG_FIELDS, firstViewChosen, parseConnectionConfig } from './config.js'
 
 const createEventSource: EventSourceFactory = (config, client) =>
 	config.eventSource === 'native'
 		? new NativeEventSource({ host: config.address, port: config.nativePort })
 		: new OscSubscriptionSource(client)
 
-/** A console found on the network, offered as a connection with its type and its first layer ticked. */
+/** A console found on the network, offered as a connection with its type and its first layer chosen. */
 export function discoveredConnection(info: WingInfo): DiscoveredRemoteSurfaceInfo {
 	return {
 		id: info.address,
@@ -30,7 +30,7 @@ export function discoveredConnection(info: WingInfo): DiscoveredRemoteSurfaceInf
 		config: {
 			address: info.address,
 			model: info.model,
-			...firstViewTicked(info.model),
+			...firstViewChosen(info.model),
 		},
 	}
 }
@@ -86,6 +86,12 @@ export class WingRemoteService
 			this.#logger.info(
 				`Starting ${connectionId}: ${modelDisplayName(config.model)} at ${config.address}:${config.oscPort}, layers ${config.views.join(', ') || '(none)'}`,
 			)
+			if (config.ignoredLayers.length > 0) {
+				this.#logger.warn(
+					`${connectionId}: skipped ${config.ignoredLayers.map((p) => `"${p}"`).join(', ')} in "Layers": ` +
+						'use layers 1–16 and ranges such as 1-4, separated by commas or spaces.',
+				)
+			}
 			const wing = new WingConsole(config, createEventSource)
 			wing.on('ready', (info) => {
 				this.emit('surfacesConnected', [

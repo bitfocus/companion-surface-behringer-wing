@@ -12,9 +12,12 @@ export interface ConnectionConfig {
 	oscPort: number
 	nativePort: number
 	/**
-	 * The ticked views, in layer order: `1`..`16` (Full, Rack) or `U`, `D`, `MM` (Compact). Only these are claimed.
+	 * The views to use, in layer order: the typed layers `1`..`16` (Full, Rack) or the ticked `U`, `D`, `MM` (Compact).
+	 * Only these are claimed.
 	 */
 	views: string[]
+	/** The parts of the typed layer list that are not a layer or a range of layers, as typed; skipped */
+	ignoredLayers: string[]
 	/** The Companion page of the first view; the n-th view goes on page (startPage + n - 1) */
 	startPage: number
 	compactGrid: CompactGrid
@@ -28,7 +31,8 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	address: '',
 	oscPort: WING_OSC_PORT,
 	nativePort: WING_NATIVE_PORT,
-	views: [],
+	views: ['1'],
+	ignoredLayers: [],
 	startPage: 1,
 	compactGrid: '8x2',
 	eventSource: 'osc-subscription',
@@ -36,35 +40,30 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	restoreOnClose: true,
 }
 
+/** A Compact view checkbox */
 interface ViewCheckbox {
 	/** The config field id, kept stable because saved connections use it */
 	id: string
 	view: string
 	label: string
-	compact: boolean
 }
 
-/** The field ids of the Compact's views, by view id. The 16 layers are `layer1`..`layer16`. */
+/** The field ids of the Compact's views, by view id */
 const COMPACT_CHECKBOX_IDS: Record<string, string> = { U: 'compactUser', D: 'compactDca', MM: 'compactMain' }
 
-/** The checkboxes of a console type's views, in layer order. Full and Rack have the same views. */
-function viewCheckboxes(model: WingModel): ViewCheckbox[] {
-	if (model !== 'compact') {
-		return viewsForModel(model).map((v) => ({ id: `layer${v.id}`, view: v.id, label: v.label, compact: false }))
-	}
-	return viewsForModel(model).map((v) => {
-		const banks = v.banks.map((b) => b.id)
-		const range = banks.length > 1 ? `${banks[0]}–${banks[banks.length - 1]}` : banks[0]
-		return { id: COMPACT_CHECKBOX_IDS[v.id], view: v.id, label: `${v.label} (${range})`, compact: true }
-	})
-}
+/** One checkbox per Compact view, in view order. WING and WING Rack type their layers in the Layers field. */
+const VIEW_CHECKBOXES: readonly ViewCheckbox[] = viewsForModel('compact').map((v) => {
+	const banks = v.banks.map((b) => b.id)
+	const range = banks.length > 1 ? `${banks[0]}–${banks[banks.length - 1]}` : banks[0]
+	return { id: COMPACT_CHECKBOX_IDS[v.id], view: v.id, label: `${v.label} (${range})` }
+})
 
-/** One checkbox per view, in layer order; the views of the other console types are hidden. */
-const VIEW_CHECKBOXES: readonly ViewCheckbox[] = [...viewCheckboxes('full'), ...viewCheckboxes('compact')]
+/** The typed layer list of a new WING or WING Rack connection */
+export const DEFAULT_LAYERS = '1'
 
-/** The config that ticks only the first view of a console type, for a newly discovered console. */
-export function firstViewTicked(model: WingModel): OptionsObject {
-	return { [viewCheckboxes(model)[0].id]: true }
+/** The config that chooses only the first view of a console type, for a newly discovered console. */
+export function firstViewChosen(model: WingModel): OptionsObject {
+	return model === 'compact' ? { [VIEW_CHECKBOXES[0].id]: true } : { layers: DEFAULT_LAYERS }
 }
 
 const IS_COMPACT = `$(options:model) == 'compact'`
@@ -86,12 +85,23 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		default: DEFAULT_CONNECTION_CONFIG.address,
 	},
 	{
-		id: 'layersInfo',
+		id: 'layers',
+		type: 'textinput',
+		label: 'Layers',
+		description:
+			'The user layers to give to Companion, for example 1-4, 9. Their buttons are switched to MIDI CC mode, and their names and colours are overwritten. ' +
+			'Other layers keep their own custom controls.',
+		default: DEFAULT_LAYERS,
+		isVisibleExpression: IS_NOT_COMPACT,
+	},
+	{
+		id: 'compactViewsInfo',
 		type: 'static-text',
-		label: 'Layers to use',
+		label: 'Views to use',
 		value:
-			'Tick the layers to give to Companion. Their buttons are switched to MIDI CC mode, and their names and colours are overwritten. ' +
-			'Layers that are not ticked keep their own custom controls.',
+			'Tick the views to give to Companion. Their buttons are switched to MIDI CC mode, and their names and colours are overwritten. ' +
+			'Views that are not ticked keep their own custom controls.',
+		isVisibleExpression: IS_COMPACT,
 	},
 	...VIEW_CHECKBOXES.map(
 		(c): SomeCompanionInputField => ({
@@ -99,7 +109,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 			type: 'checkbox',
 			label: c.label,
 			default: false,
-			isVisibleExpression: c.compact ? IS_COMPACT : IS_NOT_COMPACT,
+			isVisibleExpression: IS_COMPACT,
 		}),
 	),
 	{
@@ -107,7 +117,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		type: 'number',
 		label: 'Companion page of the first layer',
 		description:
-			'The surface follows the layer selected on the WING: the first ticked layer goes on this page, the next ticked layer on the page after, and so on. ' +
+			'The surface follows the layer selected on the WING: the lowest layer used goes on this page, the next one on the page after, and so on (on a Compact: User, DCA, Main/Matrix). ' +
 			'Allow page changes for the surface in Companion so it can follow.',
 		default: DEFAULT_CONNECTION_CONFIG.startPage,
 		min: 1,
@@ -168,6 +178,43 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	},
 ]
 
+const LAYER_COUNT = 16
+
+/**
+ * Read a typed layer list such as `1-4, 9`: layers 1–16 and `a-b` ranges, separated by commas or spaces.
+ * The layers come back sorted, without duplicates; the parts that are not valid are returned as typed.
+ */
+export function parseLayerList(text: string): { layers: string[]; ignored: string[] } {
+	const layers = new Set<number>()
+	const ignored: string[] = []
+	const layer = (part: string) => {
+		const n = /^\d+$/.test(part) ? Number(part) : NaN
+		return n >= 1 && n <= LAYER_COUNT ? n : null
+	}
+	const parts = text
+		.replace(/\s*-\s*/g, '-')
+		.split(/[\s,]+/)
+		.filter((p) => p !== '')
+	for (const part of parts) {
+		const [from, to, ...rest] = part.split('-').map(layer)
+		if (part.includes('-')) {
+			if (from === null || to === undefined || to === null || rest.length > 0 || from > to) {
+				ignored.push(part)
+				continue
+			}
+			for (let n = from; n <= to; n++) layers.add(n)
+		} else if (from !== null) {
+			layers.add(from)
+		} else {
+			ignored.push(part)
+		}
+	}
+	return {
+		layers: [...layers].sort((a, b) => a - b).map(String),
+		ignored,
+	}
+}
+
 /** Read a stored config, falling back to the defaults for anything missing or invalid. */
 export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	const d = DEFAULT_CONNECTION_CONFIG
@@ -176,12 +223,17 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		return Number.isInteger(n) && n >= min && n <= max ? n : fallback
 	}
 	const model = WING_MODELS.includes(raw.model as WingModel) ? (raw.model as WingModel) : d.model
+	const typed =
+		model === 'compact'
+			? { layers: VIEW_CHECKBOXES.filter((c) => raw[c.id] === true).map((c) => c.view), ignored: [] }
+			: parseLayerList(typeof raw.layers === 'string' ? raw.layers : DEFAULT_LAYERS)
 	return {
 		model,
 		address: typeof raw.address === 'string' ? raw.address.trim() : d.address,
 		oscPort: int(raw.oscPort, d.oscPort, 1, 65535),
 		nativePort: int(raw.nativePort, d.nativePort, 1, 65535),
-		views: VIEW_CHECKBOXES.filter((c) => c.compact === (model === 'compact') && raw[c.id] === true).map((c) => c.view),
+		views: typed.layers,
+		ignoredLayers: typed.ignored,
 		startPage: int(raw.startPage, d.startPage, 1, 999),
 		compactGrid: COMPACT_GRIDS.some((g) => g.id === raw.compactGrid) ? (raw.compactGrid as CompactGrid) : d.compactGrid,
 		eventSource: raw.eventSource === 'native' ? 'native' : 'osc-subscription',

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { SurfaceContext } from '@companion-surface/base'
 import { WingConsole } from '../console.js'
-import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
+import { DEFAULT_CONNECTION_CONFIG, parseConnectionConfig } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import { createGrid } from '../grid.js'
 import { WingSurface } from '../surface.js'
@@ -33,7 +33,7 @@ function fakeContext() {
 	return { context, calls }
 }
 
-describe('WingSurface on a fake full WING, layers 2 and 5 ticked, on pages 20-21', () => {
+describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21', () => {
 	let wing: FakeWing
 	let console_: WingConsole
 	let surface: WingSurface
@@ -72,7 +72,7 @@ describe('WingSurface on a fake full WING, layers 2 and 5 ticked, on pages 20-21
 		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'Layer 2')
 		expect(wing.setsTo('/$ctl/user/2/1/bu/name')).toEqual(['Layer 2'])
 
-		// The engineer selects layer 5, the next ticked layer: one page forward, and its known labels are written
+		// The engineer selects layer 5, the next chosen layer: one page forward, and its known labels are written
 		await surface.draw(signal, { controlId: 'enc-4', pageNumber: 21, text: 'Gain', pressed: false })
 		calls.length = 0
 		wing.consoleSet('/$ctl/user/sel', 5)
@@ -89,5 +89,46 @@ describe('WingSurface on a fake full WING, layers 2 and 5 ticked, on pages 20-21
 		wing.release('/$ctl/user/2/3/bd')
 		await waitFor(() => calls.includes('up bd-3'))
 		expect(calls.filter((c) => !c.startsWith('page'))).toEqual(['down bd-3', 'rotate enc-1 2', 'up bd-3'])
+	})
+})
+
+describe('WingSurface on a fake full WING, layers typed as "9, 1-4" from page 10', () => {
+	it('puts the layers in number order on pages 10-14: layer 1 on page 10, layer 9 on page 14', async () => {
+		const wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '9' })
+		await wing.start()
+		const config = parseConnectionConfig({
+			model: 'full',
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			layers: '9, 1-4',
+			startPage: 10,
+		})
+		const console_ = new WingConsole(config, (_config, client) => new OscSubscriptionSource(client))
+		let ready = false
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		const fake = fakeContext()
+		const surface = new WingSurface('wing-test', 'WING', console_, createGrid('full', '8x2'), fake.context)
+		const signal = new AbortController().signal
+		const pageCalls = () => fake.calls.filter((c) => c.startsWith('page'))
+		try {
+			await waitFor(() => ready)
+			expect(console_.views.map((v) => v.id)).toEqual(['1', '2', '3', '4', '9'])
+			await surface.init()
+
+			// Layer 9 is shown: from page 10 to page 14
+			await surface.draw(signal, { controlId: 'bu-1', pageNumber: 10, text: '', pressed: false })
+			expect(pageCalls()).toEqual(['page+', 'page+', 'page+', 'page+'])
+
+			// Layer 1 is selected: back to page 10
+			fake.calls.length = 0
+			wing.consoleSet('/$ctl/user/sel', 1)
+			await waitFor(() => pageCalls().length === 4)
+			expect(pageCalls()).toEqual(['page-', 'page-', 'page-', 'page-'])
+		} finally {
+			await surface.close()
+			await console_.stop()
+			wing.stop()
+		}
 	})
 })
