@@ -60,25 +60,25 @@ on a WING or WING Rack (console checks C10 and C11).
 
 ### WING Compact
 
-The 16 buttons are two vertical sets of 8. In **USER** mode, the left set is U1/1 … U1/4 then U2/1 … U2/4 from top
-to bottom, and the right set is U3 and U4 the same way. Choose the Companion grid with **Button grid** (shown when
-**Console** is WING Compact):
+The 16 buttons are two vertical sets of 8. In **USER** mode, the buttons of a bank are numbered left to right,
+then top to bottom, so each bank fills two rows across both sets: U1 is the top two rows, U2 the next two, and so
+on. Choose the Companion grid with **Button grid** (shown when **Console** is WING Compact):
 
 ```
 On the console      8 wide × 2 high (default)
  left    right
- U1/1    U3/1        row 0: U1/1 U1/2 U1/3 U1/4 U2/1 U2/2 U2/3 U2/4
- U1/2    U3/2        row 1: U3/1 U3/2 U3/3 U3/4 U4/1 U4/2 U4/3 U4/4
- U1/3    U3/3
- U1/4    U3/4       4 × 4                 2 wide × 8 high
- U2/1    U4/1        row 0: U1/1 … U1/4    as on the console:
- U2/2    U4/2        row 1: U2/1 … U2/4    column 0 = left set,
- U2/3    U4/3        row 2: U3/1 … U3/4    column 1 = right set
- U2/4    U4/4        row 3: U4/1 … U4/4
+ U1/1    U1/2        row 0: U1/1 U1/2 U1/3 U1/4 U2/1 U2/2 U2/3 U2/4
+ U1/3    U1/4        row 1: U3/1 U3/2 U3/3 U3/4 U4/1 U4/2 U4/3 U4/4
+ U2/1    U2/2
+ U2/3    U2/4       4 × 4                 2 wide × 8 high
+ U3/1    U3/2        row 0: U1/1 … U1/4    as on the console:
+ U3/3    U3/4        row 1: U2/1 … U2/4    column 0 = left set,
+ U4/1    U4/2        row 2: U3/1 … U3/4    column 1 = right set
+ U4/3    U4/4        row 3: U4/1 … U4/4
 ```
 
 - **DCA** mode: D1 … D4 sit where U1 … U4 sit.
-- **MAIN** mode: MM uses only the top 4 buttons of the left set (where U1 sits).
+- **MAIN** mode: MM uses only the top two rows (where U1 sits).
 
 Which bank sits on which Compact button is an assumption that has not been checked on a console yet (console
 check C3).
