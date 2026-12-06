@@ -89,11 +89,14 @@ function wrap(page: number, range: PageRange): number {
 	return range.wrap === false && last !== null ? last : range.first
 }
 
-/** The page one step from `page` within the range, wrapping at its limits unless it stops there (as a page button goes). */
+/**
+ * The page one step from `page` within the range, wrapping at its limits unless it stops there (as a page button goes).
+ * A step never goes home: only a hold does (see `holdPage`).
+ */
 export function stepPage(page: number, forward: boolean, range: PageRange): number {
 	if (range.home !== undefined) {
 		if (page === range.home) return forward ? entryPage(range) : page
-		if (!forward && page === entryPage(range)) return range.home
+		return stepPage(page, forward, { ...range, home: undefined })
 	}
 	if (!range.wingPage) return wrap(page + (forward ? 1 : -1), range)
 	const last = lastPage(range)
@@ -110,10 +113,14 @@ function entryPage(range: PageRange): number {
 
 /**
  * Where holding a page button goes from `page`, the page the press started on, or null if the hold does nothing.
- * Never wraps: back stops at home, the WING page or the first page (the first of these the range has), forward at
- * the last page.
+ * Never wraps: back stops at the WING page or the first page, forward at the last page. Holding back on the WING
+ * page (or the first page, without one) goes home, whatever the hold setting.
  */
 export function holdPage(page: number, forward: boolean, range: PageRange): number | null {
+	if (!forward && range.home !== undefined) {
+		if (page === entryPage(range)) return range.home
+		if (page !== range.home) return holdPage(page, forward, { ...range, home: undefined })
+	}
 	const hold = range.hold ?? 'none'
 	if (hold === 'none') return null
 	const last = lastPage(range)

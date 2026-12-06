@@ -579,7 +579,7 @@ describe('PageFollower', () => {
 		describe('with a home page', () => {
 			const user: PageRange = { first: 21, last: 25, wrap: false, wingPage: true, home: 10 }
 
-			it('starts at home when told to, and pages from home onto the WING page and back', () => {
+			it('starts at home when told to, and pages from home onto the WING page, but not back home', () => {
 				const { follower, landed } = setupRanges(() => user)
 				follower.onDraw(7)
 				follower.goTo(10, 0)
@@ -589,6 +589,8 @@ describe('PageFollower', () => {
 				follower.step(true)
 				expect(follower.shownPage).toBe(WING_PAGE)
 				follower.step(false)
+				expect(follower.shownPage).toBe(WING_PAGE)
+				follower.goTo(10)
 				expect(follower.shownPage).toBe(10)
 			})
 
@@ -753,37 +755,66 @@ describe('isUsedDisplay', () => {
 
 describe('page buttons with a home page before the first page', () => {
 	const act = { first: 21, last: 25, wrap: false, home: 10, act: 2 }
+	const withWing = { ...act, wingPage: true }
 
-	it('goes home from the first page, even without wrapping, and back into the act from home', () => {
-		expect(stepPage(21, false, act)).toBe(10)
-		expect(pageButtonDisplay(false, 21, act)).toEqual({ text: '< HOME', goes: true })
-		expect(pageButtonDisplay(true, 10, act)).toEqual({ text: 'ACT 2 >', goes: true })
-		expect(pageButtonDisplay(false, 10, act)).toEqual({ text: '', goes: false })
-		expect(pageButtonDisplay(false, 22, act)).toEqual({ text: '< PAGE 1', goes: true })
+	it('never steps home: back from the WING page stays, or wraps round to the last page', () => {
+		expect(stepPage(21, false, withWing)).toBe(WING_PAGE)
+		expect(stepPage(WING_PAGE, false, withWing)).toBe(WING_PAGE)
+		expect(stepPage(WING_PAGE, false, { ...withWing, wrap: true })).toBe(25)
+		expect(stepPage(10, true, withWing)).toBe(WING_PAGE)
 	})
 
-	it('goes home from the WING page, not round to the last page', () => {
-		const withWing = { ...act, wrap: true, wingPage: true }
+	it('without the WING page, back from the first page stays, or wraps round to the last page', () => {
+		expect(stepPage(21, false, act)).toBe(21)
+		expect(stepPage(21, false, { ...act, wrap: true })).toBe(25)
+		expect(stepPage(10, true, act)).toBe(21)
+	})
+
+	it('does not step onto a home page just before the first page', () => {
+		expect(stepPage(21, false, { ...act, home: 20 })).toBe(21)
+		expect(stepPage(21, false, { ...act, home: 20, wrap: true })).toBe(25)
+	})
+
+	it('labels back HOLD HOME where holding it goes home, and names the act on home', () => {
+		expect(pageButtonDisplay(false, WING_PAGE, withWing)).toEqual({ text: 'HOLD HOME', goes: true })
+		expect(pageButtonDisplay(false, WING_PAGE, { ...withWing, wrap: true })).toEqual({ text: 'HOLD HOME', goes: true })
 		expect(pageButtonDisplay(false, 21, withWing)).toEqual({ text: '< WING', goes: true })
-		expect(pageButtonDisplay(false, WING_PAGE, withWing)).toEqual({ text: '< HOME', goes: true })
-		expect(pageButtonDisplay(true, 25, withWing)).toEqual({ text: 'WING >', goes: true })
+		expect(pageButtonDisplay(false, 21, act)).toEqual({ text: 'HOLD HOME', goes: true })
+		expect(pageButtonDisplay(false, 22, act)).toEqual({ text: '< PAGE 1', goes: true })
+		expect(pageButtonDisplay(true, 25, { ...withWing, wrap: true })).toEqual({ text: 'WING >', goes: true })
+		expect(pageButtonDisplay(true, 10, act)).toEqual({ text: 'ACT 2 >', goes: true })
+		expect(pageButtonDisplay(false, 10, act)).toEqual({ text: '', goes: false })
 	})
 
 	it('names User mode on home without acts', () => {
 		expect(pageButtonDisplay(true, 10, { first: 21, last: 25, home: 10 })).toEqual({ text: 'USER >', goes: true })
 	})
 
-	it('holds back to home, and forward from home as from before the first page', () => {
-		expect(holdPage(24, false, { ...act, hold: 'ends' })).toBe(10)
-		expect(holdPage(10, true, { ...act, hold: 'ends' })).toBe(25)
+	it('holds back home only from the WING page, whatever the hold setting', () => {
+		for (const hold of ['none', 'ends', { jump: 1 }, { jump: 5 }] as const) {
+			expect(holdPage(WING_PAGE, false, { ...withWing, hold })).toBe(10)
+		}
+	})
+
+	it('without the WING page, holds back home only from the first page', () => {
+		expect(holdPage(21, false, { ...act, hold: 'none' })).toBe(10)
+		expect(holdPage(21, false, { ...act, hold: { jump: 2 } })).toBe(10)
+	})
+
+	it('holds back elsewhere as without a home page, never home', () => {
+		expect(holdPage(24, false, { ...act, hold: 'ends' })).toBe(21)
+		expect(holdPage(24, false, { ...withWing, hold: 'ends' })).toBe(WING_PAGE)
 		expect(holdPage(24, false, { ...act, hold: { jump: 2 } })).toBe(22)
-		expect(holdPage(22, false, { ...act, hold: { jump: 2 } })).toBe(10)
+		expect(holdPage(22, false, { ...act, hold: { jump: 2 } })).toBe(21)
+		expect(holdPage(22, false, { ...withWing, hold: { jump: 5 } })).toBe(WING_PAGE)
+		expect(holdPage(21, false, { ...withWing, hold: { jump: 1 } })).toBe(WING_PAGE)
+		expect(holdPage(24, false, { ...act, hold: 'none' })).toBeNull()
+	})
+
+	it('holds forward from home as from before the first page', () => {
+		expect(holdPage(10, true, { ...act, hold: 'ends' })).toBe(25)
 		expect(holdPage(10, true, { ...act, hold: { jump: 2 } })).toBe(22)
-		const withWing = { ...act, wingPage: true, hold: { jump: 1 } }
-		expect(holdPage(10, true, withWing)).toBe(WING_PAGE)
-		expect(holdPage(21, false, withWing)).toBe(WING_PAGE)
-		expect(holdPage(WING_PAGE, false, withWing)).toBe(10)
-		expect(holdPage(WING_PAGE, false, { ...withWing, hold: 'ends' })).toBe(10)
+		expect(holdPage(10, true, { ...withWing, hold: { jump: 1 } })).toBe(WING_PAGE)
 	})
 })
 

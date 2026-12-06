@@ -1380,14 +1380,21 @@ describe('WingSurface on a fake WING Compact, User mode with acts 21-23 and 31-3
 		wing.stop()
 	})
 
-	it('starts at home, pages into the act and back home, and back from home to the page left', async () => {
+	const holdBack = async () => {
+		wing.press('/$ctl/user/U4/3/bu')
+		await waitFor(() => holds.size > 0)
+		fireHolds()
+		wing.release('/$ctl/user/U4/3/bu')
+	}
+
+	it('starts at home, pages into the act and home by holding back, and back from home to the page left', async () => {
 		await start()
 		await waitFor(() => companion.page === 10 && name('U1/1') === 'P10')
 		await waitFor(() => labels().join() === ',ACT 1 >')
 
 		// Forward from home: the act's WING page, then its pages, counted within the act
 		tap('U4/4')
-		await waitFor(() => labels().join() === '< HOME,PAGE 1 >')
+		await waitFor(() => labels().join() === 'HOLD HOME,PAGE 1 >')
 		await waitFor(() => companion.page === 21)
 		tap('U4/4')
 		await waitFor(() => labels().join() === '< WING,PAGE 2 >')
@@ -1410,12 +1417,17 @@ describe('WingSurface on a fake WING Compact, User mode with acts 21-23 and 31-3
 		await settle()
 		expect(companion.page).toBe(32)
 
-		// Back through the act's first page and its WING page to home, without Wrap around
+		// Back through the act's first page to its WING page; a short back there stays, without Wrap around
 		tap('U4/3')
 		await waitFor(() => companion.page === 31)
 		tap('U4/3')
-		await waitFor(() => labels().join() === '< HOME,PAGE 1 >')
+		await waitFor(() => labels().join() === 'HOLD HOME,PAGE 1 >')
+		await settle()
 		tap('U4/3')
+		await new Promise((r) => setTimeout(r, 100))
+		expect(labels().join()).toBe('HOLD HOME,PAGE 1 >')
+		expect(holds.size).toBe(0)
+		await holdBack()
 		await waitFor(() => companion.page === 10 && labels().join() === ',ACT 2 >')
 		// On home, back goes nowhere
 		await settle()
@@ -1435,29 +1447,42 @@ describe('WingSurface on a fake WING Compact, User mode with acts 21-23 and 31-3
 		await waitFor(() => companion.page === 50)
 	}, 15000)
 
-	it('holds back to home, and forward from home to the last page of the act', async () => {
+	it('holds back to the WING page, then home, and forward from home to the last page of the act', async () => {
 		await start({ compactHold: 'ends' })
 		await waitFor(() => companion.page === 10 && labels().join() === ',ACT 1 >')
 		wing.press('/$ctl/user/U4/4/bu')
-		await waitFor(() => labels().join() === '< HOME,PAGE 1 >')
+		await waitFor(() => labels().join() === 'HOLD HOME,PAGE 1 >')
 		fireHolds()
 		wing.release('/$ctl/user/U4/4/bu')
 		await waitFor(() => companion.page === 23 && labels().join() === '< PAGE 2,')
 		await settle()
-		wing.press('/$ctl/user/U4/3/bu')
-		await waitFor(() => companion.page === 22)
-		fireHolds()
-		wing.release('/$ctl/user/U4/3/bu')
+		await holdBack()
+		await waitFor(() => companion.page === 21 && labels().join() === 'HOLD HOME,PAGE 1 >')
+		await settle()
+		await holdBack()
 		await waitFor(() => companion.page === 10 && labels().join() === ',ACT 1 >')
+	}, 10000)
+
+	it('with Wrap around, a short back on the WING page goes to the last page, not home', async () => {
+		await start({ compactWrap: true })
+		await waitFor(() => companion.page === 10 && labels().join() === ',ACT 1 >')
+		tap('U4/4')
+		await waitFor(() => labels().join() === 'HOLD HOME,PAGE 1 >')
+		await settle()
+		tap('U4/3')
+		await waitFor(() => companion.page === 23 && labels().join() === '< PAGE 2,WING >')
 	}, 10000)
 
 	it('without acts, goes home from User mode and back to it', async () => {
 		await start({ acts: '', compactUserFirstPage: 1, compactUserLastPage: 3, compactWingPage: false })
 		await waitFor(() => companion.page === 10 && labels().join() === ',USER >')
 		tap('U4/4')
-		await waitFor(() => companion.page === 1 && labels().join() === '< HOME,PAGE 2 >')
+		await waitFor(() => companion.page === 1 && labels().join() === 'HOLD HOME,PAGE 2 >')
 		await settle()
 		tap('U4/3')
+		await new Promise((r) => setTimeout(r, 100))
+		expect(companion.page).toBe(1)
+		await holdBack()
 		await waitFor(() => companion.page === 10 && labels().join() === ',USER >')
 	}, 10000)
 })
