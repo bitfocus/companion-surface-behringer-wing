@@ -42,7 +42,7 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	compactPages: { U: { first: 1, last: null }, D: { first: 2, last: null }, MM: { first: 3, last: null } },
 	// 2 wide, as on the console: a Companion page then looks like the buttons in front of the engineer
 	compactGrid: '2x8',
-	compactPageButtons: 'bottom',
+	compactPageButtons: 'top',
 	eventSource: 'osc-subscription',
 	midiChannel: 16,
 	restoreOnClose: true,

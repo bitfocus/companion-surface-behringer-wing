@@ -336,6 +336,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 
 	it('flips pages with the bottom buttons, wrapping within the mode, and shows the page each goes to on its label', async () => {
 		const { wing, console_, surface, calls, cleanup } = await setup({
+			compactPageButtons: 'bottom',
 			compactUserFirstPage: 1,
 			compactUserLastPage: 3,
 			compactDca: true,

@@ -633,14 +633,18 @@ describe('parseConnectionConfig', () => {
 		])
 	})
 
-	it('uses the bottom page buttons and the 2 wide grid on a Compact by default, and drops a saved 4 × 4', () => {
+	it('uses the top page buttons and the 2 wide grid on a Compact by default, and drops a saved 4 × 4', () => {
 		const defaults = parseConnectionConfig({ model: 'compact' })
-		expect(defaults.compactPageButtons).toBe('bottom')
+		expect(defaults.compactPageButtons).toBe('top')
+		// Added by hand, discovered, and stored without the field (an earlier version): Top in each case
+		expect(defaultConnectionOptions().compactPageButtons).toBe('top')
+		const discovered = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
+		expect(discovered.config.compactPageButtons).toBe('top')
+		expect(parseConnectionConfig({ model: 'compact', compactPageButtons: 'bottom' }).compactPageButtons).toBe('bottom')
 		expect(defaults.compactGrid).toBe('2x8')
 		expect(parseConnectionConfig({ model: 'compact', compactGrid: '4x4' }).compactGrid).toBe('2x8')
-		expect(parseConnectionConfig({ model: 'compact', compactPageButtons: 'top' }).compactPageButtons).toBe('top')
 		expect(parseConnectionConfig({ model: 'compact', compactPageButtons: 'none' }).compactPageButtons).toBe('none')
-		expect(parseConnectionConfig({ model: 'compact', compactPageButtons: 'left' }).compactPageButtons).toBe('bottom')
+		expect(parseConnectionConfig({ model: 'compact', compactPageButtons: 'left' }).compactPageButtons).toBe('top')
 		const grid = CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'compactGrid')
 		expect(grid?.type === 'dropdown' && grid.choices.map((c) => c.id)).toEqual(['2x8', '8x2'])
 	})
