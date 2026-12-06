@@ -1,22 +1,26 @@
 /** After stepping, trust our own target over draw reports for this long, while Companion catches up. */
 const SETTLE_MS = 1500
-/** If the surface is not on its page, try again at most this often (page changes may be allowed later). */
+/** If the surface is stuck off its page, try again at most this often (page changes may be allowed later). */
 const RETRY_MS = 5000
 /** While scanning, a page is drawn once no draw for it came for this long... */
 const SCAN_QUIET_MS = 250
 /** ...or this long after it first came, whichever is sooner. */
 const SCAN_MAX_MS = 2000
 
+/** The Companion pages a view may show. A one-page range locks the view to that page. */
+export interface PageRange {
+	first: number
+	/** null: no limit */
+	last: number | null
+}
+
 export interface PageFollowerOptions {
-	/** Read on every use, so a settings change applies at once */
-	startPage: () => number
+	/** The range of the n-th view. Read on every use, so a settings change applies at once */
+	rangeOf: (view: number) => PageRange
 	/** One step, as `SurfaceContext.changePage` */
 	changePage: (forward: boolean) => void
-	/**
-	 * How many pages from the start page to visit once at start, so Companion draws each of them (0: none). Read
-	 * once, at the first draw.
-	 */
-	scanPageCount?: () => number
+	/** The pages to visit once at start, in order, so Companion draws each of them. Read once, at the first draw. */
+	scanPages?: () => number[]
 	/** Called once if a step did not land, which means page changes are not allowed for the surface */
 	onStuck: () => void
 	/** Called when the start scan has visited every page */
@@ -46,13 +50,27 @@ function defaultSetTimer(fn: () => void, ms: number): () => void {
 	return () => clearTimeout(timer)
 }
 
+function inRange(page: number, range: PageRange): boolean {
+	return page >= range.first && (range.last === null || page <= Math.max(range.first, range.last))
+}
+
+/** Past the last page is the first; before the first is the last (or the first, without a limit). */
+function wrap(page: number, range: PageRange): number {
+	if (inRange(page, range)) return page
+	if (page < range.first) return range.last === null ? range.first : Math.max(range.first, range.last)
+	return range.first
+}
+
 /**
- * Keeps the surface on the page of the view the WING shows: view n goes on page (startPage + n).
+ * Keeps the surface on a page of the view the WING shows. Each view has a range of pages (see `PageRange`):
+ * a WING or Rack layer has one page, a Compact mode may have several. Switching view goes to the view's last
+ * used page (its first page after a start); a page change made in Companion sticks while it is inside the range
+ * and wraps at its limits.
  *
  * The surface API can only step pages (`changePage`), and the host ignores that unless the user allowed page
  * changes for the surface. The current page is learned from `pageNumber` in draw calls.
  *
- * At start it can first visit a range of pages once (`scanPageCount`), so Companion draws every view's page
+ * At start it can first visit some pages once (`scanPages`), so Companion draws every view's page
  * before it is shown. A page counts as visited when its draws stop coming.
  */
 export class PageFollower {
@@ -62,6 +80,8 @@ export class PageFollower {
 	#scan: Scan | undefined
 	#reportedPage: number | undefined
 	#view: number | null = null
+	/** The last used page of each view */
+	readonly #lastUsed = new Map<number, number>()
 	#target: number | undefined
 	#steppedAt = -Infinity
 	#warned = false
@@ -80,7 +100,10 @@ export class PageFollower {
 
 	/** The page the active view belongs on, or undefined if the console shows a view that is not used. */
 	get targetPage(): number | undefined {
-		return this.#view === null ? undefined : this.#options.startPage() + this.#view
+		if (this.#view === null) return undefined
+		const range = this.#options.rangeOf(this.#view)
+		const used = this.#lastUsed.get(this.#view)
+		return used !== undefined && inRange(used, range) ? used : range.first
 	}
 
 	/**
@@ -110,10 +133,8 @@ export class PageFollower {
 			this.#onScanDraw(this.#scan, page)
 			return
 		}
-		const scanPageCount = first ? (this.#options.scanPageCount?.() ?? 0) : 0
-		if (scanPageCount > 0) {
-			const start = this.#options.startPage()
-			const pages = Array.from({ length: scanPageCount }, (_, i) => start + i)
+		const pages = first ? (this.#options.scanPages?.() ?? []) : []
+		if (pages.length > 0) {
 			this.#scan = { pages, origin: page, index: 0, from: page, landedAt: undefined, cancelTimer: undefined }
 			this.#scanStep(this.#scan)
 			return
@@ -127,11 +148,27 @@ export class PageFollower {
 			this.#target = undefined
 		}
 		if (page === this.targetPage) this.#warned = false
-		const offTarget = this.targetPage !== undefined && page !== this.targetPage && !this.#settling()
-		if (first || (offTarget && this.#now() - this.#steppedAt > RETRY_MS)) this.#align()
+		if (first || this.#settling() || this.#view === null || page === this.targetPage) {
+			if (first) this.#align()
+			return
+		}
+
+		// Companion changed the page: keep it inside the view's range
+		const range = this.#options.rangeOf(this.#view)
+		if (!this.#warned) this.#lastUsed.set(this.#view, wrap(page, range))
+		if (inRange(page, range)) return
+		if (!this.#warned || this.#now() - this.#steppedAt > RETRY_MS) this.#align()
 	}
 
-	/** Call when the start page changes. A scan still going is given up. */
+	/** Go to the next or previous page of the active view's range, wrapping at its limits. */
+	step(forward: boolean): void {
+		const target = this.targetPage
+		if (this.#view === null || target === undefined) return
+		this.#lastUsed.set(this.#view, wrap(target + (forward ? 1 : -1), this.#options.rangeOf(this.#view)))
+		this.#align()
+	}
+
+	/** Call when the page ranges change. A scan still going is given up. */
 	realign(): void {
 		if (this.#scan) this.#endScan(this.#scan)
 		this.#align()
@@ -194,6 +231,7 @@ export class PageFollower {
 	#align(): void {
 		const target = this.targetPage
 		if (target === undefined) return
+		if (this.#view !== null) this.#lastUsed.set(this.#view, target)
 		// While a step is settling, the draws report intermediate pages: count from where we sent it
 		const from = this.#settling() ? this.#target : this.#reportedPage
 		if (from === undefined) return

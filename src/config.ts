@@ -3,6 +3,7 @@ import { modelDisplayName, WING_MODELS, WING_NATIVE_PORT, WING_OSC_PORT, type Wi
 import type { ControlEventSourceKind } from './events/source.js'
 import { COMPACT_GRIDS, type CompactGrid } from './wing/compact.js'
 import { viewsForModel } from './wing/banks.js'
+import type { PageRange } from './page-follower.js'
 
 /** Settings of one remote connection to a console. */
 export interface ConnectionConfig {
@@ -18,8 +19,10 @@ export interface ConnectionConfig {
 	views: string[]
 	/** The parts of the typed layer list that are not a layer or a range of layers, as typed; skipped */
 	ignoredLayers: string[]
-	/** The Companion page of the first view; the n-th view goes on page (startPage + n - 1) */
+	/** WING and Rack: the Companion page of the first view; the n-th view goes on page (startPage + n - 1) */
 	startPage: number
+	/** Compact: the pages of each mode, by view id (`U`, `D`, `MM`), whether it is used or not */
+	compactPages: Record<string, PageRange>
 	compactGrid: CompactGrid
 	eventSource: ControlEventSourceKind
 	midiChannel: number
@@ -34,29 +37,37 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	views: ['1'],
 	ignoredLayers: [],
 	startPage: 1,
+	compactPages: { U: { first: 1, last: null }, D: { first: 2, last: null }, MM: { first: 3, last: null } },
 	compactGrid: '8x2',
 	eventSource: 'osc-subscription',
 	midiChannel: 16,
 	restoreOnClose: true,
 }
 
-/** A Compact view checkbox */
+/** A Compact mode's checkbox and page range fields */
 interface ViewCheckbox {
 	/** The config field id, kept stable because saved connections use it */
 	id: string
 	view: string
-	label: string
+	/** The mode's name, as on the WING */
+	name: string
+	/** Only User mode is used by default */
+	default: boolean
 }
 
-/** The field ids of the Compact's views, by view id */
+/** The field ids of the Compact's modes, by view id */
 const COMPACT_CHECKBOX_IDS: Record<string, string> = { U: 'compactUser', D: 'compactDca', MM: 'compactMain' }
 
-/** One checkbox per Compact view, in view order. WING and WING Rack type their layers in the Layers field. */
-const VIEW_CHECKBOXES: readonly ViewCheckbox[] = viewsForModel('compact').map((v) => {
-	const banks = v.banks.map((b) => b.id)
-	const range = banks.length > 1 ? `${banks[0]}–${banks[banks.length - 1]}` : banks[0]
-	return { id: COMPACT_CHECKBOX_IDS[v.id], view: v.id, label: `${v.label} (${range})` }
-})
+/** One checkbox per Compact mode, in view order. WING and WING Rack type their layers in the Layers field. */
+const VIEW_CHECKBOXES: readonly ViewCheckbox[] = viewsForModel('compact').map((v) => ({
+	id: COMPACT_CHECKBOX_IDS[v.id],
+	view: v.id,
+	name: v.label,
+	default: v.id === 'U',
+}))
+
+const firstPageId = (c: ViewCheckbox) => `${c.id}FirstPage`
+const lastPageId = (c: ViewCheckbox) => `${c.id}LastPage`
 
 /** The typed layer list of a new WING or WING Rack connection */
 export const DEFAULT_LAYERS = '1'
@@ -64,6 +75,12 @@ export const DEFAULT_LAYERS = '1'
 /** The config that chooses only the first view of a console type, for a newly discovered console. */
 export function firstViewChosen(model: WingModel): OptionsObject {
 	return model === 'compact' ? { [VIEW_CHECKBOXES[0].id]: true } : { layers: DEFAULT_LAYERS }
+}
+
+/** The pages the n-th used view may show: one page per WING or Rack layer, a range per Compact mode. */
+export function pageRangeOf(config: ConnectionConfig, view: number): PageRange {
+	if (config.model === 'compact') return config.compactPages[config.views[view]] ?? { first: 1, last: null }
+	return { first: config.startPage + view, last: config.startPage + view }
 }
 
 const IS_COMPACT = `$(options:model) == 'compact'`
@@ -98,31 +115,61 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	{
 		id: 'compactViewsInfo',
 		type: 'static-text',
-		label: 'Views to use',
+		label: 'Modes to use',
 		value:
-			'Tick the views to give to Companion. Their buttons are switched to MIDI CC mode, and their names and colours are overwritten. ' +
-			'Views that are not ticked keep their own custom controls.',
+			'Tick the modes to give to Companion. Their buttons are switched to MIDI CC mode, and their names and colours are overwritten. ' +
+			'Modes that are not ticked keep their own custom controls.',
 		isVisibleExpression: IS_COMPACT,
 	},
-	...VIEW_CHECKBOXES.map(
-		(c): SomeCompanionInputField => ({
-			id: c.id,
-			type: 'checkbox',
-			label: c.label,
-			default: false,
-			isVisibleExpression: IS_COMPACT,
-		}),
-	),
+	...VIEW_CHECKBOXES.flatMap((c): SomeCompanionInputField[] => {
+		const used = `${IS_COMPACT} && $(options:${c.id})`
+		const pages = DEFAULT_CONNECTION_CONFIG.compactPages[c.view]
+		return [
+			{
+				id: c.id,
+				type: 'checkbox',
+				label: `Use ${c.name} mode`,
+				default: c.default,
+				isVisibleExpression: IS_COMPACT,
+			},
+			{
+				id: firstPageId(c),
+				type: 'number',
+				label: 'First page',
+				tooltip:
+					`The Companion page the surface shows when the WING is switched to ${c.name} mode for the first time. ` +
+					`After that, switching to ${c.name} mode goes back to the page last used in it. ` +
+					'Allow page changes for the surface in Companion.',
+				default: pages.first,
+				min: 1,
+				max: 999,
+				isVisibleExpression: used,
+			},
+			{
+				id: lastPageId(c),
+				type: 'number',
+				label: 'Last page',
+				tooltip:
+					`The last Companion page of ${c.name} mode. Paging past it goes back to the first page, and before the first page to this one. ` +
+					'0: no limit.',
+				default: pages.last ?? 0,
+				min: 0,
+				max: 999,
+				isVisibleExpression: used,
+			},
+		]
+	}),
 	{
 		id: 'startPage',
 		type: 'number',
 		label: 'First page',
 		tooltip:
-			'The Companion page of the lowest layer used; the next layer goes on the page after, and so on (on a Compact: User, DCA, Main/Matrix). ' +
+			'The Companion page of the lowest layer used; the next layer goes on the page after, and so on. ' +
 			'The surface follows the layer selected on the WING, so allow page changes for the surface in Companion.',
 		default: DEFAULT_CONNECTION_CONFIG.startPage,
 		min: 1,
 		max: 999,
+		isVisibleExpression: IS_NOT_COMPACT,
 	},
 	{
 		id: 'compactGrid',
@@ -241,7 +288,7 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	const model = WING_MODELS.includes(raw.model as WingModel) ? (raw.model as WingModel) : d.model
 	const typed =
 		model === 'compact'
-			? { layers: VIEW_CHECKBOXES.filter((c) => raw[c.id] === true).map((c) => c.view), ignored: [] }
+			? { layers: VIEW_CHECKBOXES.filter((c) => (raw[c.id] ?? c.default) === true).map((c) => c.view), ignored: [] }
 			: parseLayerList(typeof raw.layers === 'string' ? raw.layers : DEFAULT_LAYERS)
 	return {
 		model,
@@ -251,6 +298,13 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		views: typed.layers,
 		ignoredLayers: typed.ignored,
 		startPage: int(raw.startPage, d.startPage, 1, 999),
+		compactPages: Object.fromEntries(
+			VIEW_CHECKBOXES.map((c) => {
+				const pages = d.compactPages[c.view]
+				const last = int(raw[lastPageId(c)], pages.last ?? 0, 0, 999)
+				return [c.view, { first: int(raw[firstPageId(c)], pages.first, 1, 999), last: last === 0 ? null : last }]
+			}),
+		),
 		compactGrid: COMPACT_GRIDS.some((g) => g.id === raw.compactGrid) ? (raw.compactGrid as CompactGrid) : d.compactGrid,
 		eventSource: raw.eventSource === 'native' ? 'native' : 'osc-subscription',
 		midiChannel: int(raw.midiChannel, d.midiChannel, 1, 16),

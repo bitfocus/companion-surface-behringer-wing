@@ -11,11 +11,11 @@ import type { View } from './wing/banks.js'
 import type { ControlInput } from './events/decoder.js'
 import type { SurfaceGrid } from './grid.js'
 import { PageFollower } from './page-follower.js'
-import { DEFAULT_SURFACE_CONFIG, parseSurfaceConfig, type SurfaceConfig } from './config.js'
+import { DEFAULT_SURFACE_CONFIG, pageRangeOf, parseSurfaceConfig, type SurfaceConfig } from './config.js'
 
 /**
  * One WING as a Companion surface. The grid shows whatever the console shows (a user layer, or the Compact's
- * 16 buttons in one mode), and the surface follows the console onto that view's Companion page.
+ * 16 buttons in one mode), and the surface follows the console onto that view's Companion pages (see PageFollower).
  */
 export class WingSurface implements SurfaceInstance {
 	readonly surfaceId: string
@@ -40,10 +40,11 @@ export class WingSurface implements SurfaceInstance {
 		this.#context = context
 		this.#logger = createModuleLogger(`Surface/${surfaceId}`)
 		this.#pages = new PageFollower({
-			startPage: () => wing.config.startPage,
+			rangeOf: (view) => pageRangeOf(wing.config, view),
 			// WING and Rack take a control over only once its page is drawn, so draw every layer's page at start.
 			// The Compact takes everything over at connect.
-			scanPageCount: () => (wing.config.model === 'compact' ? 0 : wing.views.length),
+			scanPages: () =>
+				wing.config.model === 'compact' ? [] : wing.views.map((_, view) => pageRangeOf(wing.config, view).first),
 			changePage: (forward) => this.#context.changePage(forward),
 			onStuck: () => {
 				this.#logger.warn(
@@ -129,10 +130,9 @@ export class WingSurface implements SurfaceInstance {
 	 * without writing labels or colours. Switching to them then needs no takeover.
 	 */
 	#takeOverUnshown(): void {
-		const startPage = this.#console.config.startPage
 		this.#console.views.forEach((view, index) => {
 			if (index === this.#console.activeView) return
-			for (const [controlId, display] of this.#drawn.get(startPage + index) ?? []) {
+			for (const [controlId, display] of this.#drawn.get(pageRangeOf(this.#console.config, index).first) ?? []) {
 				this.#drawOn(view, controlId, display, { names: false, colors: false })
 			}
 		})
