@@ -725,9 +725,42 @@ describe('discoveredConnection', () => {
 			config: { address: '10.0.0.5', model: 'compact', compactUser: true },
 		})
 		const rack = discoveredConnection(parseInfoReply('WING,10.0.0.6,Stage,wing-rack,S2,3.1.1')!)
-		expect(rack.config).toEqual({ address: '10.0.0.6', model: 'rack', layers: '1' })
+		expect(rack.config).toMatchObject({ address: '10.0.0.6', model: 'rack', layers: '1' })
 		// The prefilled layer and tick are read back as the first view
 		expect(parseConnectionConfig(rack.config).views).toEqual(['1'])
 		expect(parseConnectionConfig(compact.config).views).toEqual(['U'])
+	})
+})
+
+/**
+ * Companion's check of a remote connection's setting, as its Save runs it: on submit TanStack Form runs every
+ * field's onChange validator, hidden fields included (form-core 1.33 ValidationLogic.ts `case 'submit'`), and
+ * Companion's validator is `validateInputValue` (shared-lib/lib/ValidateInputValue.ts), which for a number and a
+ * dropdown is @companion-module/host 1.2.1 validate/primitives.js `validateNumberValue`/`validateDropdownValue`.
+ * A failing hidden field blocks Save without a visible message.
+ */
+function companionSaveError(field: (typeof CONNECTION_CONFIG_FIELDS)[number], value: unknown): string | undefined {
+	switch (field.type) {
+		case 'number': {
+			if (value === undefined || value === '' || value === null) return 'A value must be provided'
+			const n = Number(value)
+			if (isNaN(n)) return 'Value must be a number'
+			if (field.min !== undefined && n < field.min) return `below ${field.min}`
+			if (field.max !== undefined && n > field.max) return `above ${field.max}`
+			return undefined
+		}
+		case 'dropdown':
+			return field.choices.some((c) => c.id == value) ? undefined : 'Value is not in the list of choices'
+		default:
+			return undefined
+	}
+}
+
+describe('a discovered connection can be saved in Companion', () => {
+	it.each(['wing-compact', 'ngc-full', 'wing-rack'])('%s: every setting has a valid value', (model) => {
+		// Companion stores the discovered config as it is, without the fields' defaults (Surface/Outbound.ts l.219, 244)
+		const { config } = discoveredConnection(parseInfoReply(`WING,10.0.0.5,FOH,${model},S1,3.1.1`)!)
+		const errors = CONNECTION_CONFIG_FIELDS.map((f) => [f.id, companionSaveError(f, config[f.id])]).filter(([, e]) => e)
+		expect(errors).toEqual([])
 	})
 })

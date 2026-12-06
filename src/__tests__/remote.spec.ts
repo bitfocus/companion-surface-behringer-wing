@@ -1,0 +1,154 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type {
+	DetectionSurfaceInfo,
+	OptionsObject,
+	SurfaceContext,
+	SurfaceInstance,
+	SurfaceSchemaLayoutDefinition,
+} from '@companion-surface/base'
+import WingPlugin from '../main.js'
+import type { WingSurfaceInfo } from '../remote.js'
+import { fakeInitialValues, FakeWing } from './fake-wing.js'
+
+async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
+	const start = performance.now()
+	while (!check()) {
+		if (performance.now() - start > timeout) throw new Error('Timed out')
+		await new Promise((r) => setTimeout(r, 10))
+	}
+}
+
+/**
+ * What Companion 5.1.3 does with a remote surface plugin, cut down to what decides whether a surface is open:
+ *
+ * - `@companion-surface/host` 1.4.2 `PluginWrapper` (dist/plugin.js): on `surfacesConnected` it asks the host
+ *   whether to open (`#offerOpenDevice`, l.137-160), refuses an id that is open in the plugin process (l.151),
+ *   marks it opening (l.170), calls `openSurface` and `init`, and the context's `disconnect` removes it and tells
+ *   the host (`#cleanupSurfaceById`, l.255-275; a disconnect while opening aborts the open, l.183).
+ * - Companion `Instance/Surface/ChildHandler.ts`: `shouldOpen` is false for an id that already has a panel
+ *   (l.497-505, and `Surface/Controller.ts` `#shouldOpenSurface` l.1745); a disconnect removes the panel
+ *   (l.470-485); an opened surface becomes a panel with the layout it reported (`#setupSurfacePanel`, l.407-441).
+ * - Saving a remote connection (`Surface/Outbound.ts` `saveConfig`, l.302-317) sends stop, then start, through
+ *   `#startStopConnections` (ChildHandler l.198-222), neither waiting for the other.
+ */
+class FakeCompanion {
+	/** Companion's panels, by surface id, with the layout each was opened with */
+	readonly panels = new Map<string, SurfaceSchemaLayoutDefinition>()
+	readonly #open = new Map<string, SurfaceInstance | null>()
+	readonly #closedWhileOpening = new Set<string>()
+	readonly log: string[] = []
+
+	constructor() {
+		WingPlugin.remote!.on('surfacesConnected', (infos) => {
+			for (const info of infos) this.#offer(info).catch((e) => this.log.push(`error ${e}`))
+		})
+	}
+
+	async #offer(info: DetectionSurfaceInfo<WingSurfaceInfo>): Promise<void> {
+		const id = info.surfaceId
+		// shouldOpenDiscoveredSurface is a round trip to Companion's main process
+		await new Promise((r) => setTimeout(r, 5))
+		if (this.panels.has(id) || this.#open.has(id)) {
+			this.log.push(`refused ${id}`)
+			WingPlugin.remote!.rejectSurface(info)
+			return
+		}
+		this.#open.set(id, null)
+		const context = {
+			disconnect: () => this.#cleanup(id),
+			changePage: () => undefined,
+			keyDownById: () => undefined,
+			keyUpById: () => undefined,
+			rotateById: () => undefined,
+		} as unknown as SurfaceContext
+		const opened = await WingPlugin.openSurface(id, info.pluginInfo, context)
+		await opened.surface.init()
+		if (this.#closedWhileOpening.delete(id)) {
+			this.#open.delete(id)
+			await opened.surface.close()
+			return
+		}
+		this.#open.set(id, opened.surface)
+		this.panels.set(id, opened.registerProps.surfaceLayout)
+		this.log.push(`opened ${id}`)
+	}
+
+	#cleanup(id: string): void {
+		const surface = this.#open.get(id)
+		if (surface === null) {
+			this.#closedWhileOpening.add(id)
+			return
+		}
+		if (!surface) return
+		this.#open.delete(id)
+		this.panels.delete(id)
+		this.log.push(`closed ${id}`)
+		surface.close().catch(() => undefined)
+	}
+
+	/** Saving the connection in Surfaces → Remote with a changed config */
+	async save(connectionId: string, config: OptionsObject): Promise<unknown> {
+		return Promise.all([
+			WingPlugin.remote!.stopConnections([connectionId]),
+			WingPlugin.remote!.startConnections([{ connectionId, config }]),
+		])
+	}
+}
+
+describe('saving a remote connection', () => {
+	let wing: FakeWing
+	let companion: FakeCompanion
+	let config: OptionsObject
+
+	beforeEach(async () => {
+		wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+		await wing.start()
+		companion = new FakeCompanion()
+		config = {
+			model: 'compact',
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			compactGrid: '2x8',
+			compactPageButtons: 'bottom',
+		}
+		await WingPlugin.remote!.startConnections([{ connectionId: 'c1', config }])
+		await waitFor(() => companion.panels.has('wing-S0001'))
+	})
+
+	afterEach(async () => {
+		await WingPlugin.remote!.stopConnections(['c1'])
+		WingPlugin.remote!.removeAllListeners('surfacesConnected')
+		wing.stop()
+	})
+
+	it('re-opens the surface with the new grid and page buttons', async () => {
+		const before = companion.panels.get('wing-S0001')
+		await companion.save('c1', { ...config, compactGrid: '8x2', compactPageButtons: 'top' })
+		await waitFor(
+			() => companion.panels.get('wing-S0001') !== undefined && companion.panels.get('wing-S0001') !== before,
+		)
+		expect(companion.panels.get('wing-S0001')).not.toEqual(before)
+	})
+
+	it('closes a surface whose connection stopped while Companion was opening it', async () => {
+		await WingPlugin.remote!.stopConnections(['c1'])
+		await waitFor(() => !companion.panels.has('wing-S0001'))
+		// Start, and save again as soon as the console is ready: Companion is still asking whether to open it
+		const ready = new Promise<void>((resolve) => WingPlugin.remote!.once('surfacesConnected', () => resolve()))
+		await WingPlugin.remote!.startConnections([{ connectionId: 'c1', config }])
+		await ready
+		await WingPlugin.remote!.stopConnections(['c1'])
+		await new Promise((r) => setTimeout(r, 100))
+		expect(companion.panels.has('wing-S0001')).toBe(false)
+		// So the next start opens the surface again
+		await WingPlugin.remote!.startConnections([{ connectionId: 'c1', config: { ...config, compactGrid: '8x2' } }])
+		await waitFor(() => companion.panels.has('wing-S0001'))
+	})
+
+	it('keeps the controls taken over after the restart', async () => {
+		await companion.save('c1', { ...config, compactGrid: '8x2' })
+		await waitFor(() => companion.log.filter((l) => l === 'opened wing-S0001').length === 2)
+		await new Promise((r) => setTimeout(r, 500))
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')
+	})
+})

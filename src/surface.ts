@@ -90,6 +90,12 @@ export class WingSurface implements SurfaceInstance {
 			this.#console.off('viewChanged', onView)
 			this.#console.off('configChanged', onConfig)
 		}
+		// Stopped while Companion was opening the surface: its 'lost' came before the listener, so close now, or the
+		// surface stays open in Companion and the restarted connection's surface (same id) is refused
+		if (this.#console.stopped) {
+			onLost()
+			return
+		}
 		this.#onViewChanged(this.#console.activeView)
 	}
 
