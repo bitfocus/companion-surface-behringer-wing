@@ -1397,6 +1397,21 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
 	}, 25000)
 
+	it('with labels and colours off, a drop during a warning leaves no COMPANION or red behind', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		const off = { names: false, colors: false }
+		console_.draw(layer1, 1, 'bu', go, off)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP')
+		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'COMPANION')
+		await dropAndReconnect()
+		console_.draw(layer1, 1, 'bu', go, off)
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('3')
+	}, 25000)
+
 	it('a control taken over while the console was unreachable gets its colour and LED back', async () => {
 		await connect()
 		const layer1 = views[0].banks[0]

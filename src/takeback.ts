@@ -72,6 +72,8 @@ const REPEAT_WINDOW = 2000
  * Companion's own label and colour are written from its draws instead.
  */
 interface WarningRestore {
+	bank: Bank
+	column: number
 	/** The controls that showed the warning */
 	parts: Set<ControlPart>
 	names: Partial<Record<ControlPart, string>>
@@ -233,10 +235,26 @@ export class TakeBacks {
 		return this.#warnings.endAll()
 	}
 
-	/** End every warning without writing anything: the connection was lost, or another console answered. */
+	/**
+	 * End every warning without writing anything: the connection was lost, or another console answered. What each
+	 * column is to show again is kept for `endStoppedWarnings`.
+	 */
 	stopWarnings(): void {
 		this.#warnings.stopAll()
-		this.#restores.clear()
+	}
+
+	/** Back on the same claims: write the ends of the warnings stopped while the console could not be reached. */
+	endStoppedWarnings(): void {
+		for (const { bank, column } of [...this.#restores.values()]) {
+			if (!this.#warnings.parts(bank, column)) this.endWarning(bank, column)
+		}
+	}
+
+	/** New claims: the warnings stopped before belong to the old ones. */
+	forgetStoppedWarnings(): void {
+		for (const [path, { bank, column }] of this.#restores) {
+			if (!this.#warnings.parts(bank, column)) this.#restores.delete(path)
+		}
 	}
 
 	flushLog(): void {
@@ -393,6 +411,8 @@ export class TakeBacks {
 		const running = this.#restores.get(path)
 		const written = host.written.get(path)
 		const restore: WarningRestore = {
+			bank,
+			column,
 			parts: new Set([...(running?.parts ?? []), ...warned]),
 			names: { ...running?.names },
 			col: running?.col,

@@ -412,6 +412,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		// reconnect; the rest follows Companion's draws
 		await (this.#takesOverControlByControl ? claims.claim(claims.taken) : claims.claim())
 		if (this.#stopped) return
+		if (resumed) this.#takeBacks.endStoppedWarnings()
+		else this.#takeBacks.forgetStoppedWarnings()
 		if (this.#takesOverControlByControl) this.#reconcile()
 		this.#startSource()
 		this.#onTakenChanged()
