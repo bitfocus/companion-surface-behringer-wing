@@ -7,6 +7,7 @@ import {
 	type SurfaceInstance,
 } from '@companion-surface/base'
 import type { PartDisplay, WingConsole } from './console.js'
+import type { View } from './wing/banks.js'
 import type { ControlInput } from './events/decoder.js'
 import type { PageButton, SurfaceGrid } from './grid.js'
 import { PageFollower, type PageRange } from './page-follower.js'
@@ -57,11 +58,18 @@ export class WingSurface implements SurfaceInstance {
 		this.#logger = createModuleLogger(`Surface/${surfaceId}`)
 		this.#pages = new PageFollower({
 			rangeOf: (view) => pageRangeOf(wing.config, view),
+			// WING and Rack take a control over only once its page is drawn, so draw every layer's page at start.
+			// The Compact takes everything over at connect.
+			scanPages: () =>
+				wing.config.model === 'compact' ? [] : wing.views.map((_, view) => pageRangeOf(wing.config, view).first),
 			changePage: (forward) => this.#context.changePage(forward),
-			onStuck: () =>
+			onStuck: () => {
 				this.#logger.warn(
 					'The surface could not change page. In Companion, open the surface settings and tick "Follows the layer selected on the WING".',
-				),
+				)
+				this.#writeKnown()
+			},
+			onScanned: () => this.#takeOverUnshown(),
 		})
 	}
 
@@ -88,6 +96,7 @@ export class WingSurface implements SurfaceInstance {
 	async close(): Promise<void> {
 		this.#detach?.()
 		this.#detach = undefined
+		this.#pages.close()
 	}
 
 	async updateConfig(config: Record<string, unknown>): Promise<void> {
@@ -124,8 +133,14 @@ export class WingSurface implements SurfaceInstance {
 
 	#onViewChanged(index: number | null): void {
 		this.#pages.onViewChanged(index)
-		// Write what is already known for the new view's page; Companion redraws it too once the page changes
-		// (or, if the surface cannot change page, what is on the page it is stuck on)
+		this.#writeKnown()
+	}
+
+	/**
+	 * Write what is already known for the shown view's page; Companion redraws it too once the page changes (or, if
+	 * the surface cannot change page, what is on the page it is stuck on).
+	 */
+	#writeKnown(): void {
 		if (this.#pages.targetPage === undefined) return
 		const known = this.#drawn.get(this.#pages.pageToShow)
 		for (const [controlId, display] of known ?? []) this.#write(controlId, display)
@@ -155,16 +170,35 @@ export class WingSurface implements SurfaceInstance {
 		return this.#grid.pageButtons.find((b) => b.bankIndex === bankIndex && b.column === column)
 	}
 
+	/**
+	 * After the start scan: take over the used controls of the views that are not shown, from their pages' draws,
+	 * without writing labels or colours. Switching to them then needs no takeover.
+	 */
+	#takeOverUnshown(): void {
+		this.#console.views.forEach((view, index) => {
+			if (index === this.#console.activeView) return
+			for (const [controlId, display] of this.#drawn.get(pageRangeOf(this.#console.config, index).first) ?? []) {
+				this.#drawOn(view, controlId, display, { names: false, colors: false })
+			}
+		})
+	}
+
 	#write(controlId: string, display: PartDisplay): void {
 		const index = this.#console.activeView
 		const view = index === null ? undefined : this.#console.views[index]
+		this.#drawOn(view, controlId, display, { names: this.#config.writeNames, colors: this.#config.writeColors })
+	}
+
+	#drawOn(
+		view: View | undefined,
+		controlId: string,
+		display: PartDisplay,
+		options: { names: boolean; colors: boolean },
+	): void {
 		const control = this.#grid.resolve(controlId)
 		const bank = control && view?.banks[control.bankIndex]
 		if (!control || !bank || !bank.parts.includes(control.part)) return
-		this.#console.draw(bank, control.column, control.part, display, {
-			names: this.#config.writeNames,
-			colors: this.#config.writeColors,
-		})
+		this.#console.draw(bank, control.column, control.part, display, options)
 	}
 
 	#onInput(input: ControlInput): void {

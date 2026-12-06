@@ -33,14 +33,70 @@ function fakeContext() {
 	return { context, calls }
 }
 
+type PageContent = Record<string, { text: string; color?: string }>
+
+/**
+ * Companion's side of a surface: it is on one page, and draws that page's buttons after every page change (only
+ * if page changes are allowed for the surface). Draws come a little later, as over the host's IPC.
+ */
+class FakeCompanion {
+	readonly calls: string[]
+	readonly pagesDrawn: number[] = []
+	readonly context: SurfaceContext
+	surface: WingSurface | undefined
+	page: number
+	readonly #pages: Record<number, PageContent>
+	readonly #signal = new AbortController().signal
+
+	constructor(page: number, pages: Record<number, PageContent>, canChangePage = true) {
+		this.page = page
+		this.#pages = pages
+		const fake = fakeContext()
+		this.calls = fake.calls
+		this.context = {
+			...fake.context,
+			changePage: (forward: boolean) => {
+				fake.context.changePage(forward)
+				if (!canChangePage) return
+				this.page += forward ? 1 : -1
+				const page = this.page
+				setTimeout(() => {
+					if (this.page === page) this.drawPage().catch(() => {})
+				}, 5)
+			},
+		}
+	}
+
+	/** Draw every button of the page the surface is on, as Companion does after a page change */
+	async drawPage(): Promise<void> {
+		const page = this.page
+		this.pagesDrawn.push(page)
+		for (const [controlId, button] of Object.entries(this.#pages[page] ?? {})) {
+			await this.surface?.draw(this.#signal, { controlId, pageNumber: page, pressed: false, ...button })
+		}
+	}
+}
+
+const STUCK_WARNING = 'Follows the layer selected on the WING'
+
 describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21', () => {
 	let wing: FakeWing
 	let console_: WingConsole
-	let surface: WingSurface
-	let calls: string[]
-	const signal = new AbortController().signal
+	let surface: WingSurface | undefined
+	const warnings: string[] = []
+	const global_ = globalThis as { SURFACE_LOGGER?: unknown }
+
+	const pages: Record<number, PageContent> = {
+		5: { 'bu-1': { text: 'Wrong page' } },
+		20: { 'bu-1': { text: 'Layer 2', color: '#ff0000' }, 'bu-2': { text: '', color: '#000000' } },
+		21: { 'bu-3': { text: 'Later', color: '#ff0000' }, 'enc-4': { text: 'Gain' }, 'bu-4': { text: '' } },
+	}
 
 	beforeEach(async () => {
+		warnings.length = 0
+		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
+			if (level === 'warn') warnings.push(message)
+		}
 		wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '2' })
 		await wing.start()
 		console_ = new WingConsole(
@@ -51,65 +107,85 @@ describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21
 		console_.on('ready', () => (ready = true))
 		console_.start()
 		await waitFor(() => ready)
+	})
 
-		const fake = fakeContext()
-		calls = fake.calls
+	afterEach(async () => {
+		await surface?.close()
+		surface = undefined
+		await console_.stop()
+		wing.stop()
+		delete global_.SURFACE_LOGGER
+	})
+
+	async function open(companion: FakeCompanion): Promise<string[]> {
 		surface = new WingSurface(
 			'wing-test',
 			'WING',
 			console_,
 			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
-			fake.context,
+			companion.context,
 		)
+		companion.surface = surface
 		await surface.init()
-	})
+		await companion.drawPage()
+		return companion.calls
+	}
 
-	afterEach(async () => {
-		await surface.close()
-		await console_.stop()
-		wing.stop()
-	})
+	/** Whether anything was set on a path that starts with `prefix` and ends with `suffix` */
+	const written = (prefix: string, suffix = '') =>
+		wing.received.some((m) => m.address.startsWith(prefix) && m.address.endsWith(suffix) && m.args.length > 0)
+	const modeSets = () => wing.received.filter((m) => m.address.endsWith('/mode') && m.args.length > 0).length
 
-	it('moves to the page of the shown layer, and only writes that page', async () => {
-		// Companion first draws the page the surface is on (5), with a different label
-		await surface.draw(signal, { controlId: 'bu-1', pageNumber: 5, text: 'Wrong page', pressed: false })
-		expect(calls.filter((c) => c.startsWith('page'))).toHaveLength(15) // 5 -> 20
-		await surface.draw(signal, { controlId: 'bu-1', pageNumber: 20, text: 'Layer 2', color: '#ff0000', pressed: false })
+	it("visits every layer's page once at start, then ends on the shown layer's page", async () => {
+		const companion = new FakeCompanion(5, pages)
+		await open(companion)
+		await waitFor(() => companion.pagesDrawn.filter((p) => p >= 20).length === 3)
+		expect(companion.pagesDrawn.filter((p) => p >= 20)).toEqual([20, 21, 20])
+		expect(companion.page).toBe(20)
 		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'Layer 2')
 		expect(wing.setsTo('/$ctl/user/2/1/bu/name')).toEqual(['Layer 2'])
-
-		// The engineer selects layer 5, the next chosen layer: one page forward, and its known labels are written
-		await surface.draw(signal, { controlId: 'enc-4', pageNumber: 21, text: 'Gain', pressed: false })
-		calls.length = 0
-		wing.consoleSet('/$ctl/user/sel', 5)
-		await waitFor(() => calls.includes('page+'))
-		await waitFor(() => wing.values.get('/$ctl/user/5/4/enc/name') === 'Gain')
-		expect(calls.filter((c) => c.startsWith('page'))).toEqual(['page+'])
 	})
 
-	it("takes over the shown layer's used buttons from its page's draws, and leaves the empty ones alone", async () => {
-		await surface.draw(signal, { controlId: 'bu-1', pageNumber: 20, text: 'Go', color: '#ff0000', pressed: false })
-		await surface.draw(signal, { controlId: 'bu-2', pageNumber: 20, text: '', color: '#000000', pressed: false })
-		// Layer 5's page is not shown, so its draw takes nothing over yet
-		await surface.draw(signal, { controlId: 'bu-3', pageNumber: 21, text: 'Later', color: '#ff0000', pressed: false })
+	it("takes over every layer's used controls during the scan, but writes only the shown layer's labels", async () => {
+		const companion = new FakeCompanion(5, pages)
+		await open(companion)
+		await waitFor(() => wing.values.get('/$ctl/user/5/3/bu/mode') === 'MIDICCP')
+		await waitFor(() => wing.values.get('/$ctl/user/5/4/enc/mode') === 'MIDICC')
 		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/mode') === 'MIDICCP')
-		await new Promise((r) => setTimeout(r, 100))
-		const written = (prefix: string) => wing.received.some((m) => m.address.startsWith(prefix) && m.args.length > 0)
+		await new Promise((r) => setTimeout(r, 300))
+		// Layer 5 is not shown: no labels, colours or LEDs written there
+		for (const suffix of ['/name', '/col', '/led']) expect(written('/$ctl/user/5/', suffix)).toBe(false)
+		// Empty controls stay the engineer's
 		expect(written('/$ctl/user/2/2/')).toBe(false)
-		expect(written('/$ctl/user/5/')).toBe(false)
+		expect(written('/$ctl/user/5/4/bu')).toBe(false)
 
-		// The engineer selects layer 5: its known draws take it over
+		// Switching to layer 5 needs no takeover: only its labels are written
+		const before = modeSets()
 		wing.consoleSet('/$ctl/user/sel', 5)
 		await waitFor(() => wing.values.get('/$ctl/user/5/3/bu/name') === 'Later')
-		expect(wing.values.get('/$ctl/user/5/3/bu/mode')).toBe('MIDICCP')
+		await waitFor(() => wing.values.get('/$ctl/user/5/4/enc/name') === 'Gain')
+		expect(modeSets()).toBe(before)
+	})
+
+	it('takes over only the page it sees if page changes are not allowed, and warns', async () => {
+		const companion = new FakeCompanion(20, pages, false)
+		await open(companion)
+		await waitFor(() => warnings.some((w) => w.includes(STUCK_WARNING)), 4000)
+		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'Layer 2')
+		await new Promise((r) => setTimeout(r, 300))
+		expect(written('/$ctl/user/5/')).toBe(false)
+		expect(warnings.filter((w) => w.includes(STUCK_WARNING))).toHaveLength(1)
 	})
 
 	it('sends presses and turns of the shown layer to the grid, and ignores other layers', async () => {
-		for (const controlId of ['bd-3', 'enc-1']) {
-			await surface.draw(signal, { controlId, pageNumber: 20, text: 'Used', pressed: false })
-		}
+		const companion = new FakeCompanion(20, {
+			20: { 'bd-3': { text: 'Used' }, 'enc-1': { text: 'Used' } },
+			21: { 'bu-1': { text: 'Used' } },
+		})
+		const calls = await open(companion)
 		await waitFor(() => wing.values.get('/$ctl/user/2/1/enc/mode') === 'MIDICC')
 		await waitFor(() => wing.values.get('/$ctl/user/2/3/bd/mode') === 'MIDICCP')
+		await waitFor(() => wing.values.get('/$ctl/user/5/1/bu/mode') === 'MIDICCP')
 		wing.press('/$ctl/user/2/3/bd')
 		wing.consoleSet('/$ctl/user/2/1/enc/val', 66)
 		wing.press('/$ctl/user/5/1/bu') // layer 5 is not shown
@@ -135,27 +211,31 @@ describe('WingSurface on a fake full WING, layers typed as "9, 1-4" from page 10
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
-		const fake = fakeContext()
+		const empty = { 'bu-1': { text: '' } }
+		const companion = new FakeCompanion(10, { 10: empty, 11: empty, 12: empty, 13: empty, 14: empty })
 		const surface = new WingSurface(
 			'wing-test',
 			'WING',
 			console_,
 			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
-			fake.context,
+			companion.context,
 		)
-		const signal = new AbortController().signal
-		const pageCalls = () => fake.calls.filter((c) => c.startsWith('page'))
+		companion.surface = surface
+		const pageCalls = () => companion.calls.filter((c) => c.startsWith('page'))
 		try {
 			await waitFor(() => ready)
 			expect(console_.views.map((v) => v.id)).toEqual(['1', '2', '3', '4', '9'])
 			await surface.init()
 
-			// Layer 9 is shown: from page 10 to page 14
-			await surface.draw(signal, { controlId: 'bu-1', pageNumber: 10, text: '', pressed: false })
+			// Layer 9 is shown: the scan visits pages 10 to 14 and stays on 14
+			await companion.drawPage()
+			await waitFor(() => companion.pagesDrawn.length === 5)
+			await new Promise((r) => setTimeout(r, 400))
+			expect(companion.pagesDrawn).toEqual([10, 11, 12, 13, 14])
 			expect(pageCalls()).toEqual(['page+', 'page+', 'page+', 'page+'])
 
 			// Layer 1 is selected: back to page 10
-			fake.calls.length = 0
+			companion.calls.length = 0
 			wing.consoleSet('/$ctl/user/sel', 1)
 			await waitFor(() => pageCalls().length === 4)
 			expect(pageCalls()).toEqual(['page-', 'page-', 'page-', 'page-'])
