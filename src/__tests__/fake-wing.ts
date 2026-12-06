@@ -17,7 +17,7 @@ export class FakeWing {
 	onSubscribe: ((holder: { address: string; port: number }) => void) | null = null
 
 	readonly model: string
-	readonly serial: string
+	serial: string
 
 	constructor(model = 'wing-compact', initial: Record<string, string> = {}, serial = 'S0001') {
 		this.model = model
