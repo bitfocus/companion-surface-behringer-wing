@@ -69,7 +69,7 @@ Companion has two settings for every surface: **Horizontal Offset in grid** and 
 (**Surfaces**, then the settings of the WING surface). They move the WING's grid on the Companion page. The
 offset applies to every page the surface shows.
 
-Example: your pages are 8 × 8 and the Compact uses the 2 wide × 8 high grid. To put the WING's buttons in
+Example: your pages are 8 × 8 and the Compact uses the 2 wide grid. To put the WING's buttons in
 columns 1–2 (counting from 0), set **Horizontal Offset in grid** to `1`.
 
 ### WING and WING Rack
@@ -97,20 +97,38 @@ on a WING or WING Rack (console checks C10 and C11).
 
 The 16 buttons are two vertical sets of 8. In **USER** mode, the buttons of a bank are numbered left to right,
 then top to bottom, so each bank fills two rows across both sets: U1 is the top two rows, U2 the next two, and so
-on. Choose the Companion grid with **Button grid** (shown when **Console** is WING Compact):
+on.
+
+Two of the buttons can flip pages (see "Page buttons on the WING Compact" below). They are not on the Companion
+grid. Choose them with **Page buttons**, and the grid with **Button grid** (both shown when **Console** is WING
+Compact). With **Page buttons** Bottom (the default), the grid has 14 buttons:
 
 ```
-On the console      8 wide × 2 high (default)
+On the console      2 wide × 7 high (default)    7 wide × 2 high: each set is a row
  left    right
- U1/1    U1/2        row 0: U1/1 U1/2 U1/3 U1/4 U2/1 U2/2 U2/3 U2/4
- U1/3    U1/4        row 1: U3/1 U3/2 U3/3 U3/4 U4/1 U4/2 U4/3 U4/4
- U2/1    U2/2
- U2/3    U2/4       4 × 4                 2 wide × 8 high
- U3/1    U3/2        row 0: U1/1 … U1/4    as on the console:
- U3/3    U3/4        row 1: U2/1 … U2/4    column 0 = left set,
- U4/1    U4/2        row 2: U3/1 … U3/4    column 1 = right set
- U4/3    U4/4        row 3: U4/1 … U4/4
+ U1/1    U1/2        row 0: U1/1 U1/2              row 0: U1/1 U1/3 U2/1 U2/3 U3/1 U3/3 U4/1
+ U1/3    U1/4        row 1: U1/3 U1/4              row 1: U1/2 U1/4 U2/2 U2/4 U3/2 U3/4 U4/2
+ U2/1    U2/2        row 2: U2/1 U2/2
+ U2/3    U2/4        row 3: U2/3 U2/4
+ U3/1    U3/2        row 4: U3/1 U3/2
+ U3/3    U3/4        row 5: U3/3 U3/4
+ U4/1    U4/2        row 6: U4/1 U4/2
+ < PAGE  PAGE >      (page buttons, not on the grid)
 ```
+
+With **Page buttons** Top, the top row of the console (U1/1, U1/2) holds the page buttons instead, and the grid
+starts with U1/3 U1/4 (2 wide) or U1/3 U2/1 … (7 wide). There are no gaps either way.
+
+With **Page buttons** None, all 16 buttons are on the grid:
+
+```
+2 wide × 8 high                  8 wide × 2 high
+ as on the console:               row 0: U1/1 U1/2 U1/3 U1/4 U2/1 U2/2 U2/3 U2/4
+ column 0 = left set,             row 1: U3/1 U3/2 U3/3 U3/4 U4/1 U4/2 U4/3 U4/4
+ column 1 = right set
+```
+
+The 2 wide grid is the default because a Companion page then looks like the buttons in front of the engineer.
 
 - **DCA** mode: D1 … D4 sit where U1 … U4 sit.
 - **MAIN** mode: MM uses only the top two rows (where U1 sits).
@@ -118,17 +136,34 @@ On the console      8 wide × 2 high (default)
 Which bank sits on which Compact button is an assumption that has not been checked on a console yet (console
 check C3).
 
+### Page buttons on the WING Compact
+
+With **Page buttons** Top or Bottom, the plugin uses the top or the bottom button of each set to flip pages
+itself, without any setup in Companion:
+
+- The left button goes to the previous page, the right button to the next page, within the pages of the shown
+  mode (see "Pages on the WING Compact"). They wrap: past the last page is the first, before the first page is
+  the last. Without a last page, the previous button stops at the first page.
+- Presses on them are not passed to Companion.
+- Their WING labels are `< PAGE` and `PAGE 2/5 >` (the mode's second page of five), or `PAGE 2 >` without a last
+  page. They change on every page change, also one made in Companion. The column is lit with the lightest WING
+  colour.
+- In **MAIN** mode only the top two rows exist. With Top, MM/1 and MM/2 are the page buttons. With Bottom there
+  are no page buttons in MAIN mode: all four MM buttons are Companion's, and the page changes only from
+  Companion.
+- Page changes must be allowed for the surface (Setup, step 5).
+
 ### Pages are not interchangeable between console types
 
 The same Companion cell is a different control on a WING and on a Compact, so a page made for one type does not
 fit the other:
 
 ```
- cell              WING / WING Rack   WING Compact (8 × 2)
+ cell              WING / WING Rack   WING Compact (2 × 7, the default)
  row 0, col 0      enc 1 (turn)       U1/1
- row 1, col 0      bu 1               U3/1
- row 2, col 0      bd 1               (none)
- row 0, cols 4–7   (none)             U2/1 … U2/4
+ row 1, col 0      bu 1               U1/3
+ row 2, col 0      bd 1               U2/1
+ row 0, col 3      enc 4 (turn)       (none)
 ```
 
 ## What it changes on the console
