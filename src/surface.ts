@@ -101,6 +101,8 @@ export class WingSurface implements SurfaceInstance {
 			const acts = JSON.stringify(this.#console.config.acts)
 			if (acts !== this.#acts) this.#act = 0
 			this.#acts = acts
+			// onStuck does not fire again while the surface stays stuck
+			if (this.#pages.stuck) this.#console.showPageLockWarning()
 			this.#pages.realign()
 			this.#followWingPages()
 			this.#writePageButtons()

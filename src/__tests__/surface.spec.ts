@@ -1604,3 +1604,44 @@ describe('WingSurface on a fake WING Compact: a button borrowed for SETUP? on th
 		}
 	})
 })
+
+describe('WingSurface on a fake WING that cannot change page: PAGE LOCK? after a Save', () => {
+	it('shows PAGE LOCK? again after a Save while the surface still cannot change page', async () => {
+		const wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '2' })
+		await wing.start()
+		const console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['2', '5'], startPage: 20 },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		let ready = false
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		const companion = new FakeCompanion(5, { 5: { 'bu-1': { text: 'Wrong page' } } }, false)
+		const surface = new WingSurface(
+			'wing-test',
+			'WING',
+			console_,
+			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
+			companion.context,
+		)
+		companion.surface = surface
+		const NAME = '/$ctl/user/2/1/bu/name'
+		const shown = () => wing.setsTo(NAME).filter((n) => n === 'PAGE LOCK?').length
+		try {
+			await waitFor(() => ready)
+			await surface.init()
+			await companion.drawPage()
+			await waitFor(() => shown() === 1, 4000)
+			await waitFor(() => wing.values.get(NAME) === 'Wrong page', 8000)
+			expect(console_.updateConfig({ ...console_.config, restoreOnClose: false })).toBe(true)
+			await new Promise((r) => setTimeout(r, 1600))
+			await companion.drawPage()
+			await new Promise((r) => setTimeout(r, 300))
+			expect(shown()).toBe(2)
+		} finally {
+			await surface.close()
+			await console_.stop()
+			wing.stop()
+		}
+	}, 20000)
+})

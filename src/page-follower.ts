@@ -216,6 +216,11 @@ export class PageFollower {
 		return this.#warned && !this.#scan ? this.#reportedPage : this.targetPage
 	}
 
+	/** Since `onStuck`, until the surface reaches its target page */
+	get stuck(): boolean {
+		return this.#warned
+	}
+
 	/** The first draw tells us where the surface is, so it can move to the right page. */
 	onDraw(page: number | undefined): void {
 		if (page === undefined) return
