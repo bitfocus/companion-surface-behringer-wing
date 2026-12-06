@@ -211,23 +211,10 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		type: 'textinput',
 		label: 'Sets',
 		tooltip:
-			'Blocks of Companion pages 1-99, one per set, separated by commas, each with an optional name before its ' +
-			'pages, for example Opener 11-15, Headliner 21-25, Encore 40. The name (no commas) labels the set on the ' +
-			'console; a set without one is shown as SET 1, SET 2 and so on. The chosen layers show the pages of ' +
-			'the current set: the first layer its first page, the second layer its second page, and so on. A page change ' +
-			'in Companion onto a page of a set makes that set current and selects the matching layer on the WING. ' +
-			'On the WING Compact, sets apply to User mode only: the current set replaces its First and Last page. ' +
-			'Leave empty to use First page instead.',
+			'Blocks of Companion pages, one per set, separated by commas, each with an optional name: for example ' +
+			'Opener 11-15, Headliner 21-25, Encore 40. The chosen layers show the current set (on the WING Compact, ' +
+			'User mode). Problems are listed in the log. Leave empty to use First page instead.',
 		default: '',
-	},
-	{
-		id: 'setsHint',
-		type: 'static-text',
-		label: '',
-		value:
-			'For example Opener 11-15, Headliner 21-25. Sets must not overlap or contain the home page. Any text in Sets ' +
-			'hides First page, even text that is not a set, and its default is then used; problems are listed in the ' +
-			'log and shown as SETUP? on the console',
 	},
 	{
 		id: 'compactViewsInfo',

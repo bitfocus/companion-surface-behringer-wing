@@ -1572,16 +1572,6 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 		])
 	})
 
-	it('hints under Sets a named example, what a wrong setup is, and where its problems are listed', () => {
-		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'setsHint')).toMatchObject({
-			type: 'static-text',
-			value:
-				'For example Opener 11-15, Headliner 21-25. Sets must not overlap or contain the home page. Any text in Sets ' +
-				'hides First page, even text that is not a set, and its default is then used; problems are listed in the ' +
-				'log and shown as SETUP? on the console',
-		})
-	})
-
 	it('has a first and a last page for each Compact mode: User on 11-15, the others without a limit', () => {
 		const field = (id: string) => CONNECTION_CONFIG_FIELDS.find((f) => f.id === id)
 		expect(field('compactUserFirstPage')).toMatchObject({ type: 'number', label: 'First page', default: 11, min: 1 })
@@ -1672,7 +1662,6 @@ describe('connection settings as shown', () => {
 			'address',
 			'layers',
 			'sets',
-			'setsHint',
 			'startPage',
 			'homePage',
 			'homeLayer',
@@ -1686,7 +1675,6 @@ describe('connection settings as shown', () => {
 			'address',
 			'layers',
 			'sets',
-			'setsHint',
 			'homePage',
 			'homeLayer',
 			'showAdvanced',
@@ -1695,7 +1683,6 @@ describe('connection settings as shown', () => {
 			'model',
 			'address',
 			'sets',
-			'setsHint',
 			'compactViewsInfo',
 			'compactUser',
 			'compactDca',
@@ -1720,7 +1707,6 @@ describe('connection settings as shown', () => {
 			'address',
 			'layers',
 			'sets',
-			'setsHint',
 			'startPage',
 			'homePage',
 			'homeLayer',
@@ -1742,7 +1728,6 @@ describe('connection settings as shown', () => {
 			'model',
 			'address',
 			'sets',
-			'setsHint',
 			'compactViewsInfo',
 			'compactUser',
 			'compactUserFirstPage',
