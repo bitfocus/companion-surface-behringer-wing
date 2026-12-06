@@ -48,7 +48,7 @@ const page = fs.readFileSync(new URL('./fake-wing-web/index.html', import.meta.u
 const USER_PREFIX = '/$ctl/user/'
 /** The Compact's custom control mode: which banks its 16 buttons show. */
 const CSCMODE_PATH = '/$ctl/cfg/cscmode'
-/** The banks of each Compact view, in `bankIndex` order. MAIN has one bank, so it fills only the top two rows. */
+/** In `bankIndex` order. MAIN has one bank, so it fills only the top two rows. */
 const COMPACT_VIEWS: Record<string, string[]> = {
 	USER: ['U1', 'U2', 'U3', 'U4'],
 	DCA: ['D1', 'D2', 'D3', 'D4'],
@@ -56,8 +56,8 @@ const COMPACT_VIEWS: Record<string, string[]> = {
 }
 const BUTTON_PATH = /^\/\$ctl\/user\/[^/]+\/[1-4]\/(bu|bd)$/
 const ENCODER_PATH = /^\/\$ctl\/user\/[^/]+\/[1-4]\/enc$/
-/** How long changes are collected before they go to the browsers, so a burst of Sets is one message. */
-const FLUSH_DELAY = 50
+/** Batches a burst of Sets into one message to the browsers. */
+const FLUSH_DELAY_MS = 50
 
 interface SnapshotPart {
 	mode?: string
@@ -96,15 +96,12 @@ interface CompactButton {
 	number: number
 	set: number
 	row: number
-	/** The bank this button drives in the view, or null for a blank button. */
+	/** Null for a blank button. */
 	bank: string | null
 	column: number
 }
 
-/**
- * For each Compact view, the 16 physical buttons in number order (1..16, left to right, then top to bottom) and the
- * bank column each one drives. Uses the mapping in src/wing/compact.ts, so the page follows it.
- */
+/** Uses the mapping in src/wing/compact.ts, so the page follows it. */
 function compactLayout(): Record<string, CompactButton[]> {
 	const layout: Record<string, CompactButton[]> = {}
 	for (const [view, viewBanks] of Object.entries(COMPACT_VIEWS)) {
@@ -169,7 +166,7 @@ function scheduleFlush(): void {
 		const message = { type: 'patch', values: pending, holder: holderState(), held: [...held] }
 		pending = {}
 		for (const res of clients) send(res, message)
-	}, FLUSH_DELAY)
+	}, FLUSH_DELAY_MS)
 }
 
 wing.onChange = (path, value) => {

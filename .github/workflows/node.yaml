@@ -25,8 +25,6 @@ jobs:
         run: |
           corepack enable
       - name: Prepare Environment (For template repository)
-        # Only run this step if the repository is a template repository
-        # If you are using this in a module, you can remove this step
         if: ${{ contains(github.repository, 'companion-module-template-') }}
         run: |
           # Perform an install to generate the lockfile
