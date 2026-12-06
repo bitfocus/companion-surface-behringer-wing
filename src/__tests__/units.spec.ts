@@ -10,6 +10,7 @@ import {
 	CONNECTION_CONFIG_FIELDS,
 	defaultConnectionOptions,
 	pageRangeOf,
+	parseActList,
 	parseConnectionConfig,
 	parseLayerList,
 	settingsBlockingSave,
@@ -177,7 +178,11 @@ describe('PageFollower', () => {
 		return setupRanges((view) => ({ first: startPage + view, last: startPage + view }), scanPages)
 	}
 
-	function setupRanges(rangeOf: (view: number) => PageRange, scanPages: number[] = []) {
+	function setupRanges(
+		rangeOf: (view: number) => PageRange | undefined,
+		scanPages: number[] = [],
+		enter?: (page: number) => boolean,
+	) {
 		let now = 0
 		const steps: boolean[] = []
 		let stuck = 0
@@ -189,6 +194,7 @@ describe('PageFollower', () => {
 			changePage: (forward) => steps.push(forward),
 			onStuck: () => stuck++,
 			onScanned: () => scanned++,
+			enter,
 			now: () => now,
 			setTimer: (fn, ms) => {
 				const timer = { at: now + ms, fn }
@@ -309,6 +315,17 @@ describe('PageFollower', () => {
 		expect(follower.pageToShow).toBe(10)
 	})
 
+	it('does not count a step that landed as stuck when Companion moves the surface after it settles', () => {
+		const { follower, steps, stuck, advance } = setup(10)
+		follower.onDraw(10)
+		follower.onViewChanged(1)
+		follower.onDraw(11)
+		advance(2000)
+		follower.onDraw(15)
+		expect(stuck()).toBe(0)
+		expect(steps).toEqual([true, false, false, false, false])
+	})
+
 	it('pulls a locked WING layer back when Companion moves the surface', () => {
 		const { follower, steps, advance } = setup(10)
 		follower.onDraw(10)
@@ -317,6 +334,66 @@ describe('PageFollower', () => {
 		follower.onDraw(11) // Companion paged forward
 		expect(steps).toEqual([false])
 		expect(follower.targetPage).toBe(10)
+	})
+
+	describe('with acts', () => {
+		let act = 0
+		const acts = [
+			{ first: 21, last: 25 },
+			{ first: 31, last: 32 },
+		]
+		const rangeOf = (view: number) => {
+			const page = acts[act].first + view
+			return page <= acts[act].last ? { first: page, last: page } : undefined
+		}
+
+		it('offers a page change made in Companion outside the range to enter, and stays if it is taken', () => {
+			act = 0
+			const offered: number[] = []
+			const { follower, steps, advance } = setupRanges(rangeOf, [], (page) => {
+				offered.push(page)
+				act = 1
+				follower.onViewChanged(page - 31)
+				return true
+			})
+			follower.onDraw(21)
+			follower.onViewChanged(0)
+			advance(2000)
+			follower.onDraw(32)
+			follower.onDraw(32)
+			expect(offered).toEqual([32])
+			expect(steps).toEqual([])
+			expect(follower.targetPage).toBe(32)
+		})
+
+		it('pulls back a page enter does not take, and offers nothing for redraws of the same page', () => {
+			act = 0
+			const offered: number[] = []
+			const { follower, steps, advance } = setupRanges(rangeOf, [], (page) => offered.push(page) < 0)
+			follower.onDraw(21)
+			follower.onViewChanged(null)
+			follower.onDraw(21)
+			advance(2000)
+			follower.onDraw(50)
+			follower.onDraw(50)
+			expect(offered).toEqual([50])
+			expect(steps).toEqual([])
+			follower.onViewChanged(1)
+			expect(steps).toHaveLength(28) // 50 -> 22
+		})
+
+		it('follows a view with no page in the act as a view that is not used', () => {
+			act = 1
+			const { follower, steps } = setupRanges(rangeOf)
+			follower.onDraw(31)
+			follower.onViewChanged(2)
+			expect(follower.targetPage).toBeUndefined()
+			expect(follower.isOnWingPage(2)).toBe(false)
+			follower.step(true)
+			expect(steps).toEqual([])
+			follower.onViewChanged(1)
+			expect(steps).toEqual([true])
+		})
 	})
 
 	describe('Compact modes with their own page ranges', () => {
@@ -782,6 +859,37 @@ describe('parseLayerList', () => {
 	})
 })
 
+describe('parseActList', () => {
+	it('reads blocks of pages and single pages, in the order typed', () => {
+		expect(parseActList('11-15, 21-25 31 - 35, 40')).toEqual({
+			acts: [
+				{ first: 11, last: 15 },
+				{ first: 21, last: 25 },
+				{ first: 31, last: 35 },
+				{ first: 40, last: 40 },
+			],
+			ignored: [],
+		})
+		expect(parseActList('')).toEqual({ acts: [], ignored: [] })
+	})
+
+	it('skips an act it cannot read, and an act that overlaps an earlier one, saying why', () => {
+		expect(parseActList('abc, 25-21, 11-15, 0-3, 14-18, 21-25, 25')).toEqual({
+			acts: [
+				{ first: 11, last: 15 },
+				{ first: 21, last: 25 },
+			],
+			ignored: [
+				{ act: 'abc', reason: 'unreadable' },
+				{ act: '25-21', reason: 'unreadable' },
+				{ act: '0-3', reason: 'unreadable' },
+				{ act: '14-18', reason: 'overlaps', other: '11-15' },
+				{ act: '25', reason: 'overlaps', other: '21-25' },
+			],
+		})
+	})
+})
+
 describe('toWingName', () => {
 	it('makes one line of at most 16 characters', () => {
 		expect(toWingName('Line one\nline two is long')).toBe('Line one line tw')
@@ -874,6 +982,32 @@ describe('parseConnectionConfig', () => {
 		expect(parseConnectionConfig({ model: 'compact', compactUser: false }).views).toEqual([])
 		expect(parseConnectionConfig({ model: 'compact', compactUser: false, layers: '1-4' }).views).toEqual([])
 		expect(parseConnectionConfig({ model: 'compact', layers: '1-4, abc' }).ignoredLayers).toEqual([])
+	})
+
+	it("with Acts, shows the n-th layer on the current act's n-th page, and leaves extra layers without a page", () => {
+		const config = parseConnectionConfig({ model: 'full', layers: '1-4, 9', acts: '21-25, 31-33, 41-47', startPage: 5 })
+		expect(config.acts).toEqual([
+			{ first: 21, last: 25 },
+			{ first: 31, last: 33 },
+			{ first: 41, last: 47 },
+		])
+		const pages = (act: number) => [0, 1, 2, 3, 4].map((view) => pageRangeOf(config, view, act)?.first)
+		expect(pages(0)).toEqual([21, 22, 23, 24, 25])
+		expect(pages(1)).toEqual([31, 32, 33, undefined, undefined])
+		expect(pages(2)).toEqual([41, 42, 43, 44, 45])
+		expect(pageRangeOf(config, 2, 0)).toEqual({ first: 23, last: 23 })
+		// Before any act is entered, the first act is current
+		expect(pageRangeOf(config, 4)).toEqual({ first: 25, last: 25 })
+	})
+
+	it('keeps the unreadable and overlapping acts aside, and uses First page without acts', () => {
+		const config = parseConnectionConfig({ layers: '1-2', acts: 'abc, 11-15, 14-18', startPage: 5 })
+		expect(config.acts).toEqual([{ first: 11, last: 15 }])
+		expect(config.ignoredActs.map((a) => a.act)).toEqual(['abc', '14-18'])
+		expect(parseConnectionConfig({}).acts).toEqual([])
+		expect(defaultConnectionOptions().acts).toBe('')
+		const noActs = parseConnectionConfig({ layers: '1-2', acts: '', startPage: 5 })
+		expect(pageRangeOf(noActs, 1, 0)).toEqual({ first: 6, last: 6 })
 	})
 
 	it('locks each WING and Rack layer to one page, from the first page on', () => {
@@ -971,12 +1105,12 @@ describe('parseConnectionConfig', () => {
 		expect(discovered.config.compactWingPage).toBe(true)
 		const config = parseConnectionConfig({ model: 'compact', compactDca: true })
 		expect(config.compactWingPage).toBe(true)
-		expect([0, 1].map((i) => pageRangeOf(config, i).wingPage)).toEqual([true, true])
+		expect([0, 1].map((i) => pageRangeOf(config, i)?.wingPage)).toEqual([true, true])
 		const off = parseConnectionConfig({ model: 'compact', compactWingPage: false })
-		expect(pageRangeOf(off, 0).wingPage).toBeFalsy()
+		expect(pageRangeOf(off, 0)?.wingPage).toBeFalsy()
 		const none = parseConnectionConfig({ model: 'compact', compactWingPage: true, compactPageButtons: 'none' })
-		expect(pageRangeOf(none, 0).wingPage).toBeFalsy()
-		expect(pageRangeOf(parseConnectionConfig({ model: 'full', compactWingPage: true }), 0).wingPage).toBeFalsy()
+		expect(pageRangeOf(none, 0)?.wingPage).toBeFalsy()
+		expect(pageRangeOf(parseConnectionConfig({ model: 'full', compactWingPage: true }), 0)?.wingPage).toBeFalsy()
 		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'compactWingPage')).toMatchObject({
 			type: 'checkbox',
 			label: "Start on the WING's own buttons",
@@ -986,15 +1120,15 @@ describe('parseConnectionConfig', () => {
 
 	it('reads Hold a page button for a Compact: jump to the first / last page by default, 5 pages per jump', () => {
 		expect(defaultConnectionOptions()).toMatchObject({ compactHold: 'ends', compactHoldPages: 5 })
-		expect(pageRangeOf(parseConnectionConfig({ model: 'compact' }), 0).hold).toBe('ends')
+		expect(pageRangeOf(parseConnectionConfig({ model: 'compact' }), 0)?.hold).toBe('ends')
 		const jump = parseConnectionConfig({ model: 'compact', compactHold: 'jump', compactHoldPages: 3 })
-		expect(pageRangeOf(jump, 0).hold).toEqual({ jump: 3 })
-		expect(pageRangeOf(parseConnectionConfig({ model: 'compact', compactHold: 'none' }), 0).hold).toBe('none')
+		expect(pageRangeOf(jump, 0)?.hold).toEqual({ jump: 3 })
+		expect(pageRangeOf(parseConnectionConfig({ model: 'compact', compactHold: 'none' }), 0)?.hold).toBe('none')
 		expect(parseConnectionConfig({ model: 'compact', compactHold: 'x', compactHoldPages: 0 })).toMatchObject({
 			compactHold: 'ends',
 			compactHoldPages: 5,
 		})
-		expect(pageRangeOf(parseConnectionConfig({ model: 'full' }), 0).hold).toBeUndefined()
+		expect(pageRangeOf(parseConnectionConfig({ model: 'full' }), 0)?.hold).toBeUndefined()
 		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'compactHold')).toMatchObject({
 			type: 'dropdown',
 			label: 'Hold a page button',
@@ -1062,7 +1196,8 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 })
 
 /** Evaluates each isVisibleExpression the way Companion does, for these simple expressions only. */
-function visibleFieldIds(options: Record<string, unknown>): string[] {
+function visibleFieldIds(shown: Record<string, unknown>): string[] {
+	const options = { ...defaultConnectionOptions(), ...shown }
 	return CONNECTION_CONFIG_FIELDS.filter((f) => {
 		if (f.isVisibleExpression === undefined) return true
 		return f.isVisibleExpression.split(' && ').every((term) => {
@@ -1081,9 +1216,21 @@ describe('connection settings as shown', () => {
 			'model',
 			'address',
 			'layers',
+			'acts',
 			'startPage',
 			'showAdvanced',
 		])
+	})
+
+	it('hides First page while Acts is set, and Acts on a WING Compact', () => {
+		expect(visibleFieldIds({ model: 'full', acts: '11-15' })).toEqual([
+			'model',
+			'address',
+			'layers',
+			'acts',
+			'showAdvanced',
+		])
+		expect(visibleFieldIds({ model: 'compact', acts: '11-15' })).not.toContain('acts')
 	})
 
 	it('shows the five advanced fields after Show advanced settings, Native port only for native', () => {
@@ -1091,6 +1238,7 @@ describe('connection settings as shown', () => {
 			'model',
 			'address',
 			'layers',
+			'acts',
 			'startPage',
 			'showAdvanced',
 			'eventSource',
@@ -1151,6 +1299,7 @@ describe('connection settings as shown', () => {
 			model: 'Console',
 			address: 'IP address',
 			layers: 'Layers',
+			acts: 'Acts',
 			startPage: 'First page',
 			compactGrid: 'Button grid',
 			compactPageButtons: 'Page buttons',

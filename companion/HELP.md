@@ -25,7 +25,9 @@ Needs Companion 5.1 or later.
 4. Choose the Companion pages:
    - WING and WING Rack: set **First page**, the Companion page of the first layer, for example `10`. The layers
      are sorted by number: the lowest goes on that page, the next on the page after, and so on. `9, 1-4` with
-     page 10 puts layer 1 on page 10, layer 4 on page 13 and layer 9 on page 14.
+     page 10 puts layer 1 on page 10, layer 4 on page 13 and layer 9 on page 14. To change the layers' pages
+     during a show, type **Acts** instead (see "Acts on the WING and WING Rack" below); **First page** is then
+     hidden.
    - WING Compact: each used mode has its own **First page** and **Last page** (`0` = no limit). See "Pages on
      the WING Compact" below. To start on the console's own buttons, see "The WING page on the WING Compact".
 5. The console appears as one surface. In **Surfaces**, open its settings and **allow page changes**: the
@@ -47,6 +49,30 @@ logs a warning that names them. Remove the connection in **Surfaces → Remote**
 
 Each chosen layer has its own Companion page: the n-th layer, in number order, is on page (first page + n − 1).
 The surface is locked to that page: if the page is changed in Companion, the surface goes back to it.
+
+### Acts on the WING and WING Rack
+
+**Acts** gives the layers a different set of pages for each part of a show. Type one block of Companion pages
+per act, for example `11-15, 21-25, 31-35`. The chosen layers show the pages of the current act: the n-th layer,
+in number order, shows the act's n-th page. With layers `1-4, 9` and the act `21-25`, layer 1 shows page 21,
+layer 4 page 24 and layer 9 page 25.
+
+- **Entering an act:** when Companion moves the surface to a page of an act (a button with "Surface: Set to
+  page" for this surface, a trigger, or another surface), that act becomes current, and the plugin selects the
+  layer that shows that page on the WING. Page 23 in the act `21-25` selects the third chosen layer.
+- **Other pages:** a page outside every act is pulled back to the selected layer's page in the current act.
+- **At start:** the first act is current.
+- **Short and long acts:** in an act with fewer pages than chosen layers, the extra layers are not taken over:
+  they keep the engineer's own custom controls until an act gives them a page. In an act with more pages than
+  layers, the extra pages cannot be reached from the WING.
+- A part that is not a page or a range (`abc`, `25-21`), and an act that overlaps an earlier one, is skipped,
+  and the plugin logs a warning that names it.
+- A change to **Acts** applies at once, without a reconnect, and starts again from the first act.
+- With **Acts** empty, **First page** is used as before.
+
+Example: layers `1-3`, Acts `11-13, 21-23`. In Companion, a button on page 13 with "Surface: Set to page" →
+this surface → page 21 goes to the second act: the WING switches to layer 1, and the surface shows page 21.
+Selecting layer 2 on the WING then shows page 22.
 
 ### Pages on the WING Compact
 

@@ -25,8 +25,11 @@ export interface ConnectionConfig {
 	 */
 	views: string[]
 	ignoredLayers: string[]
-	/** WING and Rack: the Companion page of the first view; the n-th view goes on page (startPage + n - 1) */
+	/** WING and Rack, without acts: the Companion page of the first view; the n-th view goes on page (startPage + n - 1) */
 	startPage: number
+	/** WING and Rack: with acts, the n-th view goes on the current act's n-th page */
+	acts: Act[]
+	ignoredActs: IgnoredAct[]
 	/** By view id (`U`, `D`, `MM`), used or not */
 	compactPages: Record<string, PageRange>
 	compactWrap: boolean
@@ -50,6 +53,8 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	views: ['1'],
 	ignoredLayers: [],
 	startPage: 1,
+	acts: [],
+	ignoredActs: [],
 	compactPages: { U: { first: 11, last: 15 }, D: { first: 2, last: null }, MM: { first: 3, last: null } },
 	compactWrap: false,
 	compactHold: 'ends',
@@ -91,14 +96,25 @@ export function firstViewChosen(model: WingModel): OptionsObject {
 	return model === 'compact' ? { [VIEW_CHECKBOXES[0].id]: true } : { layers: DEFAULT_LAYERS }
 }
 
-/** One page per WING or Rack layer, a range per Compact mode. */
-export function pageRangeOf(config: ConnectionConfig, view: number): PageRange {
+/**
+ * One page per WING or Rack layer, a range per Compact mode. undefined: a layer past the end of the current act
+ * (`act`, an index into `config.acts`), which has no page in it.
+ */
+export function pageRangeOf(config: ConnectionConfig, view: number, act = 0): PageRange | undefined {
 	if (config.model === 'compact') {
 		const pages = config.compactPages[config.views[view]] ?? { first: 1, last: null }
 		const hold: PageHold = config.compactHold === 'jump' ? { jump: config.compactHoldPages } : config.compactHold
 		return { ...pages, wrap: config.compactWrap, hold, ...(hasWingPage(config) ? { wingPage: true } : {}) }
 	}
-	return { first: config.startPage + view, last: config.startPage + view }
+	const current = config.acts[act] ?? config.acts[0]
+	if (!current) return { first: config.startPage + view, last: config.startPage + view }
+	const page = current.first + view
+	return page <= current.last ? { first: page, last: page } : undefined
+}
+
+export function actOf(config: ConnectionConfig, page: number): number | undefined {
+	const index = config.acts.findIndex((a) => page >= a.first && page <= a.last)
+	return index < 0 ? undefined : index
 }
 
 /** Without page buttons the WING page could be neither reached nor left, so the setting then does nothing. */
@@ -109,6 +125,7 @@ export function hasWingPage(config: ConnectionConfig): boolean {
 const IS_COMPACT = `$(options:model) == 'compact'`
 const IS_NOT_COMPACT = `$(options:model) != 'compact'`
 const IS_ADVANCED = `$(options:showAdvanced)`
+const HAS_NO_ACTS = `$(options:acts) == ''`
 
 export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	{
@@ -133,6 +150,18 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 			'The user layers to give to Companion, for example 1-4, 9. Their buttons are switched to MIDI CC mode, and their names and colours are overwritten. ' +
 			'Other layers keep their own custom controls.',
 		default: DEFAULT_LAYERS,
+		isVisibleExpression: IS_NOT_COMPACT,
+	},
+	{
+		id: 'acts',
+		type: 'textinput',
+		label: 'Acts',
+		tooltip:
+			'Blocks of Companion pages, one per act, for example 11-15, 21-25, 31-35. The chosen layers show the pages of ' +
+			'the current act: the first layer its first page, the second layer its second page, and so on. A page change ' +
+			'in Companion onto a page of an act makes that act current and selects the matching layer on the WING. ' +
+			'Leave empty to use First page instead.',
+		default: '',
 		isVisibleExpression: IS_NOT_COMPACT,
 	},
 	{
@@ -192,7 +221,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		default: DEFAULT_CONNECTION_CONFIG.startPage,
 		min: 1,
 		max: 999,
-		isVisibleExpression: IS_NOT_COMPACT,
+		isVisibleExpression: `${IS_NOT_COMPACT} && ${HAS_NO_ACTS}`,
 	},
 	{
 		id: 'compactWrap',
@@ -360,6 +389,49 @@ export function settingsBlockingSave(raw: OptionsObject): string[] {
 }
 
 const LAYER_COUNT = 16
+const PAGE_COUNT = 999
+
+function listParts(text: string): string[] {
+	return text
+		.replace(/\s*-\s*/g, '-')
+		.split(/[\s,]+/)
+		.filter((p) => p !== '')
+}
+
+export interface Act {
+	first: number
+	last: number
+}
+
+export type IgnoredAct = { act: string; reason: 'unreadable' } | { act: string; reason: 'overlaps'; other: string }
+
+const actText = (act: Act) => (act.first === act.last ? String(act.first) : `${act.first}-${act.last}`)
+
+/** Read a typed act list such as `11-15, 21-25`. Acts keep the order typed; an act overlapping an earlier one is skipped. */
+export function parseActList(text: string): { acts: Act[]; ignored: IgnoredAct[] } {
+	const acts: Act[] = []
+	const ignored: IgnoredAct[] = []
+	const page = (part: string | undefined) => {
+		const n = part !== undefined && /^\d+$/.test(part) ? Number(part) : NaN
+		return n >= 1 && n <= PAGE_COUNT ? n : null
+	}
+	for (const part of listParts(text)) {
+		const ends = part.split('-')
+		const first = page(ends[0])
+		const last = ends.length === 1 ? first : ends.length === 2 ? page(ends[1]) : null
+		if (first === null || last === null || first > last) {
+			ignored.push({ act: part, reason: 'unreadable' })
+			continue
+		}
+		const other = acts.find((a) => a.first <= last && first <= a.last)
+		if (other) {
+			ignored.push({ act: part, reason: 'overlaps', other: actText(other) })
+			continue
+		}
+		acts.push({ first, last })
+	}
+	return { acts, ignored }
+}
 
 /**
  * Read a typed layer list such as `1-4, 9`: layers 1–16 and `a-b` ranges, separated by commas or spaces.
@@ -372,11 +444,7 @@ export function parseLayerList(text: string): { layers: string[]; ignored: strin
 		const n = /^\d+$/.test(part) ? Number(part) : NaN
 		return n >= 1 && n <= LAYER_COUNT ? n : null
 	}
-	const parts = text
-		.replace(/\s*-\s*/g, '-')
-		.split(/[\s,]+/)
-		.filter((p) => p !== '')
-	for (const part of parts) {
+	for (const part of listParts(text)) {
 		const [from, to, ...rest] = part.split('-').map(layer)
 		if (part.includes('-')) {
 			if (from === null || to === undefined || to === null || rest.length > 0 || from > to) {
@@ -404,6 +472,7 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		return Number.isInteger(n) && n >= min && n <= max ? n : fallback
 	}
 	const model = WING_MODELS.includes(raw.model as WingModel) ? (raw.model as WingModel) : d.model
+	const acts = parseActList(typeof raw.acts === 'string' ? raw.acts : '')
 	const typed =
 		model === 'compact'
 			? { layers: VIEW_CHECKBOXES.filter((c) => (raw[c.id] ?? c.default) === true).map((c) => c.view), ignored: [] }
@@ -416,6 +485,8 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		views: typed.layers,
 		ignoredLayers: typed.ignored,
 		startPage: int(raw.startPage, d.startPage, 1, 999),
+		acts: acts.acts,
+		ignoredActs: acts.ignored,
 		compactPages: Object.fromEntries(
 			VIEW_CHECKBOXES.map((c) => {
 				const pages = d.compactPages[c.view]
