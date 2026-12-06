@@ -1097,3 +1097,194 @@ describe('soak: network blips', () => {
 		expect(messages(violations)).toEqual([])
 	})
 })
+
+describe('soak findings', () => {
+	afterEach(() => {
+		vi.useRealTimers()
+	})
+
+	it('F2: the setup warning ends during a network blip: the column is given back, at the latest on close', async () => {
+		fakeTime()
+		// Home layer without a home page: the SETUP? warning on column 1 for 6 s; Companion uses nothing there
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', homeLayer: '11', startPage: 1 },
+			{ 1: {} },
+			{
+				wing: { '/$ctl/user/sel': '1' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'wait', ms: 2500 },
+			{ t: 'link', up: false },
+			{ t: 'wait', ms: 1500 },
+			{ t: 'link', up: true },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it("F3: a label write lost in a network blip keeps the engineer's original", async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'A', color: RED } } },
+			{
+				wing: { '/$ctl/user/sel': '1', '/$ctl/user/1/1/bu/name': 'Engineer' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'link', up: false },
+			{ t: 'companionEdit', page: 1, id: 'bu-1', button: { text: 'B', color: RED } },
+			{ t: 'wait', ms: 500 },
+			{ t: 'link', up: true },
+			{ t: 'settle' },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F4: a release lost in a network blip still releases the Companion button', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{
+				wing: { '/$ctl/user/sel': '1' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'press', bankIndex: 0, column: 1, part: 'bu', holdMs: 100 },
+			{ t: 'link', up: false },
+			{ t: 'wait', ms: 2000 },
+			{ t: 'link', up: true },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it("F5: an engineer's LED change during a warning is kept, and close restores it", async () => {
+		fakeTime()
+		// Home page without a Home layer: the SETUP? warning on column 1, which Companion also uses
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', homePage: '9', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{
+				wing: { '/$ctl/user/sel': '1', '/$ctl/user/1/1/led': '0' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'wait', ms: 380 },
+			{ t: 'recall', bank: '1', values: { '/$ctl/user/1/1/led': '1', '/$ctl/user/1/1/col': '10' } },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it("F6: an engineer's name, colour or LED edit on a layer taken over by the start scan survives close", async () => {
+		fakeTime()
+		// Layer 2 is taken over at the start scan, without labels or colours (it is not shown)
+		const s = scenarioOf(
+			'full',
+			{ layers: '1, 2', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'A', color: RED } }, 2: { 'bu-1': { text: 'B', color: RED } } },
+			{ wing: { '/$ctl/user/sel': '1', '/$ctl/user/2/1/bu/name': 'Old', '/$ctl/user/2/1/led': '0' } },
+		)
+		const { violations } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'engineer', path: '/$ctl/user/2/1/bu/name', value: 'Mine' },
+			{ t: 'engineer', path: '/$ctl/user/2/1/led', value: '1' },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F7b: the setup warning ends while its column is held: Companion gets the key up', async () => {
+		fakeTime()
+		// Home page without a Home layer: SETUP? holds column 1 for 6 s although Companion uses nothing there
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', homePage: '9', startPage: 1 },
+			{ 1: {} },
+			{
+				wing: { '/$ctl/user/sel': '1' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'edge', bankIndex: 0, column: 1, part: 'bd', down: true },
+			{ t: 'wait', ms: 4000 },
+			{ t: 'edge', bankIndex: 0, column: 1, part: 'bd', down: false },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F9: the start scan ends on the page it started from (home): no PAGE LOCK?, and page changes are followed', async () => {
+		fakeTime()
+		// Scan: page 1 (layer 1), then page 5 (the Home layer, where the connection starts), which is the target
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', homeLayer: '16', homePage: '5', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Layer 1', color: RED } }, 5: { 'bu-1': { text: 'Home', color: RED } } },
+			{ wing: { '/$ctl/user/sel': '1' }, startPage: 9 },
+		)
+		const { violations } = await run(s, [
+			{ t: 'wait', ms: 1000 },
+			// Companion moves to a page outside every layer (a trigger, another surface): it should be pulled back to 5
+			{ t: 'jump', page: 21 },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F11: an edit made while the takeover is still reading originals survives close', async () => {
+		fakeTime()
+		// U1/1 was in a MIDI mode, so its takeover also reads ch/cc/note/val; the missing ones time out (1 s each)
+		const s = scenarioOf(
+			'compact',
+			{
+				compactUser: true,
+				compactDca: true,
+				compactWingPage: false,
+				compactPageButtons: 'none',
+				compactUserFirstPage: 11,
+			},
+			{ 11: { b1: { text: 'Go', color: RED } } },
+			{ wing: { '/$ctl/cfg/cscmode': 'USER', '/$ctl/user/U1/1/bu/mode': 'MIDINP' }, startPage: 11 },
+		)
+		const { violations } = await run(s, [
+			{ t: 'save' },
+			// The Save cycle is over for the harness (1.6 s), but the new connection is still claiming
+			{ t: 'engineer', path: '/$ctl/user/D2/1/bu/name', value: 'Mine' },
+			// Closed within the 10 s check
+			{ t: 'wait', ms: 3000 },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F12: two snapshot recalls in quick succession: the button is taken back and works for Companion', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{ wing: { '/$ctl/user/sel': '1' } },
+		)
+		// Both snapshots have the engineer's SOF on the button (a snapshot often keeps custom controls as they were)
+		const snapshot = (name: string) => ({ '/$ctl/user/1/1/bu/mode': 'SOF', '/$ctl/user/1/1/bu/name': name })
+		const { keyDowns } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'recall', bank: '1', values: snapshot('Snap A') },
+			{ t: 'recall', bank: '1', values: snapshot('Snap B') },
+			{ t: 'wait', ms: 1000 },
+			// Pressed after both take-backs: Companion should get it
+			{ t: 'press', bankIndex: 0, column: 1, part: 'bu', holdMs: 100 },
+		])
+		expect(keyDowns).toBe(1)
+	})
+})
