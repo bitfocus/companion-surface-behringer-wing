@@ -387,7 +387,7 @@ describe('WingSurface on a fake full WING, layers "1-4, 9" with acts 21-25 and 3
 	})
 })
 
-describe('WingSurface on a fake full WING, layers 1-3 with acts 21-23 and 31-33, home page 10 on layer 8', () => {
+describe('WingSurface on a fake full WING, layers 1-3 with acts 21-25 and 31-33, home page 10 on layer 8', () => {
 	let wing: FakeWing
 	let console_: WingConsole
 	let surface: WingSurface
@@ -396,7 +396,7 @@ describe('WingSurface on a fake full WING, layers 1-3 with acts 21-23 and 31-33,
 		model: 'full',
 		address: '127.0.0.1',
 		layers: '1-3',
-		acts: '21-23, 31-33',
+		acts: '21-25, 31-33',
 		homePage: '10',
 		homeLayer: '8',
 	}
@@ -407,6 +407,7 @@ describe('WingSurface on a fake full WING, layers 1-3 with acts 21-23 and 31-33,
 		21: used('Act 1, layer 1'),
 		22: used('Act 1, layer 2'),
 		23: used('Act 1, layer 3'),
+		24: used('Act 1, extra page 4'),
 		31: used('Act 2, layer 1'),
 		32: used('Act 2, layer 2'),
 		33: used('Act 2, layer 3'),
@@ -480,6 +481,16 @@ describe('WingSurface on a fake full WING, layers 1-3 with acts 21-23 and 31-33,
 		wing.consoleSet('/$ctl/user/sel', 3)
 		await waitFor(() => companion.page === 33)
 	})
+
+	it('a Companion jump to an act page past the chosen layers does not select the Home layer', async () => {
+		wing.consoleSet('/$ctl/user/sel', 1)
+		await waitFor(() => companion.page === 21)
+		await settle()
+		await companionGoesTo(24)
+		await new Promise((r) => setTimeout(r, 2000))
+		expect(wing.values.get('/$ctl/user/sel')).toBe('1')
+		expect(companion.page).toBe(21)
+	}, 15000)
 })
 
 describe('WingSurface on a fake full WING, a home page without acts', () => {
