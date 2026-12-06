@@ -35,6 +35,8 @@ class FakeConsole {
 	readonly requests: number[] = []
 	readonly channels = new Set<number>()
 	valPresent = true
+	/** Like a WING that already has all its clients, or is still booting. */
+	dropAtOnce = false
 	connections = 0
 	closes = 0
 
@@ -78,6 +80,10 @@ class FakeConsole {
 
 	#onConnection(socket: net.Socket): void {
 		this.connections++
+		if (this.dropAtOnce) {
+			socket.destroy()
+			return
+		}
 		this.sockets.push(socket)
 		const index = this.rawByConnection.push(Buffer.alloc(0)) - 1
 		const decoder = new NativeFrameDecoder()
@@ -237,4 +243,14 @@ describe('NativeEventSource against a fake console', () => {
 		expect(fake.requests.length).toBe(requests)
 		expect(source?.isConnected).toBe(false)
 	})
+
+	it('backs off when the console accepts the connection and drops it at once', async () => {
+		fake = new FakeConsole()
+		fake.dropAtOnce = true
+		const port = await fake.listen()
+		source = new NativeEventSource({ host: '127.0.0.1', port, reconnectMinMs: 50, reconnectMaxMs: 2000 })
+		source.start()
+		await new Promise((r) => setTimeout(r, 2000))
+		expect(fake.connections).toBeLessThanOrEqual(8)
+	}, 10000)
 })
