@@ -8,16 +8,19 @@ Needs Companion 5.1 or later.
 ## Setup
 
 1. In **Surfaces → Remote**, add a Behringer WING connection with the console's IP address. Consoles on the same
-   network are also listed for you to add, with the console type set and the first layer chosen.
+   network are also listed for you to add, with the console type set and the first layer (WING Compact: User
+   mode) chosen.
 2. Set **Console** to the type of console: WING, WING Rack or WING Compact. The grid in Companion follows this
    setting. If the console reports another type, the plugin logs an error, writes nothing to it, opens no
    surface and does not hold its OSC subscription (or native connection), so the Wing module can still use it.
 3. Choose the layers to give to Companion:
    - WING and WING Rack: type them in **Layers**. Use layer numbers 1–16 and ranges such as `1-4`, separated
-     by commas or spaces, for example `1-4, 9`. The default is `1`. Parts that are not a layer or a range
-     (`17`, `abc`, `4-1`) are skipped, with a warning for each (see "When the layers, acts or home page are set up wrong").
+     by commas or spaces, for example `1-4, 9`. A range may also be typed with an en or em dash (`1–4`). The
+     default is `1`. Parts that are not a layer or a range (`17`, `abc`, `4-1`) are skipped, with a warning for
+     each (see "When the layers, acts or home page are set up wrong").
    - WING Compact: under **Modes to use**, tick **Use User mode** (on by default), **Use DCA mode** and **Use
-     Main/Matrix mode**. Every button of a used mode belongs to Companion.
+     Main/Matrix mode**. Companion uses the buttons of a used mode on its Companion pages (see "The WING page on
+     the WING Compact" and **Take over only used buttons**).
 
    Other layers and modes keep their own custom controls. If none is chosen, the plugin logs a warning and claims
    nothing.
@@ -32,15 +35,17 @@ Needs Companion 5.1 or later.
      the WING Compact" below. To start on the console's own buttons, see "The WING page on the WING Compact".
      **Acts** gives User mode a different block of pages for each part of a show; see "Acts and the home page on
      the WING Compact".
+   - Companion has pages 1–99, so every page setting is a page from 1 to 99.
    - Optional: a **Home page** to go home to, and on the WING and WING Rack a **Home layer** that shows it. See
      "The home page on the WING and WING Rack" and "Acts and the home page on the WING Compact" below.
-5. The console appears as one surface. In **Surfaces**, open its settings and **allow page changes**: the
-   surface then follows the layer or mode selected on the WING to its page. Without that it stays on one page
-   and logs a warning, and the console shows **PAGE LOCK?** on column 1 of the layer shown (button 1 on the WING
-   Compact) in red with its LED blinking for 6 seconds, once per connection start or **Save**, like **SETUP?**
-   (see "When the layers, acts or home page are set up wrong").
+5. The console appears as one surface. In **Surfaces**, open its settings and tick **Follows the layer selected
+   on the WING**: the surface then follows the layer or mode selected on the WING to its page. Without that it
+   stays on one page and logs a warning, and the console shows **PAGE LOCK?** on column 1 of the layer shown (on
+   the WING Compact the top left button, which is the left page button with **Page buttons** Top) in red with its
+   LED blinking for 6 seconds, once per connection start or **Save** that changes a setting, like **SETUP?** (see
+   "When the layers, acts or home page are set up wrong").
 
-Each setting has a **?** hint that explains it. The settings you rarely need are hidden: tick **Show advanced
+Most settings have a **?** hint that explains them. The settings you rarely need are hidden: tick **Show advanced
 settings** to see **Receive presses via**, **MIDI channel**, **Restore when closed**, **Take over only used
 buttons** (WING Compact only), **OSC port** and **Native port** (Native port only when presses are received via
 Native TCP).
@@ -48,6 +53,24 @@ Native TCP).
 If **Save** does nothing, the connection was added with an earlier version of the plugin and has no value for a
 setting added since (Companion does not fill those in). Those settings stay at their defaults, and the plugin
 logs a warning that names them. Remove the connection in **Surfaces → Remote** and add it again.
+
+### Saving changes
+
+A **Save** applies these settings at once, without a reconnect: **First page**, **Last page**, **Acts**, **Home
+page**, **Wrap around**, **Hold a page button**, **Pages per jump**, **Start on the WING's own buttons**, **Take
+over only used buttons** and **Restore when closed**. The surface stays where it is, apart from what the change
+itself does (a change to **Acts** starts again from the first act).
+
+A Save that changes any other setting (**Console**, **IP address**, **Layers**, **Home layer**, the **Use ...
+mode** boxes, **Button grid**, **Page buttons**, **Receive presses via**, **MIDI channel**, **OSC port** or
+**Native port**) restarts the connection. With **Restore when closed** on, the original settings are written back;
+then the controls are taken over again, the setup check runs again, and the surface starts again as after a
+start: on the Home layer and home page, or on the WING page.
+
+Disabling or removing the connection takes about 1 second: the plugin first waits to see whether it is a Save.
+
+After a network drop, the plugin connects again by itself, and the surface stays where it was. The setup check
+does not run again.
 
 ## Pages
 
@@ -113,16 +136,19 @@ Each used mode has a range of Companion pages, from its **First page** to its **
 User on pages 11–15, DCA from page 2 and Main/Matrix from page 3, these two up to page 99, Companion's last.
 
 - When the mode is switched on the WING, the surface goes to the page last used in that mode. After a start,
-  that is the mode's first page.
+  that is the mode's WING page (with **Start on the WING's own buttons**, the default), or its first page. User
+  mode with a **Home page** starts on the home page.
 - A page change made in Companion (an action, a trigger or a click) stays while it is inside the range. Past
   the last page, the surface goes back to the last page; before the first page, to the first page. With
   **Wrap around** ticked, it goes round instead: past the last page to the first, before the first to the last.
-- With **Last page** `0` there is no limit: you can page forward freely, but not before the first page.
+- With **Last page** `0` the range goes up to page 99, Companion's last: you can page forward up to there, but
+  not before the first page (except to the WING page, see "The WING page on the WING Compact").
 - Ranges may overlap. The page decides what is drawn; the WING's mode decides which banks (U, D or MM) the
   buttons drive.
 
-Example: User on pages 1–3, DCA from page 10 with no limit. Switch to USER: page 1. Go to the next page in
-Companion: page 2. Switch to DCA: page 10. Switch back to USER: page 2.
+Example, with **Start on the WING's own buttons** unticked: User on pages 1–3, DCA from page 10 with no last
+page. Switch to USER: page 1. Go to the next page in Companion: page 2. Switch to DCA: page 10. Switch back to
+USER: page 2.
 
 ### Holding a page button on the WING Compact
 
@@ -133,13 +159,13 @@ Companion: page 2. Switch to DCA: page 10. Switch back to USER: page 2.
   without a **Last page** it does nothing.
 - **Jump by N pages**: goes **Pages per jump** pages back or forward (5 by default). It stops at the first page
   (or the WING page) and at the last page, even with **Wrap around**. Without a last page, it goes the full N
-  pages forward.
+  pages forward, up to page 99.
 - **Nothing**: a held button steps one page, as a short press does.
 
 A short press steps one page at once. A hold replaces that step when 0.6 s is reached, without waiting for the
-release, and counts from the page the press started on. The label does not change during the hold, and the
-button's light is on while it is held. A page button with no label ignores holds too. A change to the setting
-applies at once, without a reconnect.
+release, and counts from the page the press started on. The labels change with the step at the press, and again
+when the hold takes effect; there is no countdown while you hold. The button's light is on while it is held. A
+page button with no label ignores holds too. A change to the setting applies at once, without a reconnect.
 
 ### The WING page on the WING Compact
 
@@ -151,8 +177,8 @@ own function. Only the two page buttons are taken over, so you can go on to the 
   switching the mode goes to the page last used in it, which may be the WING page.
 - On the WING page the right page button shows `PAGE 1 >`. The left one is empty, unless **Wrap around** is
   ticked and the mode has a **Last page**: then it shows `< PAGE n` and goes to the last page. On the first
-  Companion page the left page button shows `< WING`. Companion's page numbers stay as they are; the WING page
-  has no number.
+  Companion page the left page button shows `< WING`. With **Wrap around** and a **Last page**, the right button
+  on the last page shows `WING >`. Companion's page numbers stay as they are; the WING page has no number.
 - With **Wrap around**, the WING page is part of the round: past the last page is the WING page, and before the
   WING page is the last page. Without a last page, the left button goes nowhere on the WING page. Without
   **Wrap around**, the WING page is where paging back stops.
@@ -178,9 +204,11 @@ On the WING Compact, **Acts** and **Home page** apply to **User mode** only. DCA
   own WING page before its first page.
 - **Entering an act:** when Companion moves the surface to a page of an act while User mode is shown, that act
   becomes current and the surface stays on that page. A page outside every act is pulled back into the current
-  act, as with **Wrap around** above. At start the first act is current.
-- **The home page** comes before the act's first page (and before its WING page). The connection starts there,
-  in User mode. After a network drop it stays where it was. The home page is never pulled back.
+  act, as described under "Pages on the WING Compact" (round with **Wrap around**, else to the nearest end). At
+  start the first act is current.
+- **The home page** comes before the act's first page (and before its WING page). User mode starts there: the
+  home page shows as soon as the Compact is in User mode. The plugin does not change the Compact's mode. After a
+  network drop it stays where it was. The home page is never pulled back.
 - **Page buttons in an act:** the page numbers count within the act: `PAGE 1` is the act's first page. A short
   press never goes home, so a show cannot end up there by accident. Back from the act's first page goes to its WING
   page. Back on the WING page does nothing, or goes to the act's last page with **Wrap around** ticked.
@@ -210,24 +238,36 @@ The plugin checks the settings for these problems:
 
 - an act that overlaps another act (the later one is ignored)
 - an act that contains the home page (that page is the home page, not a page of the act)
-- a part of **Acts** that is not a page or a range, such as `abc` or `25-21` (it is ignored)
+- a part of **Acts** that is not a page 1–99 or a range, such as `abc`, `25-21` or `95-105` (it is ignored)
+- text in **Acts** with no act that can be read (**First page**, and on the WING Compact User mode's **Last
+  page**, are used, although they are hidden while **Acts** has text)
+- a **Home page** that is not a page 1–99, such as `abc` or `120` (there is no home page)
+- a **Home layer** that is not a layer 1–16 (there is no Home layer)
 - a **Home layer** that is also in **Layers** (it is used as the Home layer only)
 - a **Home layer** without a **Home page** (the layer keeps its own custom controls)
 - a **Home page** without a **Home layer** on a WING or WING Rack (it is pulled back like any page outside the
   acts)
-- **Acts** on a WING Compact with **Use User mode** off (the acts are ignored)
+- on a WING or WING Rack without acts, a **Home page** that is also a layer's page (choosing that page in
+  Companion selects the Home layer, not the layer)
+- on a WING Compact without acts, a **Home page** inside User mode's pages (that page is the home page, not a
+  page of User mode)
+- **Acts** or a **Home page** on a WING Compact with **Use User mode** off (they are ignored)
 - a part of **Layers** that is not a layer 1–16 or a range, such as `17` or `1000` (it is skipped)
+- layers whose page would be past page 99, such as layers `1-4` with **First page** `98` (they have no page)
+- a page setting stored past page 99, for example by an earlier version of the plugin (page 99 is used)
 
 Each problem gets one line in Companion's log, saying what is wrong and what the plugin does instead, for
 example `Act "21-25" overlaps act 11-25, so it is ignored.` The console shows it too: for 6 seconds, column 1 of
-the layer the WING shows (button 1 on the WING Compact) shows **SETUP?** in red with its LED blinking, then the
-normal labels come back. If Companion does not use that control (on the WING page, or with **Take over only
-used buttons**), it is taken over for the 6 seconds and given back afterwards. **Write button text as WING
-labels** and **Write button colours to the WING** work as for the take-back warning (see "What it changes on the
-console").
+the layer the WING shows (on the WING Compact the top left button, which is the left page button with **Page
+buttons** Top) shows **SETUP?** in red with its LED blinking, then the normal labels come back. If the WING
+shows a layer or mode Companion does not use, the warning goes to the first chosen one, where it is not seen; the
+log line still is. If Companion does not use that control (on a WING or WING Rack with an empty Companion button,
+on the WING Compact's WING page, or with **Take over only used buttons**), it is taken over for the 6 seconds and
+given back afterwards; its presses do not reach Companion. **Write button text as WING labels** and **Write
+button colours to the WING** work as for the take-back warning (see "What it changes on the console").
 
-The check runs when the connection starts and after each **Save** that changes these settings, not after a
-network drop.
+The check runs when the connection starts (also when a **Save** restarts it, see "Saving changes") and after
+each **Save** that changes the layers, acts or home settings, not after a network drop.
 
 ## The grid
 
@@ -315,22 +355,29 @@ itself, without any setup in Companion:
   mode (see "Pages on the WING Compact"). They stop at the first and last page: on the mode's first page the
   previous button goes nowhere, and on its last page (if one is set) the next button goes nowhere. A page change
   made in Companion past the first or last page is not wrapped either: the surface goes back to that page.
+- With **Start on the WING's own buttons** ticked (the default), the WING page comes before the first page: back
+  from the first page goes there, and back stops on the WING page instead (see "The WING page on the WING
+  Compact").
 - To go round instead, tick **Wrap around** (shown when **Console** is WING Compact, off by default): past the
-  last page is the first, before the first page is the last. Without a last page, the previous button still
-  stops at the first page. The setting applies at once, without a reconnect.
+  last page is the first (or the WING page), before the first page (or the WING page) is the last. Without a last
+  page, the previous button still stops at the first page (or the WING page). The setting applies at once,
+  without a reconnect.
 - Presses on them are not passed to Companion.
 - Their WING labels show the page each button goes to, counted from the mode's first page (page 1). On the
-  mode's page 3, they show `< PAGE 2` and `PAGE 4 >`. With a last page they wrap: on page 1 of 5 the left button
-  shows `< PAGE 5`, and on page 5 the right button shows `PAGE 1 >`. A button that goes nowhere (the left button
-  on the first page without a last page, or a button at the first or last page with **Wrap around** unticked)
-  has an empty label. Pressing it does nothing. The labels change on every page change, also one made in
+  mode's page 3, they show `< PAGE 2` and `PAGE 4 >`. With **Start on the WING's own buttons** ticked (the
+  default), the left button on the first page shows `< WING`. With **Wrap around** ticked and a last page, they
+  go round: on page 1 of 5 the left button shows `< PAGE 5`, and on page 5 the right button shows `PAGE 1 >`
+  (`WING >` with **Start on the WING's own buttons**; then `< PAGE 5` is on the WING page instead). A button that
+  goes nowhere has an empty label: the left button where paging back stops (the first page, or the WING page),
+  unless **Wrap around** is ticked and there is a last page, and the right button on the last page with **Wrap
+  around** unticked. Pressing it does nothing. The labels change on every page change, also one made in
   Companion. A button that goes to a page has light grey (WING colour 18).
 - Their LEDs are off. A page button's LED lights only while you hold it down, and goes off when you let go. A
   button that goes nowhere stays off, even while pressed.
 - In **MAIN** mode only the top two rows exist. With Top (the default), MM/1 and MM/2 are the page buttons too,
   so every mode can flip its pages from the WING, and MM/3 and MM/4 are Companion's. With Bottom there are no
   page buttons in MAIN mode: all four MM buttons are Companion's, and the page changes only from Companion.
-- Page changes must be allowed for the surface (Setup, step 5).
+- **Follows the layer selected on the WING** must be ticked in the surface settings (Setup, step 5).
 
 ### Pages are not interchangeable between console types
 
@@ -365,8 +412,9 @@ fit the other:
     with blank text and black, so the control stays with the engineer. Use the WING's layer selection to
     change pages instead.
 
-- WING Compact: every button of a used mode is taken over, whether its Companion button is used or not.
-  To take over only the buttons Companion uses, tick **Take over only used buttons** (under **Show advanced
+- WING Compact: on a Companion page, every button of the shown mode is taken over, whether its Companion button
+  is used or not. On the WING page only the page buttons are (see "The WING page on the WING Compact"). To take
+  over only the buttons Companion uses, tick **Take over only used buttons** (under **Show advanced
   settings**, off by default). It applies to all used modes (User, DCA, Main/Matrix), and then the Compact works
   like the WING above:
   - An empty Companion button leaves its WING button alone, so it keeps the engineer's function, and its presses
@@ -381,23 +429,31 @@ fit the other:
 - A control that is taken over is switched to **MIDI CC (push)** (buttons) or **MIDI CC** (encoders) on the
   **MIDI channel** (16 by default). This is how the WING reports a press over the network. The buttons also
   send real MIDI on that channel, so pick a channel nothing listens to.
-- The names of the controls taken over, and the colour and LED of their columns, are overwritten, unless you turn off **Write button text as WING labels** or **Write button colours to the WING** in the surface settings.
+- The names of the controls taken over, and the colour and LED of their columns, are overwritten, unless you
+  turn off **Write button text as WING labels** or **Write button colours to the WING** in the surface settings.
+  While one is off, Companion never writes, defends or restores that field: it does not write it, does not take
+  back a change to it, and does not write the original back when a control is given back or the connection
+  closes. The WING keeps whatever it shows, so the engineer can change it freely. Turning a setting off does not
+  undo what Companion wrote before.
 - These settings are part of the WING show. A snapshot recall can undo them; the surface takes the buttons
   back at once (see below). It also checks every 10 seconds, in case the WING did not report a change.
 - When a control taken over is changed on the WING (by an engineer or a snapshot recall), Companion takes it
   back at once and shows why on the console: for 6 seconds the control's name is **COMPANION**, its column is
   red and the column's LED blinks. The WING has no blink setting, so the plugin switches the LED on and off
   itself, twice a second. Then Companion's label and colour come back. With **Write button text as WING labels**
-  or **Write button colours to the WING** off, the warning still shows, but afterwards the label or colour goes
-  back to what the WING showed before it, not to Companion's. The change is kept as the control's
-  original, so it comes back when the button is emptied or the connection closes; the warning itself is never
-  kept. If the control is emptied or the connection closes during the warning, the blinking stops at once.
+  or **Write button colours to the WING** off, a change to that field alone is not taken back. A change that is
+  taken back (such as the mode) still shows the warning, but afterwards the label or colour goes back to what the
+  WING showed before it, not to Companion's. The change is kept as the control's original, so it comes back when
+  the button is emptied or the connection closes (labels and colours only while their setting is on); the
+  warning itself is never kept. If the control is emptied or the connection closes during the warning, the
+  blinking stops at once.
 - Companion's log gets one line per control taken back, for example "Layer 3, column 1, upper button was changed
   on the WING; Companion took it back". A snapshot recall that changes many controls at once logs one summary
   line instead. Companion's own buttons show no warning.
-- With **Restore when closed** on (the default), the original modes, names and colours of the
-  controls taken over are written back when the connection is removed or Companion shuts down cleanly. After a
-  crash they are not.
+- With **Restore when closed** on (the default), the original modes, names and colours of the controls taken
+  over are written back when the connection stops: when it is removed or disabled, when a **Save** restarts it
+  (see "Saving changes"), or when Companion shuts down cleanly. Names and colours are written back only while
+  their surface setting is on. After a crash nothing is written back.
 - The WING has one colour and LED per column, not per button. The colour of the upper button is used if it is
   taken over, else that of the lower button, else that of the encoder. When none of them is taken over, the
   column keeps its own colour and LED. Black turns the LED off and sets the column to light grey (WING colour
