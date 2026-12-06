@@ -128,7 +128,8 @@ export function holdPage(page: number, forward: boolean, range: PageRange): numb
 	// Home and the WING page count as the pages before the first, in that order
 	const before = [...(range.home === undefined ? [] : [range.home]), ...(range.wingPage ? [WING_PAGE] : [])]
 	const index = before.indexOf(page)
-	const from = index < 0 ? page : range.first - before.length + index
+	// A page outside the range (the range changed during the hold) counts as its nearest end
+	const from = index < 0 ? Math.min(Math.max(page, range.first), last ?? page) : range.first - before.length + index
 	const to = from + (forward ? hold.jump : -hold.jump)
 	if (to < range.first) return before[Math.max(0, to - range.first + before.length)] ?? range.first
 	return last === null ? to : Math.min(to, last)
@@ -156,6 +157,7 @@ export class PageFollower {
 	readonly #lastUsed = new Map<number, number>()
 	readonly #leftForHome = new Map<number, number>()
 	#target: number | undefined
+	#passing: [number, number] = [0, 0]
 	#steppedAt = -Infinity
 	#landed = false
 	#warned = false
@@ -238,6 +240,8 @@ export class PageFollower {
 			return
 		}
 
+		// Steps only pass the pages between where they started and the target: any other page is Companion's own move
+		if (this.#settling() && (page < this.#passing[0] || page > this.#passing[1])) this.#target = undefined
 		if (page === this.#target) this.#landed = true
 		if (this.#target !== undefined && this.#now() - this.#steppedAt > SETTLE_MS) {
 			if (!this.#landed && !this.#warned) {
@@ -275,10 +279,13 @@ export class PageFollower {
 		this.#align()
 	}
 
-	/** A view that is not shown only remembers the page, for when it is. */
-	goTo(page: number, view = this.#view): void {
+	/**
+	 * A view that is not shown only remembers the page, for when it is. `left` is the page that going home leaves,
+	 * if not the view's page now.
+	 */
+	goTo(page: number, view = this.#view, left?: number): void {
 		if (view === null) return
-		this.#use(view, page)
+		this.#use(view, page, left)
 		if (view === this.#view) this.#align()
 	}
 
@@ -313,6 +320,8 @@ export class PageFollower {
 		const page = scan.pages[scan.index]
 		if (page === undefined) {
 			this.#endScan(scan)
+			// The scan's last step landed (its draws came), and the step back may be none
+			this.#target = undefined
 			this.#step(scan.currentPage, this.targetPage ?? scan.origin)
 			this.#options.onScanned?.()
 			return
@@ -338,9 +347,8 @@ export class PageFollower {
 		if (this.#scan === scan) this.#scan = undefined
 	}
 
-	#use(view: number, page: number): void {
+	#use(view: number, page: number, from = this.pageOf(view)): void {
 		const range = this.#options.rangeOf(view)
-		const from = this.pageOf(view)
 		if (range?.home !== undefined && page === range.home && from !== undefined && from !== range.home) {
 			this.#leftForHome.set(view, from)
 		}
@@ -368,6 +376,8 @@ export class PageFollower {
 
 	#step(from: number, to: number): void {
 		if (from === to) return
+		const [low, high] = this.#settling() ? this.#passing : [from, from]
+		this.#passing = [Math.min(low, from, to), Math.max(high, from, to)]
 		const steps = to - from
 		for (let i = 0; i < Math.abs(steps); i++) this.#options.changePage(steps > 0)
 		this.#target = to
