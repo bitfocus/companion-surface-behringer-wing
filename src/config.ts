@@ -23,6 +23,8 @@ export interface ConnectionConfig {
 	startPage: number
 	/** Compact: the pages of each mode, by view id (`U`, `D`, `MM`), whether it is used or not */
 	compactPages: Record<string, PageRange>
+	/** Compact: whether the page buttons go round from the last page to the first and back; else they stop there */
+	compactWrap: boolean
 	compactGrid: CompactGrid
 	/** Compact: the two buttons that flip pages (left = previous, right = next); they are not on the grid */
 	compactPageButtons: CompactPageButtons
@@ -40,6 +42,7 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	ignoredLayers: [],
 	startPage: 1,
 	compactPages: { U: { first: 1, last: null }, D: { first: 2, last: null }, MM: { first: 3, last: null } },
+	compactWrap: true,
 	// 2 wide, as on the console: a Companion page then looks like the buttons in front of the engineer
 	compactGrid: '2x8',
 	compactPageButtons: 'top',
@@ -83,7 +86,10 @@ export function firstViewChosen(model: WingModel): OptionsObject {
 
 /** The pages the n-th used view may show: one page per WING or Rack layer, a range per Compact mode. */
 export function pageRangeOf(config: ConnectionConfig, view: number): PageRange {
-	if (config.model === 'compact') return config.compactPages[config.views[view]] ?? { first: 1, last: null }
+	if (config.model === 'compact') {
+		const pages = config.compactPages[config.views[view]] ?? { first: 1, last: null }
+		return { ...pages, wrap: config.compactWrap }
+	}
 	return { first: config.startPage + view, last: config.startPage + view }
 }
 
@@ -154,7 +160,8 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 				type: 'number',
 				label: 'Last page',
 				tooltip:
-					`The last Companion page of ${c.name} mode. Paging past it goes back to the first page, and before the first page to this one. ` +
+					`The last Companion page of ${c.name} mode. Paging past it goes back to the first page, and before the first page to this one ` +
+					'(unless Wrap around is unticked). ' +
 					'0: no limit.',
 				default: pages.last ?? 0,
 				min: 0,
@@ -174,6 +181,17 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		min: 1,
 		max: 999,
 		isVisibleExpression: IS_NOT_COMPACT,
+	},
+	{
+		id: 'compactWrap',
+		type: 'checkbox',
+		label: 'Wrap around',
+		tooltip:
+			"Page buttons go from a mode's last page to its first, and from its first page to its last (with a last page set). " +
+			'Untick to stop at the first and last page: there the button has no label and no light. ' +
+			'A page change made in Companion is kept within the same limits.',
+		default: DEFAULT_CONNECTION_CONFIG.compactWrap,
+		isVisibleExpression: IS_COMPACT,
 	},
 	{
 		id: 'compactGrid',
@@ -349,6 +367,7 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 				return [c.view, { first: int(raw[firstPageId(c)], pages.first, 1, 999), last: last === 0 ? null : last }]
 			}),
 		),
+		compactWrap: typeof raw.compactWrap === 'boolean' ? raw.compactWrap : d.compactWrap,
 		compactGrid: COMPACT_GRIDS.some((g) => g.id === raw.compactGrid) ? (raw.compactGrid as CompactGrid) : d.compactGrid,
 		compactPageButtons: COMPACT_PAGE_BUTTONS.some((b) => b.id === raw.compactPageButtons)
 			? (raw.compactPageButtons as CompactPageButtons)
