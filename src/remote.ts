@@ -19,6 +19,7 @@ import {
 	firstViewChosen,
 	parseConnectionConfig,
 	sameSetup,
+	settingLabel,
 	settingsBlockingSave,
 	setupProblems,
 	type ConnectionConfig,
@@ -97,9 +98,8 @@ export class WingRemoteService
 			this.#logSetupProblems(connectionId, config)
 			const blocking = settingsBlockingSave(raw)
 			if (blocking.length > 0) {
-				const labels = new Set(CONNECTION_CONFIG_FIELDS.filter((f) => blocking.includes(f.id)).map((f) => f.label))
 				this.#logger.warn(
-					`${connectionId} was saved by an earlier version of the plugin and has no value for ${[...labels].map((l) => `"${l}"`).join(', ')}. ` +
+					`${connectionId} was saved by an earlier version of the plugin and has no valid value for ${blocking.map((id) => `"${settingLabel(id)}"`).join(', ')}. ` +
 						'Companion cannot save it (Save does nothing), so those settings stay at their defaults. ' +
 						'In Surfaces > Remote, remove the connection and add it again.',
 				)
