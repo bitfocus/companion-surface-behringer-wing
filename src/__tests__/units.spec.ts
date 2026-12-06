@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { ParseExpression, ResolveExpression, type ResolveExpressionOptions } from '@companion-app/expressions'
 import { banksForModel, compactViewForMode, parseControlId, parseValPath, viewsForModel } from '../wing/banks.js'
 import { createGrid } from '../grid.js'
 import { compactBankColumn, compactPhysicalPosition, type CompactPhysicalPosition } from '../wing/compact.js'
@@ -1381,7 +1382,9 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 	it('hints under Acts what a wrong setup is, and where its problems are listed', () => {
 		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'actsHint')).toMatchObject({
 			type: 'static-text',
-			value: 'Acts must not overlap or contain the home page; problems are listed in the log',
+			value:
+				'Acts must not overlap or contain the home page. Any text in Acts hides First page, even text that is not ' +
+				'an act; problems are listed in the log',
 		})
 	})
 
@@ -1397,22 +1400,57 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 	})
 })
 
-/** Evaluates each isVisibleExpression the way Companion does, for these simple expressions only. */
-function visibleFieldIds(shown: Record<string, unknown>): string[] {
-	const options = { ...defaultConnectionOptions(), ...shown }
+/**
+ * Evaluates each isVisibleExpression as Companion 5.1.3 does (shared-lib/lib/IsVisible.ts and Expressions.ts, with
+ * @companion-app/expressions 1.1.1). Its edit form starts from the stored config as it is, without the defaults
+ * (webui Surfaces/Remote/EditPanel.tsx l.71-73), so an option missing there resolves to undefined.
+ */
+function visibleInCompanion(stored: Record<string, unknown>): string[] {
 	return CONNECTION_CONFIG_FIELDS.filter((f) => {
 		if (f.isVisibleExpression === undefined) return true
-		return f.isVisibleExpression.split(' && ').every((term) => {
-			const m = /^\$\(options:(\w+)\)(?: (==|!=) '([^']*)')?$/.exec(term)
-			if (!m) throw new Error(`Unexpected visibility expression: ${term}`)
-			const [, id, op, value] = m
-			if (op === undefined) return Boolean(options[id])
-			return op === '==' ? options[id] === value : options[id] !== value
-		})
+		try {
+			const val = ResolveExpression(ParseExpression(f.isVisibleExpression), {
+				getVariableValue: (idOrLabel, name) => {
+					const [label, option] = name === undefined ? idOrLabel.split(':') : [idOrLabel, name]
+					if (label !== 'options') throw new Error(`Unknown variable "${idOrLabel}"`)
+					return stored[option] as ReturnType<ResolveExpressionOptions['getVariableValue']>
+				},
+				parseVariables: null,
+				unknownVariableValue: '$NA',
+				processTemplateEscapes: false,
+				stringConcatenation: false,
+			})
+			return !!val && val !== 'false' && val !== '0'
+		} catch {
+			return true
+		}
 	}).map((f) => f.id)
 }
 
+function visibleFieldIds(shown: Record<string, unknown>): string[] {
+	return visibleInCompanion({ ...defaultConnectionOptions(), ...shown })
+}
+
 describe('connection settings as shown', () => {
+	it('shows First page for a WING connection stored before Acts existed', () => {
+		const { acts: _a, homePage: _h, homeLayer: _l, ...stored } = defaultConnectionOptions()
+		expect(parseConnectionConfig({ ...stored, model: 'full' }).acts).toEqual([])
+		expect(visibleInCompanion({ ...stored, model: 'full' })).toContain('startPage')
+	})
+
+	it("shows User mode's First and Last page for a Compact connection stored before Acts existed", () => {
+		const { acts: _a, homePage: _h, homeLayer: _l, ...stored } = defaultConnectionOptions()
+		const shown = visibleInCompanion({ ...stored, model: 'compact' })
+		expect(shown).toContain('compactUserFirstPage')
+		expect(shown).toContain('compactUserLastPage')
+	})
+
+	it('shows First page while Acts holds only spaces, and hides it once Acts has an act', () => {
+		expect(visibleFieldIds({ model: 'full', acts: '  ' })).toContain('startPage')
+		expect(visibleFieldIds({ model: 'compact', acts: ' ' })).toContain('compactUserFirstPage')
+		expect(visibleFieldIds({ model: 'full', acts: '11–15' })).not.toContain('startPage')
+	})
+
 	it('shows only the everyday fields, in order, until advanced settings are ticked', () => {
 		expect(visibleFieldIds({ model: 'full', eventSource: 'native', showAdvanced: false })).toEqual([
 			'model',
@@ -1674,9 +1712,20 @@ describe('setupProblems: what is wrong with the acts and home settings', () => {
 	})
 
 	it('a range that cannot be read', () => {
-		expect(full({ acts: 'abc, 25-21' })).toEqual([
+		expect(full({ acts: 'abc, 11-15, 25-21' })).toEqual([
 			'Act "abc" is not a page or a range such as 11-15, so it is ignored.',
 			'Act "25-21" is not a page or a range such as 11-15, so it is ignored.',
+		])
+	})
+
+	it('Acts with no act that can be read, which hides the First page that is then used', () => {
+		expect(full({ acts: 'abc', startPage: 20 })).toEqual([
+			'Act "abc" is not a page or a range such as 11-15, so it is ignored.',
+			'"Acts" has no act that can be read, so the layers start on "First page" 20, which is hidden while Acts has text.',
+		])
+		expect(compact({ acts: 'abc' })).toEqual([
+			'Act "abc" is not a page or a range such as 11-15, so it is ignored.',
+			'"Acts" has no act that can be read, so User mode uses its "First page" and "Last page" (11-15), which are hidden while Acts has text.',
 		])
 	})
 

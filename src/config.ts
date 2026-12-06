@@ -157,7 +157,7 @@ export function hasWingPage(config: ConnectionConfig): boolean {
 const IS_COMPACT = `$(options:model) == 'compact'`
 const IS_NOT_COMPACT = `$(options:model) != 'compact'`
 const IS_ADVANCED = `$(options:showAdvanced)`
-const HAS_NO_ACTS = `$(options:acts) == ''`
+const HAS_NO_ACTS = `trim($(options:acts)) == ''`
 
 export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	{
@@ -200,7 +200,9 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		id: 'actsHint',
 		type: 'static-text',
 		label: '',
-		value: 'Acts must not overlap or contain the home page; problems are listed in the log',
+		value:
+			'Acts must not overlap or contain the home page. Any text in Acts hides First page, even text that is not ' +
+			'an act; problems are listed in the log',
 	},
 	{
 		id: 'compactViewsInfo',
@@ -608,6 +610,7 @@ export function setupProblems(config: ConnectionConfig): string[] {
 				: `Act "${ignored.act}" is not a page or a range such as 11-15, so it is ignored.`,
 		)
 	}
+	const noActRead = config.acts.length === 0 && config.ignoredActs.length > 0
 	if (config.ignoredHomePage !== null) {
 		problems.push(`"${config.ignoredHomePage}" in "Home page" is not a page 1–${PAGE_COUNT}, so there is no home page.`)
 	}
@@ -628,13 +631,23 @@ export function setupProblems(config: ConnectionConfig): string[] {
 			problems.push('"Home page" applies to User mode only, and "Use User mode" is off, so the home page is ignored.')
 		}
 		const user = config.compactPages[COMPACT_USER]
-		if (home !== null && config.acts.length === 0 && home >= user.first && (user.last === null || home <= user.last)) {
-			const pages = user.last === null ? `${user.first} and on` : `${user.first}-${user.last}`
+		const userPages = user.last === null ? `${user.first} and on` : `${user.first}-${user.last}`
+		if (noActRead && config.views.includes(COMPACT_USER)) {
 			problems.push(
-				`Home page ${home} is inside User mode's pages ${pages}, so page ${home} is the home page and not a page of User mode.`,
+				`"Acts" has no act that can be read, so User mode uses its "First page" and "Last page" (${userPages}), which are hidden while Acts has text.`,
+			)
+		}
+		if (home !== null && config.acts.length === 0 && home >= user.first && (user.last === null || home <= user.last)) {
+			problems.push(
+				`Home page ${home} is inside User mode's pages ${userPages}, so page ${home} is the home page and not a page of User mode.`,
 			)
 		}
 		return problems
+	}
+	if (noActRead) {
+		problems.push(
+			`"Acts" has no act that can be read, so the layers start on "First page" ${config.startPage}, which is hidden while Acts has text.`,
+		)
 	}
 	if (config.homeLayerInLayers) {
 		problems.push(
