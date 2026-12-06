@@ -198,7 +198,6 @@ describe('WingConsole whose console is replaced by one of another type', () => {
 			await waitFor(() => lost, 8000)
 			now.mockRestore()
 
-			// A Compact answers at the same address
 			await compact.start(port)
 			await waitFor(() => console_.info?.model === 'compact', 8000)
 			await new Promise((r) => setTimeout(r, 200))
@@ -335,7 +334,6 @@ describe('WingConsole on a fake full WING: takes over only the controls Companio
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('9')
 		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
-		// The rest of the column is the engineer's
 		expect(writes('/$ctl/user/1/1/enc/')).toEqual([])
 		expect(writes('/$ctl/user/1/1/bd/')).toEqual([])
 		expect(writes('/$ctl/user/1/2/')).toEqual([])
@@ -453,7 +451,6 @@ describe('WingConsole on a fake full WING: takes over only the controls Companio
 		await waitFor(() => inputs.length === 1)
 		expect(inputs).toEqual([{ type: 'down', ref: { bankId: '1', column: 2, part: 'bu' } }])
 
-		// Given back: ignored again
 		console_.draw(layer1, 2, 'bu', { text: '', color: '#000000' }, opts)
 		await waitFor(() => wing.values.get('/$ctl/user/1/2/bu/mode') === 'MUTE')
 		wing.release('/$ctl/user/1/2/bu')
@@ -552,7 +549,6 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 		await waitFor(() => wing.values.get('/$ctl/user/1/1/led') === '1')
 	}
 
-	/** Let the take-back warning run out */
 	async function afterWarning() {
 		await vi.advanceTimersByTimeAsync(6100)
 	}
@@ -690,7 +686,6 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 		console_.draw(layer1, 1, 'bu', go, opts)
 		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '9')
 		await new Promise((r) => setTimeout(r, 200))
-		// A control not taken over is the engineer's
 		wing.consoleSet('/$ctl/user/1/2/bu/mode', 'TAP')
 		wing.consoleSet('/$ctl/user/1/2/col', '4')
 		await new Promise((r) => setTimeout(r, 200))

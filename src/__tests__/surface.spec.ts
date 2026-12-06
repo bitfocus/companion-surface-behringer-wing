@@ -68,7 +68,6 @@ class FakeCompanion {
 		}
 	}
 
-	/** Draw every button of the page the surface is on, as Companion does after a page change */
 	async drawPage(): Promise<void> {
 		const page = this.page
 		this.pagesDrawn.push(page)

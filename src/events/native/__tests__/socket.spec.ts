@@ -27,15 +27,12 @@ function encodeDefinition(d: NodeDefinition): Buffer {
 	return Buffer.concat([head, record])
 }
 
-/** A fake console: answers child-definition requests from a small tree and can push value events. */
 class FakeConsole {
 	readonly server = net.createServer((s) => this.#onConnection(s))
 	readonly sockets: net.Socket[] = []
-	/** Raw bytes per connection, as received. */
-	readonly raw: Buffer[] = []
+	readonly rawByConnection: Buffer[] = []
 	/** Ids whose children were requested, in order, across all connections. */
 	readonly requests: number[] = []
-	/** Channels the client sent data on. */
 	readonly channels = new Set<number>()
 	valPresent = true
 	connections = 0
@@ -82,14 +79,14 @@ class FakeConsole {
 	#onConnection(socket: net.Socket): void {
 		this.connections++
 		this.sockets.push(socket)
-		const index = this.raw.push(Buffer.alloc(0)) - 1
+		const index = this.rawByConnection.push(Buffer.alloc(0)) - 1
 		const decoder = new NativeFrameDecoder()
 		let pending = Buffer.alloc(0)
 		let node = ROOT_ID
 		socket.on('close', () => this.closes++)
 		socket.on('error', () => undefined)
 		socket.on('data', (chunk) => {
-			this.raw[index] = Buffer.concat([this.raw[index], chunk])
+			this.rawByConnection[index] = Buffer.concat([this.rawByConnection[index], chunk])
 			for (const { channel, data } of decoder.push(chunk)) {
 				this.channels.add(channel)
 				pending = Buffer.concat([pending, data])
@@ -172,9 +169,9 @@ describe('NativeEventSource against a fake console', () => {
 		await waitFor(() => source?.resolvedIds.get(PATH) === VAL_ID)
 
 		// Handshake: the first bytes select the Audio Engine channel; nothing else is ever sent but requests
-		expect(fake.raw[0].subarray(0, 2).toString('hex')).toBe('dfd1')
+		expect(fake.rawByConnection[0].subarray(0, 2).toString('hex')).toBe('dfd1')
 		expect([...fake.channels]).toEqual([AUDIO_ENGINE_CHANNEL])
-		expect(fake.raw[0].includes(Buffer.from('/*S'))).toBe(false)
+		expect(fake.rawByConnection[0].includes(Buffer.from('/*S'))).toBe(false)
 		expect(fake.requests.slice(0, 6)).toEqual([ROOT_ID, 0xcbb95143, 0xeb7f7670, 0x69ed8cb2, 0x7d571f48, BU_ID])
 
 		fake.push(Buffer.concat([valueEvent(127), Buffer.from([0xd7, 0, 0, 0, 0x11, 0x05]), valueEvent(0)]))
@@ -200,8 +197,8 @@ describe('NativeEventSource against a fake console', () => {
 	it('keeps the connection alive with 0xdf 0xd1', async () => {
 		await setup()
 		await waitFor(() => source?.isConnected === true)
-		const before = channelSwitches(fake.raw[0])
-		await waitFor(() => channelSwitches(fake.raw[0]) >= before + 3)
+		const before = channelSwitches(fake.rawByConnection[0])
+		await waitFor(() => channelSwitches(fake.rawByConnection[0]) >= before + 3)
 	})
 
 	it('retries a path whose node appears later', async () => {
@@ -222,7 +219,7 @@ describe('NativeEventSource against a fake console', () => {
 		await waitFor(() => fake.connections === 2)
 		await waitFor(() => source?.resolvedIds.get(PATH) === VAL_ID && fake.requests.at(-1) !== undefined)
 		await waitFor(() => fake.requests.filter((id) => id === BU_ID).length >= 2)
-		expect(fake.raw[1].subarray(0, 2).toString('hex')).toBe('dfd1')
+		expect(fake.rawByConnection[1].subarray(0, 2).toString('hex')).toBe('dfd1')
 		fake.push(valueEvent(1))
 		await waitFor(() => values.length === 1)
 		expect(values).toEqual([[PATH, 1]])

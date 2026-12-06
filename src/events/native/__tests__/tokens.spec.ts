@@ -30,7 +30,7 @@ const WRP_DAW_ON_REPLY = hex('df001fdf17c242beefaeab000003246f6e06444157204f4e00
 const definitions = (tokens: Token[]): NodeDefinition[] =>
 	tokens.flatMap((t) => (t.kind === 'definition' && t.definition ? [t.definition] : []))
 
-/** Builds a definition record token (unescaped) for tests. */
+/** Unescaped. */
 function definitionToken(def: { parentId: number; id: number; index?: number; name: string; flags?: number }): Buffer {
 	const name = Buffer.from(def.name)
 	const record = Buffer.concat([

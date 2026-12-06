@@ -199,7 +199,7 @@ describe('PageFollower', () => {
 				}
 			},
 		})
-		/** Move the fake clock on, running the timers that fall due on the way */
+		/** Runs the timers that fall due on the way */
 		const advance = (ms: number) => {
 			const end = now + ms
 			for (;;) {
@@ -211,7 +211,6 @@ describe('PageFollower', () => {
 			}
 			now = end
 		}
-		/** Where the surface is after the steps so far, starting from `from` */
 		const landed = (from: number) => steps.reduce((page, forward) => page + (forward ? 1 : -1), from)
 		return { follower, steps, landed, stuck: () => stuck, scanned: () => scanned, advance }
 	}
@@ -1062,10 +1061,7 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 	})
 })
 
-/**
- * The ids of the connection fields Companion shows for these options, in order.
- * Evaluates each field's isVisibleExpression the way Companion does for these simple expressions.
- */
+/** Evaluates each isVisibleExpression the way Companion does, for these simple expressions only. */
 function visibleFieldIds(options: Record<string, unknown>): string[] {
 	return CONNECTION_CONFIG_FIELDS.filter((f) => {
 		if (f.isVisibleExpression === undefined) return true
@@ -1196,7 +1192,6 @@ describe('discoveredConnection', () => {
 		})
 		const rack = discoveredConnection(parseInfoReply('WING,10.0.0.6,Stage,wing-rack,S2,3.1.1')!)
 		expect(rack.config).toMatchObject({ address: '10.0.0.6', model: 'rack', layers: '1' })
-		// The prefilled layer and tick are read back as the first view
 		expect(parseConnectionConfig(rack.config).views).toEqual(['1'])
 		expect(parseConnectionConfig(compact.config).views).toEqual(['U'])
 	})
