@@ -11,6 +11,7 @@ const GET_TIMEOUT_MS = 1000
 /** Bursts with a pause between them, so a full redraw cannot flood the console. */
 const SEND_BURST_SIZE = 20
 const SEND_BURST_INTERVAL_MS = 5
+const OWN_VALUES_KEPT = 4
 /** Long enough for a late report of our own Set to be known as ours. */
 const RECENT_SET_WINDOW_MS = 3000
 
@@ -60,6 +61,8 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	readonly #pendingGets = new Map<string, PendingGet[]>()
 	/** Per path: ascii value -> when it was set */
 	readonly #recentSets = new Map<string, Map<string, number>>()
+	/** Per path, the value last read back and the values set since, oldest first */
+	readonly #ownValues = new Map<string, string[]>()
 
 	constructor(options: WingOscClientOptions) {
 		super()
@@ -156,6 +159,23 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 		for (const [v, at] of recent) if (now - at > RECENT_SET_WINDOW_MS) recent.delete(v)
 		recent.set(String(value), now)
 		this.#recentSets.set(path, recent)
+		const values = this.#ownValues.get(path) ?? []
+		values.push(String(value))
+		this.#ownValues.set(path, values.slice(-OWN_VALUES_KEPT))
+	}
+
+	/** The value last set for `path` was read back from the console. */
+	confirm(path: string): void {
+		const values = this.#ownValues.get(path)
+		if (values) this.#ownValues.set(path, values.slice(-1))
+	}
+
+	/**
+	 * As ascii, oldest first: the value last confirmed and the values set since. The console showing one of them but
+	 * the last means later Sets were lost.
+	 */
+	ownValues(path: string): readonly string[] {
+		return this.#ownValues.get(path) ?? []
 	}
 
 	/**

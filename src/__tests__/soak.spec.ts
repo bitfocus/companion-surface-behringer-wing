@@ -1054,6 +1054,28 @@ describe('soak: network blips', () => {
 		expect(messages(violations)).toEqual([])
 	})
 
+	it("a label write lost in a blip between keep-alives: the check writes it again, and keeps the engineer's original", async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'A', color: RED } } },
+			{
+				wing: { '/$ctl/user/sel': '1', '/$ctl/user/1/1/bu/name': 'Engineer' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'link', up: false },
+			{ t: 'companionEdit', page: 1, id: 'bu-1', button: { text: 'B', color: RED } },
+			{ t: 'wait', ms: 200 },
+			{ t: 'link', up: true },
+			{ t: 'settle' },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
 	it('a release lost in a network blip still releases the Companion key', async () => {
 		fakeTime()
 		const s = scenarioOf(
