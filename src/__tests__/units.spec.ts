@@ -33,6 +33,14 @@ describe('parseInfoReply', () => {
 			firmware: '3.1.1,extra',
 		})
 	})
+	it('keeps the model and serial when the console name holds a comma', () => {
+		expect(parseInfoReply('WING,192.168.1.20,FOH, Main,wing-compact,S123456,3.1.1')).toMatchObject({
+			name: 'FOH, Main',
+			model: 'compact',
+			serial: 'S123456',
+			firmware: '3.1.1',
+		})
+	})
 	it('treats ngc-full as full and rejects other text', () => {
 		expect(parseInfoReply('WING,1,a,ngc-full,s,3')?.model).toBe('full')
 		expect(parseInfoReply('X32,1,a,b,c,d')).toBeNull()
