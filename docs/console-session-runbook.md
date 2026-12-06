@@ -34,7 +34,6 @@ Only a person runs this session. Agents do not connect to the console.
    | Use DCA mode, First page, Last page         | on, `11`, `11`                         |
    | Use Main/Matrix mode, First page, Last page | on, `12`, `12`                         |
    | Sets                                        | empty                                  |
-   | Home page                                   | empty                                  |
    | Wrap around                                 | on (C3 step 7 expects it to wrap)      |
    | Start on the WING's own buttons             | off                                    |
    | Button grid                                 | `2 wide (as on the console)`           |

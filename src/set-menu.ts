@@ -9,16 +9,19 @@ export interface MenuSlot {
 }
 
 export interface MenuButton extends MenuSlot {
-	set: number
+	/** undefined: a free slot */
+	set: number | undefined
 	display: PartDisplay
 }
 
 /** The WING's light grey, as the page buttons */
 const MENU_COLOR = '#ffffff'
+/** Black is written as the WING's neutral light grey, LED off */
+const FREE_COLOR = '#000000'
 
 /**
  * The set menu, drawn by the plugin: one button per set, in the order of `slots`. Sets past the last slot are left
- * off.
+ * off. Slots without a set are blank, so nothing of the WING's own shows through.
  */
 export class SetMenu {
 	readonly #slots: readonly MenuSlot[]
@@ -32,11 +35,11 @@ export class SetMenu {
 	}
 
 	buttons(setNames: readonly string[], current: number): MenuButton[] {
-		return this.#slots.slice(0, setNames.length).map((slot, set) => ({
-			...slot,
-			set,
-			display: { text: setNames[set], color: MENU_COLOR, led: set === current },
-		}))
+		return this.#slots.map((slot, set) =>
+			set < setNames.length
+				? { ...slot, set, display: { text: setNames[set], color: MENU_COLOR, led: set === current } }
+				: { ...slot, set: undefined, display: { text: '', color: FREE_COLOR, led: false } },
+		)
 	}
 
 	/** undefined: not a set's button */

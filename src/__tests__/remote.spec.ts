@@ -234,7 +234,6 @@ describe('saving a remote connection', () => {
 			address: '127.0.0.9',
 			layers: '1-4',
 			startPage: 10,
-			homePage: '1',
 		}
 		try {
 			await WingPlugin.remote!.startConnections([{ connectionId: 'c3', config: { ...full, homeLayer: '4' } }])
@@ -250,7 +249,7 @@ describe('saving a remote connection', () => {
 		}
 	})
 
-	it('logs a Home page or Home layer it cannot read, as it does for Layers and Sets', async () => {
+	it('logs a Home layer it cannot read, as it does for Layers and Sets', async () => {
 		const warnings: string[] = []
 		const global_ = globalThis as { SURFACE_LOGGER?: unknown }
 		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
@@ -258,10 +257,7 @@ describe('saving a remote connection', () => {
 		}
 		const full = { ...defaultConnectionOptions(), model: 'full', address: '127.0.0.9', layers: '1-4' }
 		try {
-			await WingPlugin.remote!.startConnections([
-				{ connectionId: 'c5', config: { ...full, homePage: '1.5', homeLayer: '17' } },
-			])
-			expect(warnings.filter((w) => w.includes('Home page'))).toHaveLength(1)
+			await WingPlugin.remote!.startConnections([{ connectionId: 'c5', config: { ...full, homeLayer: '17' } }])
 			expect(warnings.filter((w) => w.includes('Home layer'))).toHaveLength(1)
 		} finally {
 			await WingPlugin.remote!.stopConnections(['c5'])
@@ -275,7 +271,7 @@ describe('saving a remote connection', () => {
 		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
 			if (level === 'warn') warnings.push(message)
 		}
-		const full = { ...defaultConnectionOptions(), model: 'full', address: '127.0.0.9', homePage: '1', homeLayer: '16' }
+		const full = { ...defaultConnectionOptions(), model: 'full', address: '127.0.0.9', homeLayer: '16' }
 		try {
 			await WingPlugin.remote!.startConnections([{ connectionId: 'c4', config: { ...full, layers: '1000' } }])
 			expect(warnings).toEqual(['c4: "1000" in "Layers" is not a layer 1–16 or a range such as 1-4, so it is skipped.'])
@@ -285,8 +281,8 @@ describe('saving a remote connection', () => {
 		}
 	})
 
-	it('applies a changed live setting (Sets, Home page, Wrap around) on Save without closing the surface', async () => {
-		await companion.save('c1', { ...config, sets: '21-25', homePage: '1', compactWrap: true })
+	it('applies a changed live setting (Sets, Wrap around) on Save without closing the surface', async () => {
+		await companion.save('c1', { ...config, sets: '21-25', compactWrap: true })
 		await new Promise((r) => setTimeout(r, 300))
 		expect(companion.log).not.toContain('closed wing-S0001')
 	})

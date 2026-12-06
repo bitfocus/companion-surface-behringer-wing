@@ -230,7 +230,6 @@ export function randomScenario(rng: Rng): Scenario {
 		if (rng.chance(0.4)) raw.homeLayer = String(rng.int(9, 16))
 	}
 	if (rng.chance(0.5)) raw.sets = randomSets(rng)
-	if (rng.chance(0.5)) raw.homePage = String(rng.int(1, 9))
 
 	const wing: Record<string, string> = {}
 	const initial = fakeInitialValues(MODEL_STRING[model])
@@ -385,7 +384,6 @@ function pageCandidates(s: Scenario, rng: Rng): number[] {
 	const config = parseConnectionConfig(s.raw)
 	const pages = [rng.int(1, 99), rng.int(1, 99)]
 	for (const set of config.sets) pages.push(set.first, set.last, rng.int(set.first, set.last))
-	if (config.homePage !== null) pages.push(config.homePage, config.homePage)
 	if (config.model === 'compact') {
 		for (const range of Object.values(config.compactPages)) pages.push(range.first, range.last ?? range.first + 3)
 	} else {
@@ -396,8 +394,7 @@ function pageCandidates(s: Scenario, rng: Rng): number[] {
 
 function randomConfigPatch(rng: Rng, s: Scenario): Raw {
 	const which = rng.int(0, 7)
-	if (which === 0) return { sets: rng.chance(0.3) ? '' : randomSets(rng) }
-	if (which === 1) return { homePage: rng.chance(0.3) ? '' : String(rng.int(1, 12)) }
+	if (which <= 1) return { sets: rng.chance(0.3) ? '' : randomSets(rng) }
 	if (s.model !== 'compact') return { startPage: rng.int(1, 30) }
 	if (which === 2) return { compactWrap: rng.chance(0.5) }
 	if (which === 3) return { compactHold: rng.pick(['ends', 'jump', 'none']), compactHoldPages: rng.int(1, 4) }
@@ -737,7 +734,7 @@ export async function run(
 				fail(
 					`page-mismatch`,
 					step,
-					`Companion is on page ${host.page}, which is not a page of view ${console_.views[console_.activeView!]?.id} (${JSON.stringify(c.sets)}, home ${c.homePage})`,
+					`Companion is on page ${host.page}, which is not a page of view ${console_.views[console_.activeView!]?.id} (${JSON.stringify(c.sets)})`,
 				)
 		}
 		// Labels of taken controls are Companion's current draw
@@ -938,8 +935,10 @@ function consoleValue(path: string, value: string): string | number {
 
 function menuLabel(c: ConnectionConfig, bankId: string, bankIndex: number, column: number, part: ControlPart) {
 	if (!hasSetMenu(c) || !bankId.startsWith('U')) return undefined
-	const set = compactSetMenu(c.compactPageButtons).setAt({ bankIndex, column, part }, c.sets.length)
-	return set === undefined ? undefined : toWingName(setNames(c)[set])
+	const menu = compactSetMenu(c.compactPageButtons)
+	const slot = menu.setAt({ bankIndex, column, part }, menu.capacity)
+	if (slot === undefined) return undefined
+	return slot < c.sets.length ? toWingName(setNames(c)[slot]) : ''
 }
 
 function pageFits(c: ConnectionConfig, console_: WingConsole, page: number): boolean {
@@ -949,10 +948,9 @@ function pageFits(c: ConnectionConfig, console_: WingConsole, page: number): boo
 	if (c.model === 'compact') {
 		const ranges = [c.compactPages[view.id]]
 		if (view.id === 'U') ranges.push(...c.sets.map((a) => ({ first: a.first, last: a.last as number | null })))
-		if (view.id === 'U' && c.homePage !== null) ranges.push({ first: c.homePage, last: c.homePage })
 		return ranges.some((r) => r && page >= r.first && (r.last === null || page <= Math.max(r.first, r.last)))
 	}
-	if (view.id === c.homeLayer) return c.homePage === null || page === c.homePage
+	if (view.id === c.homeLayer) return true
 	const n = c.views.indexOf(view.id)
 	if (c.sets.length === 0) return page === c.startPage + n
 	// A layer with no page in the current set (which the harness cannot see) is left on any page
@@ -1073,10 +1071,10 @@ describe('soak: network blips', () => {
 
 	it('the setup warning ends during a network blip: the column is given back once the WING answers again', async () => {
 		fakeTime()
-		// Home layer without a home page: the SETUP? warning on column 1 for 6 s; Companion uses nothing there
+		// A layer that cannot be read: the SETUP? warning on column 1 for 6 s; Companion uses nothing there
 		const s = scenarioOf(
 			'full',
-			{ layers: '1', homeLayer: '11', startPage: 1 },
+			{ layers: '1, 1000', homeLayer: '11', startPage: 1 },
 			{ 1: {} },
 			{
 				wing: { '/$ctl/user/sel': '1' },
@@ -1177,10 +1175,10 @@ describe('soak findings', () => {
 
 	it('F2:the setup warning ends during a network blip: the column is given back, at the latest on close', async () => {
 		fakeTime()
-		// Home layer without a home page: the SETUP? warning on column 1 for 6 s; Companion uses nothing there
+		// A layer that cannot be read: the SETUP? warning on column 1 for 6 s; Companion uses nothing there
 		const s = scenarioOf(
 			'full',
-			{ layers: '1', homeLayer: '11', startPage: 1 },
+			{ layers: '1, 1000', homeLayer: '11', startPage: 1 },
 			{ 1: {} },
 			{
 				wing: { '/$ctl/user/sel': '1' },
@@ -1264,10 +1262,10 @@ describe('soak findings', () => {
 
 	it("F5: an engineer's LED change during a warning is kept, and close restores it", async () => {
 		fakeTime()
-		// Home page without a Home layer: the SETUP? warning on column 1, which Companion also uses
+		// A layer that cannot be read: the SETUP? warning on column 1, which Companion also uses
 		const s = scenarioOf(
 			'full',
-			{ layers: '1', homePage: '9', startPage: 1 },
+			{ layers: '1, 1000', startPage: 1 },
 			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
 			{
 				wing: { '/$ctl/user/sel': '1', '/$ctl/user/1/1/led': '0' },
@@ -1340,10 +1338,10 @@ describe('soak findings', () => {
 
 	it('F7b: the setup warning ends while its column is held: Companion gets the key up', async () => {
 		fakeTime()
-		// Home page without a Home layer: SETUP? holds column 1 for 6 s although Companion uses nothing there
+		// A layer that cannot be read: SETUP? holds column 1 for 6 s although Companion uses nothing there
 		const s = scenarioOf(
 			'full',
-			{ layers: '1', homePage: '9', startPage: 1 },
+			{ layers: '1, 1000', startPage: 1 },
 			{ 1: {} },
 			{
 				wing: { '/$ctl/user/sel': '1' },
@@ -1376,18 +1374,18 @@ describe('soak findings', () => {
 		expect(messages(violations)).toEqual([])
 	})
 
-	it('F9: the start scan ends on the page it started from (home): no PAGE LOCK?, and page changes are followed', async () => {
+	it('F9: the start scan ends on the page it started from: no PAGE LOCK?, and page changes are followed', async () => {
 		fakeTime()
-		// Scan: page 1 (layer 1), then page 5 (the Home layer, where the connection starts), which is the target
+		// Scan: page 1 (layer 1, where the connection starts), which is the target
 		const s = scenarioOf(
 			'full',
-			{ layers: '1', homeLayer: '16', homePage: '5', startPage: 1 },
-			{ 1: { 'bu-1': { text: 'Layer 1', color: RED } }, 5: { 'bu-1': { text: 'Home', color: RED } } },
+			{ layers: '1', homeLayer: '16', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Layer 1', color: RED } } },
 			{ wing: { '/$ctl/user/sel': '1' }, startPage: 9 },
 		)
 		const { violations } = await run(s, [
 			{ t: 'wait', ms: 1000 },
-			// Companion moves to a page outside every layer (a trigger, another surface): it should be pulled back to 5
+			// Companion moves to a page outside every layer (a trigger, another surface): it should be pulled back to 1
 			{ t: 'jump', page: 21 },
 			{ t: 'settle' },
 		])

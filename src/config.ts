@@ -31,9 +31,7 @@ export interface ConnectionConfig {
 	/** WING and Rack: with sets, the n-th view goes on the current set's n-th page */
 	sets: PageSet[]
 	ignoredSets: IgnoredSet[]
-	homePage: number | null
-	ignoredHomePage: string | null
-	/** WING and Rack: shows the home page, as one more view after `views` */
+	/** WING and Rack: where the set menu goes, as one more view after `views` */
 	homeLayer: string | null
 	ignoredHomeLayer: string | null
 	/** The Home layer was typed in Layers too, and was dropped from `views` */
@@ -65,8 +63,6 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	startPage: 1,
 	sets: [],
 	ignoredSets: [],
-	homePage: null,
-	ignoredHomePage: null,
 	homeLayer: null,
 	ignoredHomeLayer: null,
 	homeLayerInLayers: false,
@@ -127,14 +123,11 @@ export function pageRangeOf(config: ConnectionConfig, view: number, set = 0): Pa
 			wrap: config.compactWrap,
 			hold,
 			...(hasWingPage(config) ? { wingPage: true } : {}),
-			...(user && config.homePage !== null ? { home: config.homePage } : {}),
 			...(user && hasSetMenu(config) ? { home: MENU_PAGE } : {}),
 			...(current ? { set: setNames(config)[config.sets.indexOf(current)] } : {}),
 		}
 	}
-	if (view === homeViewOf(config)) {
-		return config.homePage === null ? undefined : { first: config.homePage, last: config.homePage }
-	}
+	if (view === homeViewOf(config)) return undefined
 	const current = config.sets[set] ?? config.sets[0]
 	if (!current) {
 		const page = config.startPage + view
@@ -144,7 +137,7 @@ export function pageRangeOf(config: ConnectionConfig, view: number, set = 0): Pa
 	return page <= current.last ? { first: page, last: page } : undefined
 }
 
-/** Sets and the home page apply to the Compact's User mode only. */
+/** Sets and the set menu apply to the Compact's User mode only. */
 export const COMPACT_USER = 'U'
 
 export function homeViewOf(config: ConnectionConfig): number | undefined {
@@ -156,12 +149,7 @@ export function setNames(config: ConnectionConfig): string[] {
 }
 
 export function hasSetMenu(config: ConnectionConfig): boolean {
-	return (
-		config.model === 'compact' &&
-		config.views.includes(COMPACT_USER) &&
-		config.sets.length > 0 &&
-		config.homePage === null
-	)
+	return config.model === 'compact' && config.views.includes(COMPACT_USER) && config.sets.length > 0
 }
 
 export function setOf(config: ConnectionConfig, page: number): number | undefined {
@@ -244,7 +232,6 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 				tooltip:
 					`The first Companion page of ${c.name} mode. The first switch to ${c.name} mode goes here (or to its ` +
 					"WING page, with Start on the WING's own buttons" +
-					(c.view === COMPACT_USER ? '; with a Home page, User mode starts there' : '') +
 					`). After that, switching to ${c.name} mode goes back to the page last used in it. ` +
 					'Tick "Follows the layer selected on the WING" in the surface settings.',
 				default: pages.first,
@@ -280,25 +267,10 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		isVisibleExpression: `${IS_NOT_COMPACT} && ${HAS_NO_SETS}`,
 	},
 	{
-		id: 'homePage',
-		type: 'textinput',
-		label: 'Home page',
-		tooltip:
-			'A Companion page to go home to, for example 1, typically with one button per set that jumps to the first page of ' +
-			'the set. WING and WING Rack: shown on the Home layer, where the ' +
-			'connection starts. WING Compact: User mode only; User mode starts there, and holding the left page button ' +
-			'on the WING page (or the first page) goes there. Leave empty for the set menu the plugin draws on the ' +
-			'Compact from Sets (or for no home without Sets).',
-		default: '',
-		isVisibleExpression: IS_ADVANCED,
-	},
-	{
 		id: 'homeLayer',
 		type: 'textinput',
 		label: 'Home layer',
-		tooltip:
-			'The user layer that shows the Home page, for example 16. Selecting it on the WING shows the Home page, and a ' +
-			'page change in Companion onto the Home page selects it. Do not type it in Layers too. Leave empty for none.',
+		tooltip: 'The user layer for the set menu, for example 16. Do not type it in Layers too. Leave empty for none.',
 		default: '',
 		isVisibleExpression: IS_NOT_COMPACT,
 	},
@@ -322,8 +294,8 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 			'Holding a page button for 0.6 s jumps instead of stepping one page, counted from the page the press started on. ' +
 			'Back goes to the first page (or the WING page), forward to the last page; without a last page, holding ' +
 			'forward does nothing. A jump by N pages stops at the first and the last page, even with Wrap around. ' +
-			'Nothing: a hold steps one page, as a press does. With a Home page, holding back on the WING page (or the ' +
-			'first page) goes home, whatever is chosen here.',
+			'Nothing: a hold steps one page, as a press does. With Sets, holding back on the WING page (or the first ' +
+			'page) goes to the set menu, whatever is chosen here.',
 		default: DEFAULT_CONNECTION_CONFIG.compactHold,
 		choices: COMPACT_HOLDS.map((h) => ({ id: h.id, label: h.label })),
 		isVisibleExpression: IS_COMPACT,
@@ -344,8 +316,8 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		label: "Start on the WING's own buttons",
 		tooltip:
 			"Each used mode gets a WING page before its first Companion page. On it, every button keeps the engineer's own " +
-			'function, only the page buttons are taken over. The connection starts there (User mode with a Home page ' +
-			'starts on the home page), and so does the first visit to a mode. No effect when Page buttons is None.',
+			'function, only the page buttons are taken over. The connection starts there, and so does the first visit ' +
+			'to a mode. No effect when Page buttons is None.',
 		default: DEFAULT_CONNECTION_CONFIG.compactWingPage,
 		isVisibleExpression: IS_COMPACT,
 	},
@@ -594,7 +566,6 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	const typedHomeLayer =
 		model === 'compact' ? { number: null, ignored: null } : parseNumberText(raw.homeLayer, LAYER_COUNT)
 	const homeLayer = typedHomeLayer.number === null ? null : String(typedHomeLayer.number)
-	const homePage = parseNumberText(raw.homePage, PAGE_COUNT)
 	const pagesPastLast: ConnectionConfig['pagesPastLast'] = []
 	const page = (id: string, fallback: number, min: number) => {
 		const n = int(raw[id], fallback, min, Infinity)
@@ -616,8 +587,6 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		startPage: firstPageHidden ? d.startPage : page('startPage', d.startPage, 1),
 		sets: sets.sets,
 		ignoredSets: sets.ignored,
-		homePage: homePage.number,
-		ignoredHomePage: homePage.ignored,
 		homeLayer,
 		ignoredHomeLayer: typedHomeLayer.ignored,
 		homeLayerInLayers: homeLayer !== null && typed.layers.includes(homeLayer),
@@ -646,7 +615,7 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	}
 }
 
-/** What is wrong with the layers, sets and home settings, one sentence per problem, saying what is done instead. */
+/** What is wrong with the layers, sets and Home layer settings, one sentence per problem, saying what is done instead. */
 export function setupProblems(config: ConnectionConfig): string[] {
 	const problems: string[] = []
 	for (const { id, page } of config.pagesPastLast) {
@@ -665,24 +634,9 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		)
 	}
 	const noSetRead = config.sets.length === 0 && config.ignoredSets.length > 0
-	if (config.ignoredHomePage !== null) {
-		problems.push(`"${config.ignoredHomePage}" in "Home page" is not a page 1–${PAGE_COUNT}, so there is no home page.`)
-	}
-	const home = config.homePage
-	if (home !== null) {
-		for (const set of config.sets) {
-			if (home < set.first || home > set.last) continue
-			problems.push(
-				`Set ${setText(set)} contains the home page ${home}, so page ${home} is the home page and not a page of the set.`,
-			)
-		}
-	}
 	if (config.model === 'compact') {
 		if (config.sets.length + config.ignoredSets.length > 0 && !config.views.includes(COMPACT_USER)) {
 			problems.push('"Sets" apply to User mode only, and "Use User mode" is off, so the sets are ignored.')
-		}
-		if ((home !== null || config.ignoredHomePage !== null) && !config.views.includes(COMPACT_USER)) {
-			problems.push('"Home page" applies to User mode only, and "Use User mode" is off, so the home page is ignored.')
 		}
 		const menuSize = compactSetMenu(config.compactPageButtons).capacity
 		if (hasSetMenu(config) && config.sets.length > menuSize) {
@@ -699,11 +653,6 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		if (noSetRead && config.views.includes(COMPACT_USER)) {
 			problems.push(
 				`"Sets" has no set that can be read, so User mode uses pages ${userPages}, the defaults, as its "First page" and "Last page" are hidden while Sets has text.`,
-			)
-		}
-		if (home !== null && config.sets.length === 0 && home >= user.first && (user.last === null || home <= user.last)) {
-			problems.push(
-				`Home page ${home} is inside User mode's pages ${userPages}, so page ${home} is the home page and not a page of User mode.`,
 			)
 		}
 		return problems
@@ -729,23 +678,6 @@ export function setupProblems(config: ConnectionConfig): string[] {
 			`"${config.ignoredHomeLayer}" in "Home layer" is not a layer 1–${LAYER_COUNT}, so there is no Home layer.`,
 		)
 	}
-	if (config.homeLayer !== null && home === null) {
-		const why = config.ignoredHomePage === null ? 'is empty' : 'cannot be read'
-		problems.push(
-			`Layer ${config.homeLayer} is the Home layer, but "Home page" ${why}, so layer ${config.homeLayer} keeps its own controls.`,
-		)
-	}
-	const layer = config.views.find((_, view) => pageRangeOf(config, view)?.first === home)
-	if (config.homeLayer !== null && config.sets.length === 0 && layer !== undefined) {
-		problems.push(
-			`Home page ${home} is the page of layer ${layer}, so selecting page ${home} in Companion selects the Home layer, not layer ${layer}.`,
-		)
-	}
-	if (config.homeLayer === null && home !== null) {
-		problems.push(
-			`Home page ${home} has no Home layer to show it on the console, so a page change onto it is pulled back like any page outside the sets.`,
-		)
-	}
 	return problems
 }
 
@@ -757,8 +689,6 @@ export function sameSetup(a: ConnectionConfig, b: ConnectionConfig): boolean {
 			c.ignoredLayers,
 			c.sets,
 			c.ignoredSets,
-			c.homePage,
-			c.ignoredHomePage,
 			c.homeLayer,
 			c.ignoredHomeLayer,
 			c.homeLayerInLayers,

@@ -990,15 +990,14 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 	})
 })
 
-describe('WingConsole on a fake full WING: warns SETUP? when the sets or home settings are wrong', () => {
+describe('WingConsole on a fake full WING: warns SETUP? when the layers or sets are wrong', () => {
 	let wing: FakeWing
 	let console_: WingConsole
 	let layer2: Bank
 	const opts = { names: true, colors: true }
 	const go = { text: 'Go', color: '#00cc00' } // green: col 14, LED on
 	const COLUMN = '/$ctl/user/2/1'
-	// A home page without a Home layer
-	const wrong = { homePage: 10 }
+	const wrong: Partial<ConnectionConfig> = { ignoredSets: [{ set: 'abc', reason: 'unreadable' }] }
 	const setupSets = () => wing.setsTo(`${COLUMN}/bu/name`).filter((n) => n === 'SETUP?').length
 
 	async function connect(config: Partial<ConnectionConfig> = wrong) {
@@ -1076,14 +1075,14 @@ describe('WingConsole on a fake full WING: warns SETUP? when the sets or home se
 		expect(wing.setsTo(`${COLUMN}/bu/mode`)).toEqual([])
 	})
 
-	it('shows it after a Save that changes the sets or home settings, not after one that changes nothing of them', async () => {
+	it('shows it after a Save that changes the sets, not after one that changes nothing of them', async () => {
 		await connect({})
 		const config = console_.config
 		expect(console_.updateConfig({ ...config, restoreOnClose: false })).toBe(true)
 		await vi.advanceTimersByTimeAsync(500)
 		expect(setupSets()).toBe(0)
 
-		expect(console_.updateConfig({ ...config, homePage: 10 })).toBe(true)
+		expect(console_.updateConfig({ ...config, ...wrong })).toBe(true)
 		await waitFor(() => wing.values.get(`${COLUMN}/bu/name`) === 'SETUP?')
 		await vi.advanceTimersByTimeAsync(6100)
 		await waitFor(() => wing.values.get(`${COLUMN}/bu/mode`) === 'MUTE')
