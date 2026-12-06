@@ -32,6 +32,8 @@ export interface TakeBack {
 /** So unchanged values are not sent again. */
 export interface ColumnWritten {
 	names: Partial<Record<ControlPart, string>>
+	/** A label the WING keeps in another form: writing `asked` again would only change it to `kept` again */
+	unkeptNames?: Partial<Record<ControlPart, { asked: string; kept: string }>>
 	col?: number
 	led?: number
 }
@@ -441,7 +443,10 @@ export class TakeBacks {
 			return
 		}
 		const { part, key } = parsePartSetting(setting)
-		if (key === 'name') written.names[part] = value
+		if (key !== 'name') return
+		const asked = written.names[part]
+		if (asked !== undefined) written.unkeptNames = { ...written.unkeptNames, [part]: { asked, kept: value } }
+		written.names[part] = value
 	}
 }
 

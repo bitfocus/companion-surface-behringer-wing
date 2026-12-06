@@ -353,4 +353,29 @@ describe('WingConsole: takeover edge cases', () => {
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('3')
 		expect(wing.setsTo('/$ctl/user/1/1/col')).toEqual([])
 	})
+
+	it('a label the WING does not keep warns once, not again on every later redraw', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true })
+		await connect()
+		const takenBack: TakeBack[] = []
+		console_.on('takenBack', (t) => takenBack.push(t))
+		// The WING stores labels in capitals (made up), and reports the change
+		wing.onChange = (path, value, source) => {
+			if (source === 'remote' && path.endsWith('/name') && value !== value.toUpperCase()) {
+				setTimeout(() => wing.consoleSet(path, value.toUpperCase()), 5)
+			}
+		}
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await new Promise((r) => setTimeout(r, 500))
+		await vi.advanceTimersByTimeAsync(6100)
+		await new Promise((r) => setTimeout(r, 500))
+		await vi.advanceTimersByTimeAsync(6100)
+		await new Promise((r) => setTimeout(r, 500))
+		const settled = takenBack.length
+		// Later, Companion redraws the same button (a feedback changed)
+		console_.draw(layer1, 1, 'bu', { ...go }, opts)
+		await new Promise((r) => setTimeout(r, 500))
+		expect(takenBack.length).toBe(settled)
+	})
 })

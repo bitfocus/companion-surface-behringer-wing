@@ -645,7 +645,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 					warningName !== undefined && warning?.has(part)
 						? warningName
 						: toWingName(this.#display.get(partPath(bank, column, part))?.text)
-				if (options.force || written.names[part] !== name) {
+				const unkept = written.unkeptNames?.[part]
+				const kept = unkept?.asked === name ? unkept.kept : name
+				if (options.force || written.names[part] !== kept) {
 					written.names[part] = name
 					this.#client.set(`${path}/${part}/name`, name)
 				}
