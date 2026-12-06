@@ -5,7 +5,13 @@ import { COMPACT_GRIDS, COMPACT_PAGE_BUTTONS, type CompactGrid, type CompactPage
 import { viewsForModel } from './wing/banks.js'
 import type { PageHold, PageRange } from './page-follower.js'
 
-export type CompactHold = 'ends' | 'jump' | 'none'
+export const COMPACT_HOLDS = [
+	{ id: 'ends', label: 'Jump to the first / last page' },
+	{ id: 'jump', label: 'Jump by N pages' },
+	{ id: 'none', label: 'Nothing' },
+] as const
+
+export type CompactHold = (typeof COMPACT_HOLDS)[number]['id']
 
 /** Settings of one remote connection to a console. */
 export interface ConnectionConfig {
@@ -32,10 +38,6 @@ export interface ConnectionConfig {
 	compactGrid: CompactGrid
 	/** Compact: the two buttons that flip pages (left = previous, right = next); they are not on the grid */
 	compactPageButtons: CompactPageButtons
-	/**
-	 * Compact: take over only the buttons Companion uses (and the page buttons), as on WING and Rack; else every
-	 * button of a used mode
-	 */
 	compactOnlyUsed: boolean
 	compactWingPage: boolean
 	eventSource: ControlEventSourceKind
@@ -221,11 +223,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 			'Back goes to the first page (or the WING page), forward to the last page; with no last page set, holding ' +
 			'forward does nothing. A jump by N pages stops at the first and the last page, even with Wrap around.',
 		default: DEFAULT_CONNECTION_CONFIG.compactHold,
-		choices: [
-			{ id: 'ends', label: 'Jump to the first / last page' },
-			{ id: 'jump', label: 'Jump by N pages' },
-			{ id: 'none', label: 'Nothing' },
-		],
+		choices: COMPACT_HOLDS.map((h) => ({ id: h.id, label: h.label })),
 		isVisibleExpression: IS_COMPACT,
 	},
 	{
@@ -435,9 +433,7 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 			}),
 		),
 		compactWrap: typeof raw.compactWrap === 'boolean' ? raw.compactWrap : d.compactWrap,
-		compactHold: ['ends', 'jump', 'none'].includes(raw.compactHold as string)
-			? (raw.compactHold as CompactHold)
-			: d.compactHold,
+		compactHold: COMPACT_HOLDS.some((h) => h.id === raw.compactHold) ? (raw.compactHold as CompactHold) : d.compactHold,
 		compactHoldPages: int(raw.compactHoldPages, d.compactHoldPages, 1, 999),
 		compactGrid: COMPACT_GRIDS.some((g) => g.id === raw.compactGrid) ? (raw.compactGrid as CompactGrid) : d.compactGrid,
 		compactPageButtons: COMPACT_PAGE_BUTTONS.some((b) => b.id === raw.compactPageButtons)

@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { SurfaceContext } from '@companion-surface/base'
 import { WingConsole } from '../console.js'
 import { DEFAULT_CONNECTION_CONFIG, parseConnectionConfig } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import { createGrid } from '../grid.js'
 import { WingSurface } from '../surface.js'
+import type { SetTimer } from '../page-follower.js'
 import { fakeInitialValues, FakeWing } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
@@ -319,7 +320,7 @@ describe('WingSurface on a fake WING Compact, User on pages 1-3 and DCA from pag
 })
 
 describe('WingSurface on a fake WING Compact with page buttons', () => {
-	async function setup(raw: Record<string, unknown>) {
+	async function setup(raw: Record<string, unknown>, holdTimer?: SetTimer) {
 		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
 		await wing.start()
 		const config = parseConnectionConfig({
@@ -335,7 +336,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		console_.start()
 		const fake = fakeContext()
 		const grid = createGrid('compact', { grid: config.compactGrid, pageButtons: config.compactPageButtons })
-		const surface = new WingSurface('wing-test', 'WING Compact', console_, grid, fake.context)
+		const surface = new WingSurface('wing-test', 'WING Compact', console_, grid, fake.context, holdTimer)
 		await waitFor(() => ready)
 		await surface.init()
 		const cleanup = async () => {
@@ -687,7 +688,6 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 	})
 
 	it('jumps when a page button is held for 0.6 s, from the page the press started on, instead of stepping', async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true })
 		const raw = {
 			model: 'compact',
 			address: '127.0.0.1',
@@ -697,7 +697,18 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			compactWrap: true,
 			compactWingPage: false,
 		}
-		const { wing, console_, surface, calls, cleanup } = await setup(raw)
+		const holds = new Set<() => void>()
+		const holdTimer: SetTimer = (fn) => {
+			holds.add(fn)
+			return () => holds.delete(fn)
+		}
+		const fireHolds = () => {
+			for (const fn of holds) {
+				holds.delete(fn)
+				fn()
+			}
+		}
+		const { wing, console_, surface, calls, cleanup } = await setup(raw, holdTimer)
 		const pageCalls = () => calls.filter((c) => c.startsWith('page'))
 		const led = (path: string) => Number(wing.values.get(`/$ctl/user/${path}/led`))
 		const configure = (extra: Record<string, unknown>) =>
@@ -713,14 +724,14 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await waitFor(() => name(wing, 'U4/4') === 'PAGE 3 >')
 			wing.release('/$ctl/user/U4/4/bu')
 			await waitFor(() => led('U4/4') === 0)
-			await vi.advanceTimersByTimeAsync(1000)
+			expect(holds.size).toBe(0)
 			expect(pageCalls()).toEqual(['page+'])
 
 			// Held: the step comes at once, then the jump to the last page at 0.6 s, before the release
 			wing.press('/$ctl/user/U4/4/bu')
 			await waitFor(() => name(wing, 'U4/4') === 'PAGE 4 >')
 			expect(led('U4/4')).toBe(1)
-			await vi.advanceTimersByTimeAsync(600)
+			fireHolds()
 			await waitFor(() => name(wing, 'U4/3') === '< PAGE 7')
 			expect(name(wing, 'U4/4')).toBe('PAGE 1 >')
 			expect(pageCalls()).toEqual(['page+', 'page+', 'page+', 'page+', 'page+', 'page+', 'page+'])
@@ -730,21 +741,19 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 
 			// Jump by N, applied without a reconnect: back 3 from page 8 is page 5, not 7 - 3
 			configure({ compactHold: 'jump', compactHoldPages: 3 })
-			await vi.advanceTimersByTimeAsync(2000)
 			wing.press('/$ctl/user/U4/3/bu')
 			await waitFor(() => name(wing, 'U4/3') === '< PAGE 6')
-			await vi.advanceTimersByTimeAsync(600)
+			fireHolds()
 			await waitFor(() => name(wing, 'U4/3') === '< PAGE 4')
 			wing.release('/$ctl/user/U4/3/bu')
 
 			// Nothing: a hold is a step
 			configure({ compactHold: 'none' })
-			await vi.advanceTimersByTimeAsync(2000)
 			wing.press('/$ctl/user/U4/3/bu')
 			await waitFor(() => name(wing, 'U4/3') === '< PAGE 3')
-			await vi.advanceTimersByTimeAsync(1000)
+			fireHolds()
 			wing.release('/$ctl/user/U4/3/bu')
-			await vi.advanceTimersByTimeAsync(100)
+			await new Promise((r) => setTimeout(r, 100))
 			expect(name(wing, 'U4/3')).toBe('< PAGE 3')
 
 			// Without wrapping, back from the first page goes nowhere, and a hold there does not jump to the last
@@ -759,14 +768,13 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			configure({ compactWrap: false, compactHold: 'ends' })
 			const before = pageCalls().length
 			wing.press('/$ctl/user/U4/3/bu')
-			await vi.advanceTimersByTimeAsync(1000)
+			fireHolds()
 			wing.release('/$ctl/user/U4/3/bu')
-			await vi.advanceTimersByTimeAsync(100)
+			await new Promise((r) => setTimeout(r, 100))
 			expect(pageCalls()).toHaveLength(before)
 			expect(name(wing, 'U4/4')).toBe('PAGE 2 >')
 		} finally {
 			await cleanup()
-			vi.useRealTimers()
 		}
 	})
 
