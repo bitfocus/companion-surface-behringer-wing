@@ -27,6 +27,9 @@ export type PageHold = 'ends' | 'none' | { jump: number }
 /** Companion numbers its pages from 1, so 0 can never be one of them. */
 export const WING_PAGE = 0
 
+/** A step past it does not land, so a range without a last page stops there. */
+export const LAST_COMPANION_PAGE = 99
+
 export interface PageFollowerOptions {
 	/**
 	 * The range of the n-th view. Read on every use, so a settings change applies at once. undefined: the view has
@@ -75,7 +78,7 @@ function lastPage(range: PageRange): number | null {
 function inRange(page: number, range: PageRange): boolean {
 	if (page === range.home) return true
 	const last = lastPage(range)
-	return page >= range.first && (last === null || page <= last)
+	return page >= range.first && page <= (last ?? LAST_COMPANION_PAGE)
 }
 
 /**
@@ -86,7 +89,8 @@ function wrap(page: number, range: PageRange): number {
 	if (inRange(page, range)) return page
 	const last = lastPage(range)
 	if (page < range.first) return last === null || range.wrap === false ? range.first : last
-	return range.wrap === false && last !== null ? last : range.first
+	if (last === null) return LAST_COMPANION_PAGE
+	return range.wrap === false ? last : range.first
 }
 
 /**
@@ -131,7 +135,7 @@ export function holdPage(page: number, forward: boolean, range: PageRange): numb
 	const from = index < 0 ? page : range.first - before.length + index
 	const to = from + (forward ? hold.jump : -hold.jump)
 	if (to < range.first) return before[Math.max(0, to - range.first + before.length)] ?? range.first
-	return last === null ? to : Math.min(to, last)
+	return Math.min(to, last ?? LAST_COMPANION_PAGE)
 }
 
 /**

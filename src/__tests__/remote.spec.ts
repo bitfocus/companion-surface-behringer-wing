@@ -205,7 +205,7 @@ describe('saving a remote connection', () => {
 				{ connectionId: 'c2', config: { ...full, acts: '11-15, abc, 14-18' } },
 			])
 			expect(warnings).toEqual([
-				'c2: Act "abc" is not a page or a range such as 11-15, so it is ignored.',
+				'c2: Act "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
 				'c2: Act "14-18" overlaps act 11-15, so it is ignored.',
 			])
 			warnings.length = 0

@@ -673,6 +673,78 @@ describe('holdPage: where holding a page button goes, from the page the press st
 	})
 })
 
+describe("Companion's last page, 99", () => {
+	const open: PageRange = { first: 95, last: null, wrap: false, hold: { jump: 5 } }
+
+	it('a range without a last page stops at page 99', () => {
+		expect(stepPage(99, true, open)).toBe(99)
+		expect(stepPage(99, true, { ...open, wrap: true })).toBe(99)
+		expect(holdPage(97, true, open)).toBe(99)
+		expect(pageButtonDisplay(true, 99, open)).toEqual({ text: '', goes: false })
+	})
+
+	it('stays in step with Companion at its last page: a step past it does not land', () => {
+		let companionPage = 98
+		let now = 0
+		let stuck = 0
+		const follower = new PageFollower({
+			rangeOf: () => ({ first: 98, last: null }),
+			changePage: (forward) => {
+				companionPage = Math.min(99, Math.max(1, companionPage + (forward ? 1 : -1)))
+			},
+			onStuck: () => stuck++,
+			now: () => now,
+			setTimer: () => () => {},
+		})
+		follower.onDraw(98)
+		follower.onViewChanged(0)
+		follower.step(true)
+		now = 50
+		follower.onDraw(99)
+		now = 100
+		follower.step(true)
+		now = 150
+		follower.step(false)
+		now = 5000
+		follower.onDraw(companionPage)
+		expect(follower.targetPage).toBe(companionPage)
+		expect(stuck).toBe(0)
+	})
+
+	it('caps the page settings at 99', () => {
+		for (const id of ['startPage', 'compactUserFirstPage', 'compactUserLastPage', 'compactDcaFirstPage']) {
+			expect(
+				CONNECTION_CONFIG_FIELDS.find((f) => f.id === id),
+				id,
+			).toMatchObject({ max: 99 })
+		}
+	})
+
+	it('gives no page to a layer past page 99, and says so', () => {
+		const config = parseConnectionConfig({ model: 'full', layers: '1-4', startPage: 98 })
+		expect([0, 1, 2, 3].map((view) => pageRangeOf(config, view)?.first)).toEqual([98, 99, undefined, undefined])
+		expect(setupProblems(config)).toEqual([
+			"Layers 3, 4 would go past page 99, Companion's last page, so they have no page.",
+		])
+	})
+
+	it('reads a stored page setting past 99 as page 99, and says so', () => {
+		const config = parseConnectionConfig({ model: 'compact', compactUserFirstPage: 150, compactUserLastPage: 200 })
+		expect(config.compactPages.U).toEqual({ first: 99, last: 99 })
+		expect(setupProblems(config)).toEqual([
+			'"User mode First page" 150 is past page 99, Companion\'s last page, so page 99 is used.',
+			'"User mode Last page" 200 is past page 99, Companion\'s last page, so page 99 is used.',
+		])
+	})
+
+	it('skips an act or a home page past page 99, and says so', () => {
+		expect(setupProblems(parseConnectionConfig({ model: 'full', acts: '11-15, 95-105', homePage: '100' }))).toEqual([
+			'Act "95-105" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+			'"100" in "Home page" is not a page 1–99, so there is no home page.',
+		])
+	})
+})
+
 describe('toWingColor', () => {
 	const PICKER: Array<[number, string]> = [
 		[1, '#F2B84A'],
@@ -836,7 +908,7 @@ describe('pageButtonDisplay', () => {
 
 	it('without a limit, goes on forward, and nowhere before the first page', () => {
 		expect(pageButtonDisplay(true, 3, unlimited)).toEqual({ text: 'PAGE 2 >', goes: true })
-		expect(pageButtonDisplay(true, 101, unlimited)).toEqual({ text: 'PAGE 100 >', goes: true })
+		expect(pageButtonDisplay(true, 98, unlimited)).toEqual({ text: 'PAGE 97 >', goes: true })
 		expect(pageButtonDisplay(false, 3, unlimited)).toEqual({ text: '', goes: false })
 		expect(pageButtonDisplay(false, 4, unlimited)).toEqual({ text: '< PAGE 1', goes: true })
 	})
@@ -911,7 +983,7 @@ describe('pageButtonDisplay', () => {
 
 	it('fits a WING label', () => {
 		expect(pageButtonDisplay(true, 1, { first: 1, last: null }).text.length).toBeLessThanOrEqual(16)
-		expect(pageButtonDisplay(false, 1, { first: 1, last: 999 }).text).toBe('< PAGE 999')
+		expect(pageButtonDisplay(false, 1, { first: 1, last: 99 }).text).toBe('< PAGE 99')
 	})
 })
 
@@ -1713,18 +1785,18 @@ describe('setupProblems: what is wrong with the acts and home settings', () => {
 
 	it('a range that cannot be read', () => {
 		expect(full({ acts: 'abc, 11-15, 25-21' })).toEqual([
-			'Act "abc" is not a page or a range such as 11-15, so it is ignored.',
-			'Act "25-21" is not a page or a range such as 11-15, so it is ignored.',
+			'Act "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
+			'Act "25-21" is not a page 1–99 or a range such as 11-15, so it is ignored.',
 		])
 	})
 
 	it('Acts with no act that can be read, which hides the First page that is then used', () => {
 		expect(full({ acts: 'abc', startPage: 20 })).toEqual([
-			'Act "abc" is not a page or a range such as 11-15, so it is ignored.',
+			'Act "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
 			'"Acts" has no act that can be read, so the layers start on "First page" 20, which is hidden while Acts has text.',
 		])
 		expect(compact({ acts: 'abc' })).toEqual([
-			'Act "abc" is not a page or a range such as 11-15, so it is ignored.',
+			'Act "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
 			'"Acts" has no act that can be read, so User mode uses its "First page" and "Last page" (11-15), which are hidden while Acts has text.',
 		])
 	})
@@ -1743,7 +1815,7 @@ describe('setupProblems: what is wrong with the acts and home settings', () => {
 
 	it('a Home page or Home layer that cannot be read, not called empty', () => {
 		expect(full({ homePage: 'abc', homeLayer: '16' })).toEqual([
-			'"abc" in "Home page" is not a page 1–999, so there is no home page.',
+			'"abc" in "Home page" is not a page 1–99, so there is no home page.',
 			'Layer 16 is the Home layer, but "Home page" cannot be read, so layer 16 keeps its own controls.',
 		])
 		expect(full({ homeLayer: '17' })).toEqual(['"17" in "Home layer" is not a layer 1–16, so there is no Home layer.'])
