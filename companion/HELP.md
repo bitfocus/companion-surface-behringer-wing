@@ -102,10 +102,19 @@ fit the other:
   button is empty when its text is blank and its colour is black: an empty slot, a new untouched button or a
   page button. An empty button leaves the WING control alone, so it keeps the engineer's function.
   - When a button gets used, the plugin records the control's settings, then takes it over.
-  - When a button is emptied, the control gets its recorded settings back at once, even with **Restore when
-    closed** off. The next takeover records the settings again, so the engineer's latest
-    version is what comes back.
+  - When a button is emptied (deleted, or its text cleared and colour set to black), the control gets its
+    recorded settings back at once, even with **Restore when closed** off. The next takeover records the
+    settings again, so the engineer's latest version is what comes back.
   - A layer is taken over once its page has been drawn, which happens when the layer is shown on the WING.
+
+  Companion tells the plugin only the text and colour of a button, not whether it has actions. So:
+  - A button with actions but blank text and a black colour counts as empty. The WING control is not taken
+    over, and pressing it does not run the actions. Give the button some text or a colour.
+  - The same goes for an encoder: give it text or a colour, or its rotate actions never run.
+  - A Companion page button (page up, page down, page number) placed on a WING slot does nothing. It is drawn
+    with blank text and black, so the control stays with the engineer. Use the WING's layer selection to
+    change pages instead.
+
 - WING Compact: every button of a used view is taken over, whether its Companion button is used or not.
 - A control that is taken over is switched to **MIDI CC (push)** (buttons) or **MIDI CC** (encoders) on the
   **MIDI channel** (16 by default). This is how the WING reports a press over the network. The buttons also
