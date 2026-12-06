@@ -1012,6 +1012,15 @@ describe('toWingName', () => {
 		expect(toWingName(undefined)).toBe('')
 		expect(toWingName('EG\\nSOLO')).toBe('EG SOLO')
 	})
+
+	it('does not end a cut label with a space', () => {
+		expect(toWingName('Play cue number 12')).toBe('Play cue number')
+	})
+
+	it('does not cut a label in the middle of a character', () => {
+		expect(toWingName('Fifteen chars..🎤')).toBe('Fifteen chars..🎤')
+		expect(toWingName('Sixteen chars...🎤')).toBe('Sixteen chars...')
+	})
 })
 
 describe('ControlInputDecoder', () => {
