@@ -439,12 +439,9 @@
 				return { rgb, lit, index: entry?.index, name: entry ? entry.name : `col ${v(colPath) ?? '?'}` }
 			}
 
-			/**
-			 * The text colour of a Compact display entry. `col` 1 (Gray blue), the console's default, shows white/grey
-			 * on the real display, and so does a column with no known `col`.
-			 */
+			/** A column with no known `col` shows white/grey on the real display. */
 			function compactTextCss(c) {
-				return c.index === undefined || c.index === 1 ? '#d9dce2' : rgbCss(c.rgb, 1)
+				return c.index === undefined ? '#d9dce2' : rgbCss(c.rgb, 1)
 			}
 
 			function rgbCss(rgb, alpha = 1) {

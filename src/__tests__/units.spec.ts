@@ -513,16 +513,70 @@ describe('PageFollower', () => {
 })
 
 describe('toWingColor', () => {
-	it('maps primaries', () => {
-		expect(toWingColor('#ff0000')).toEqual({ index: 9, on: true })
-		expect(toWingColor('#00ff00')).toEqual({ index: 5, on: true })
-		expect(toWingColor('#800000')).toEqual({ index: 9, on: true })
+	const PICKER: Array<[number, string]> = [
+		[1, '#F2B84A'],
+		[2, '#F0DE50'],
+		[3, '#62C0FA'],
+		[4, '#3E80F6'],
+		[5, '#4A64C8'],
+		[6, '#5A40F6'],
+		[7, '#9640F0'],
+		[8, '#E64CF0'],
+		[9, '#CC3848'],
+		[10, '#EA6848'],
+		[11, '#EC8080'],
+		[12, '#B27038'],
+		[13, '#A6CA44'],
+		[14, '#52AC52'],
+		[15, '#78E4AA'],
+		[16, '#62CCCE'],
+		[17, '#707070'],
+		[18, '#E0E0E0'],
+	]
+
+	it.each(PICKER)('maps the picker colour of col %i to itself', (index, hex) => {
+		expect(toWingColor(hex)).toEqual({ index, on: true })
 	})
 
-	it('maps black (or no colour) to the neutral col 1 with the LED off, so no old colour stays on the display', () => {
-		expect(toWingColor('#000000')).toEqual({ index: 1, on: false })
-		expect(toWingColor('#0a0a0a')).toEqual({ index: 1, on: false })
-		expect(toWingColor(undefined)).toEqual({ index: 1, on: false })
+	it('maps white and near-white to the light grey col 18', () => {
+		expect(toWingColor('#ffffff')).toEqual({ index: 18, on: true })
+		expect(toWingColor('#f0f0f0')).toEqual({ index: 18, on: true })
+		expect(toWingColor('#c0c0c0')).toEqual({ index: 18, on: true })
+		expect(toWingColor('#fff8f0')).toEqual({ index: 18, on: true })
+	})
+
+	it('maps mid and dark greys to the grey col 17', () => {
+		expect(toWingColor('#808080')).toEqual({ index: 17, on: true })
+		expect(toWingColor('#606060')).toEqual({ index: 17, on: true })
+		expect(toWingColor('#303030')).toEqual({ index: 17, on: true })
+	})
+
+	it('maps low-saturation colours to grey rather than to a hue', () => {
+		expect(toWingColor('#c8b4b4')).toEqual({ index: 18, on: true })
+		expect(toWingColor('#6a7078')).toEqual({ index: 17, on: true })
+	})
+
+	it("maps Companion's common colours by hue", () => {
+		expect(toWingColor('#ff0000')).toEqual({ index: 9, on: true }) // red
+		expect(toWingColor('#00ff00')).toEqual({ index: 14, on: true }) // green
+		expect(toWingColor('#00cc00')).toEqual({ index: 14, on: true }) // green
+		expect(toWingColor('#0000ff')).toEqual({ index: 6, on: true }) // blue: the picker's blue-violet is nearest
+		expect(toWingColor('#ffff00')).toEqual({ index: 2, on: true }) // yellow
+		expect(toWingColor('#ff8000')).toEqual({ index: 1, on: true }) // orange: amber
+		expect(toWingColor('#8000ff')).toEqual({ index: 7, on: true }) // purple
+		expect(toWingColor('#ff00ff')).toEqual({ index: 8, on: true }) // magenta
+		expect(toWingColor('#00ffff')).toEqual({ index: 16, on: true }) // cyan: turquoise
+	})
+
+	it('maps a dim saturated colour by hue, not to grey or brown', () => {
+		expect(toWingColor('#800000')).toEqual({ index: 9, on: true })
+		expect(toWingColor('#400000')).toEqual({ index: 9, on: true })
+	})
+
+	it('maps black (or no colour) to the neutral col 18 with the LED off, so no old colour stays on the display', () => {
+		expect(toWingColor('#000000')).toEqual({ index: 18, on: false })
+		expect(toWingColor('#0a0a0a')).toEqual({ index: 18, on: false })
+		expect(toWingColor(undefined)).toEqual({ index: 18, on: false })
 	})
 })
 
