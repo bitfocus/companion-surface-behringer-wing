@@ -1513,7 +1513,7 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 			type: 'static-text',
 			value:
 				'Acts must not overlap or contain the home page. Any text in Acts hides First page, even text that is not ' +
-				'an act; problems are listed in the log and shown as SETUP? on the console',
+				'an act, and its default is then used; problems are listed in the log and shown as SETUP? on the console',
 		})
 	})
 
@@ -1572,6 +1572,27 @@ describe('connection settings as shown', () => {
 		const shown = visibleInCompanion({ ...stored, model: 'compact' })
 		expect(shown).toContain('compactUserFirstPage')
 		expect(shown).toContain('compactUserLastPage')
+	})
+
+	it('uses the default First page while Acts has text but no act that can be read, as First page is then hidden', () => {
+		for (const acts of ['abc', '11–15x', ',']) {
+			const full = parseConnectionConfig({ ...defaultConnectionOptions(), model: 'full', acts, startPage: 20 })
+			expect(full.acts, acts).toEqual([])
+			expect(visibleInCompanion({ ...defaultConnectionOptions(), model: 'full', acts }), acts).not.toContain(
+				'startPage',
+			)
+			expect(pageRangeOf(full, 0), acts).toEqual({ first: 1, last: 1 })
+			const compact = parseConnectionConfig({
+				...defaultConnectionOptions(),
+				model: 'compact',
+				acts,
+				compactUserFirstPage: 30,
+				compactUserLastPage: 35,
+			})
+			expect(compact.compactPages.U, acts).toEqual({ first: 11, last: 15 })
+		}
+		const typed = parseConnectionConfig({ ...defaultConnectionOptions(), model: 'full', acts: ' ', startPage: 20 })
+		expect(pageRangeOf(typed, 0)).toEqual({ first: 20, last: 20 })
 	})
 
 	it('shows First page while Acts holds only spaces, and hides it once Acts has an act', () => {
@@ -1847,15 +1868,19 @@ describe('setupProblems: what is wrong with the acts and home settings', () => {
 		])
 	})
 
-	it('Acts with no act that can be read, which hides the First page that is then used', () => {
+	it('Acts with no act that can be read, which hides First page, so its default is used', () => {
 		expect(full({ acts: 'abc', startPage: 20 })).toEqual([
 			'Act "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
-			'"Acts" has no act that can be read, so the layers start on "First page" 20, which is hidden while Acts has text.',
+			'"Acts" has no act that can be read, so the layers start on page 1, the default, as "First page" is hidden while Acts has text.',
 		])
-		expect(compact({ acts: 'abc' })).toEqual([
+		expect(compact({ acts: 'abc', compactUserFirstPage: 30, compactUserLastPage: 35 })).toEqual([
 			'Act "abc" is not a page 1–99 or a range such as 11-15, so it is ignored.',
-			'"Acts" has no act that can be read, so User mode uses its "First page" and "Last page" (11-15), which are hidden while Acts has text.',
+			'"Acts" has no act that can be read, so User mode uses pages 11-15, the defaults, as its "First page" and "Last page" are hidden while Acts has text.',
 		])
+	})
+
+	it('a First page past the last page, hidden by Acts with no act that can be read, is not reported', () => {
+		expect(full({ acts: 'abc', startPage: 200 })).not.toContainEqual(expect.stringContaining('past page'))
 	})
 
 	it('a Home layer that is also in Layers', () => {
