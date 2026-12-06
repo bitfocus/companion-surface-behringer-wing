@@ -920,6 +920,29 @@ describe('page buttons with a home page before the first page', () => {
 		})
 	})
 
+	it('names the set on a step that enters it from the WING page', () => {
+		expect(pageButtonDisplay(true, WING_PAGE, { ...withWing, set: 'Opener' })).toEqual({ text: 'Opener >', goes: true })
+		expect(pageButtonDisplay(true, WING_PAGE, withWing)).toEqual({ text: 'SET 2 >', goes: true })
+		expect(pageButtonDisplay(false, WING_PAGE, { ...withWing, home: undefined, wrap: true, set: 'Opener' })).toEqual({
+			text: '< Opener',
+			goes: true,
+		})
+	})
+
+	it('keeps page numbers on steps inside the set, and hides edge arrows without wrap', () => {
+		expect(pageButtonDisplay(false, 23, withWing)).toEqual({ text: '< PAGE 2', goes: true })
+		expect(pageButtonDisplay(true, 23, withWing)).toEqual({ text: 'PAGE 4 >', goes: true })
+		expect(pageButtonDisplay(true, 25, withWing)).toEqual({ text: '', goes: false })
+		expect(pageButtonDisplay(false, WING_PAGE, withWing)).toEqual({ text: 'HOLD HOME', goes: true })
+	})
+
+	it('without sets, labels the step from the WING page with its page number', () => {
+		expect(pageButtonDisplay(true, WING_PAGE, { first: 21, last: 25, wingPage: true, home: 10 })).toEqual({
+			text: 'PAGE 1 >',
+			goes: true,
+		})
+	})
+
 	it('names User mode on home without sets', () => {
 		expect(pageButtonDisplay(true, 10, { first: 21, last: 25, home: 10 })).toEqual({ text: 'USER >', goes: true })
 	})

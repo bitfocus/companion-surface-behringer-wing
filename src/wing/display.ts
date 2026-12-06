@@ -27,21 +27,27 @@ export function toWingName(text: string | undefined, length = MAX_NAME_LENGTH): 
 
 /**
  * A page button's WING label, and whether it goes anywhere from `page`. The label names the page the button goes
- * to, counting the mode's pages from 1: `< PAGE 2` and `PAGE 4 >`. On home, forward names the set it goes back to;
- * where holding back goes home, back says so.
+ * to, counting the mode's pages from 1: `< PAGE 2` and `PAGE 4 >`. A step into the set from outside it (from home or
+ * the WING page) names the set instead; where holding back goes home, back says so.
  * A button that goes nowhere (before the first page without a limit, at a limit without wrapping, or in a range of
  * one page) has an empty label. ASCII until console check C13 shows whether arrows work.
  */
 export function pageButtonDisplay(forward: boolean, page: number, range: PageRange): { text: string; goes: boolean } {
 	if (page === range.home) {
 		if (!forward) return { text: '', goes: false }
-		return { text: `${toWingName(range.set ?? 'USER', MAX_NAME_LENGTH - ' >'.length)} >`, goes: true }
+		return { text: arrowed(range.set ?? 'USER', forward), goes: true }
 	}
 	if (!forward && range.home !== undefined && holdPage(page, forward, range) === range.home)
 		return { text: 'HOLD HOME', goes: true }
 	const to = stepPage(page, forward, range)
 	if (to === page) return { text: '', goes: false }
 	if (to === WING_PAGE) return { text: forward ? 'WING >' : '< WING', goes: true }
+	if (page === WING_PAGE && range.set !== undefined) return { text: arrowed(range.set, forward), goes: true }
 	const number = to - range.first + 1
 	return { text: forward ? `PAGE ${number} >` : `< PAGE ${number}`, goes: true }
+}
+
+function arrowed(name: string, forward: boolean): string {
+	const text = toWingName(name, MAX_NAME_LENGTH - ' >'.length)
+	return forward ? `${text} >` : `< ${text}`
 }
