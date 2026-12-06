@@ -446,6 +446,13 @@ export function settingsBlockingSave(raw: OptionsObject): string[] {
 	}).map((field) => field.id)
 }
 
+/** The label of a setting, with the WING Compact mode its page fields belong to, as several share a label. */
+export function settingLabel(id: string): string {
+	const label = CONNECTION_CONFIG_FIELDS.find((f) => f.id === id)?.label ?? id
+	const mode = VIEW_CHECKBOXES.find((c) => id === firstPageId(c) || id === lastPageId(c))
+	return mode ? `${mode.name} mode ${label}` : label
+}
+
 const LAYER_COUNT = 16
 const PAGE_COUNT = 999
 
