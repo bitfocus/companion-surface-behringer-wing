@@ -25,6 +25,9 @@ import {
 	type ConnectionConfig,
 } from './config.js'
 
+// Companion saves a connection as a stop and then a start, without waiting between them (Surface/Outbound.ts saveConfig)
+const SAVE_GRACE_MS = 1000
+
 const createEventSource: EventSourceFactory = (config, client) =>
 	config.eventSource === 'native'
 		? new NativeEventSource({ host: config.address, port: config.nativePort })
@@ -57,6 +60,8 @@ export class WingRemoteService
 {
 	readonly #logger = createModuleLogger('Remote')
 	readonly #consoles = new Map<string, { console: WingConsole; config: ConnectionConfig; configKey: string }>()
+	readonly #pendingStops = new Map<string, { timer: NodeJS.Timeout; done: Promise<void>; settle: () => void }>()
+	readonly #stopping = new Set<Promise<void>>()
 	#discovery: WingDiscovery | undefined
 
 	readonly configFields = CONNECTION_CONFIG_FIELDS
@@ -74,11 +79,19 @@ export class WingRemoteService
 	async destroy(): Promise<void> {
 		this.#discovery?.stop()
 		this.#discovery = undefined
-		await this.stopConnections([...this.#consoles.keys()])
+		for (const pending of this.#pendingStops.values()) clearTimeout(pending.timer)
+		await Promise.all([...this.#consoles.keys()].map(async (connectionId) => this.#stop(connectionId)))
+		await Promise.all(this.#stopping)
 	}
 
 	async startConnections(connectionInfos: RemoteSurfaceConnectionInfo[]): Promise<void> {
 		for (const { connectionId, config: raw } of connectionInfos) {
+			const pending = this.#pendingStops.get(connectionId)
+			if (pending) {
+				clearTimeout(pending.timer)
+				this.#pendingStops.delete(connectionId)
+				pending.settle()
+			}
 			const config = parseConnectionConfig(raw)
 			const configKey = JSON.stringify(config)
 			const existing = this.#consoles.get(connectionId)
@@ -89,7 +102,7 @@ export class WingRemoteService
 				existing.configKey = configKey
 				continue
 			}
-			if (existing) await this.stopConnections([connectionId])
+			if (existing) await this.#stop(connectionId)
 			if (!config.address) continue
 
 			this.#logger.info(
@@ -120,16 +133,42 @@ export class WingRemoteService
 		}
 	}
 
+	/** A start for the same connection within `SAVE_GRACE_MS` cancels the stop: it was a Save. */
 	async stopConnections(connectionIds: string[]): Promise<void> {
-		await Promise.all(
-			connectionIds.map(async (connectionId) => {
-				const entry = this.#consoles.get(connectionId)
-				if (!entry) return
-				this.#consoles.delete(connectionId)
-				this.#logger.info(`Stopping ${connectionId}`)
-				await entry.console.stop()
-			}),
-		)
+		await Promise.all(connectionIds.map(async (connectionId) => this.#stopAfterGrace(connectionId)))
+	}
+
+	async #stopAfterGrace(connectionId: string): Promise<void> {
+		if (!this.#consoles.has(connectionId)) return
+		const pending = this.#pendingStops.get(connectionId)
+		if (pending) return pending.done
+		let settle = () => {}
+		const done = new Promise<void>((resolve) => (settle = resolve))
+		const timer = setTimeout(() => {
+			this.#pendingStops.delete(connectionId)
+			this.#stop(connectionId)
+				.catch((e) => this.#logger.error(`Failed to stop ${connectionId}: ${e}`))
+				.finally(settle)
+		}, SAVE_GRACE_MS)
+		this.#pendingStops.set(connectionId, { timer, done, settle })
+		return done
+	}
+
+	async #stop(connectionId: string): Promise<void> {
+		const pending = this.#pendingStops.get(connectionId)
+		this.#pendingStops.delete(connectionId)
+		const entry = this.#consoles.get(connectionId)
+		if (entry) {
+			this.#consoles.delete(connectionId)
+			this.#logger.info(`Stopping ${connectionId}`)
+			const stopping = entry.console.stop()
+			this.#stopping.add(stopping)
+			await stopping.finally(() => this.#stopping.delete(stopping))
+		}
+		if (pending) {
+			clearTimeout(pending.timer)
+			pending.settle()
+		}
 	}
 
 	#logSetupProblems(connectionId: string, config: ConnectionConfig): void {
