@@ -164,13 +164,17 @@ Setup: as for C1.
    because there is only one colour per column.
 2. For each column, write down the colour that the console shows. Take a photo if you can.
 3. Get `/$ctl/user/U1/1/col` and write down the reply.
+4. Set one of the coloured Companion buttons to black (no colour). The plugin turns that column's `led` off but
+   keeps its `col`. Look at the colour shown next to the button's name on the Compact's display: is it still the
+   old colour, dimmed, or gone?
 
 Record: for each `col` 1..12, the colour on the console. Also whether the number matches the colour name in
-`PALETTE`, which shows if the index is off by one.
+`PALETTE`, which shows if the index is off by one. And what the display shows for a column with `led` off.
 
 If the result is different: change the `rgb` values (or the order) in `PALETTE` in `src/wing/palette.ts`. If the
 index is off by one, change how `#writeColumn` in `src/console.ts` writes `col`. Also update the "Known limits"
-bullet about colours in `companion/HELP.md`.
+bullet about colours in `companion/HELP.md`. If the display still shows the old colour with `led` off, a black Companion button needs a neutral `col`
+(`toWingColor` in `src/wing/palette.ts` keeps the previous index today).
 
 ## C13 (optional): special characters in names
 
