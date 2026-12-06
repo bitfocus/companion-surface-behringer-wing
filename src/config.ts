@@ -162,7 +162,7 @@ export function setMenuOf(config: ConnectionConfig): SetMenu {
 }
 
 export function setOf(config: ConnectionConfig, page: number): number | undefined {
-	const index = config.sets.findIndex((a) => page >= a.first && page <= a.last)
+	const index = config.sets.findIndex((set) => page >= set.first && page <= set.last)
 	return index < 0 ? undefined : index
 }
 
