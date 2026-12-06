@@ -16,26 +16,61 @@ Needs Companion 5.1 or later.
    - WING and WING Rack: type them in **Layers**. Use layer numbers 1–16 and ranges such as `1-4`, separated
      by commas or spaces, for example `1-4, 9`. The default is `1`. Parts that are not a layer or a range
      (`17`, `abc`, `4-1`) are skipped, and the plugin logs one warning that names them.
-   - WING Compact: under **Views to use**, tick **User (U1–U4)**, **DCA (D1–D4)** and **Main/Matrix (MM)**.
+   - WING Compact: under **Modes to use**, tick **Use User mode** (on by default), **Use DCA mode** and **Use
+     Main/Matrix mode**. Every button of a used mode belongs to Companion.
 
-   Other layers keep their own custom controls. If no layer is chosen, the plugin logs a warning and claims
+   Other layers and modes keep their own custom controls. If none is chosen, the plugin logs a warning and claims
    nothing.
 
-4. Set **First page**, the Companion page of the first layer, for example `10`. The layers are sorted by number: the lowest
-   goes on that page, the next on the page after, and so on. `9, 1-4` with page 10 puts layer 1 on page 10,
-   layer 4 on page 13 and layer 9 on page 14. On a Compact the order is User, DCA, Main/Matrix.
+4. Choose the Companion pages:
+   - WING and WING Rack: set **First page**, the Companion page of the first layer, for example `10`. The layers
+     are sorted by number: the lowest goes on that page, the next on the page after, and so on. `9, 1-4` with
+     page 10 puts layer 1 on page 10, layer 4 on page 13 and layer 9 on page 14.
+   - WING Compact: each used mode has its own **First page** and **Last page** (`0` = no limit). See "Pages on
+     the WING Compact" below.
 5. The console appears as one surface. In **Surfaces**, open its settings and **allow page changes**: the
-   surface then follows the layer selected on the WING to its page. Without that it stays on one page and
-   logs a warning.
+   surface then follows the layer or mode selected on the WING to its page. Without that it stays on one page
+   and logs a warning.
 
 Each setting has a **?** hint that explains it. The settings you rarely need are hidden: tick **Show advanced
 settings** to see **Receive presses via**, **MIDI channel**, **Restore when closed**, **OSC port** and **Native
 port** (Native port only when presses are received via Native TCP).
 
+## Pages
+
+### WING and WING Rack
+
+Each chosen layer has its own Companion page: the n-th layer, in number order, is on page (first page + n − 1).
+The surface is locked to that page: if the page is changed in Companion, the surface goes back to it.
+
+### Pages on the WING Compact
+
+Each used mode has a range of Companion pages, from its **First page** to its **Last page**. The defaults are
+User from page 1, DCA from page 2 and Main/Matrix from page 3, all without a limit.
+
+- When the mode is switched on the WING, the surface goes to the page last used in that mode. After a start,
+  that is the mode's first page.
+- A page change made in Companion (an action, a trigger or a click) stays while it is inside the range. Past
+  the last page, the surface goes to the first page; before the first page, it goes to the last page.
+- With **Last page** `0` there is no limit: you can page forward freely, but not before the first page.
+- Ranges may overlap. The page decides what is drawn; the WING's mode decides which banks (U, D or MM) the
+  buttons drive.
+
+Example: User on pages 1–3, DCA from page 10 with no limit. Switch to USER: page 1. Go to the next page in
+Companion: page 2. Switch to DCA: page 10. Switch back to USER: page 2.
+
 ## The grid
 
-Each chosen layer has its own Companion page: the n-th layer, in number order, is on page (first page + n − 1). The grid on
-that page depends on **Console**.
+The grid on each page depends on **Console**.
+
+### Where the grid sits on a page: Offset in grid
+
+Companion has two settings for every surface: **Horizontal Offset in grid** and **Vertical Offset in grid**
+(**Surfaces**, then the settings of the WING surface). They move the WING's grid on the Companion page. The
+offset applies to every page the surface shows.
+
+Example: your pages are 8 × 8 and the Compact uses the 2 wide × 8 high grid. To put the WING's buttons in
+columns 1–2 (counting from 0), set **Horizontal Offset in grid** to `1`.
 
 ### WING and WING Rack
 

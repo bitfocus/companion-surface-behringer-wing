@@ -26,23 +26,26 @@ Only a person runs this session. Agents do not connect to the console.
    unused, because claimed buttons also send real MIDI.
 5. **The surface connection.** In **Surfaces → Remote**, add a Behringer WING connection:
 
-   | Setting                | Value                                                     |
-   | ---------------------- | --------------------------------------------------------- |
-   | Console                | `WING Compact`                                            |
-   | IP address             | `192.168.1.10`                                            |
-   | Views to use           | tick User, DCA and Main/Matrix                            |
-   | First page             | an empty page, for example `10` (U = 10, D = 11, MM = 12) |
-   | Button grid            | `2 wide × 8 high (as on the console)`                     |
-   | Show advanced settings | on                                                        |
-   | Receive presses via    | changes per check, see the table below                    |
-   | MIDI channel           | `16`                                                      |
-   | Restore when closed    | on                                                        |
+   | Setting                                     | Value                                  |
+   | ------------------------------------------- | -------------------------------------- |
+   | Console                                     | `WING Compact`                         |
+   | IP address                                  | `192.168.1.10`                         |
+   | Use User mode, First page, Last page        | on, `10`, `10`                         |
+   | Use DCA mode, First page, Last page         | on, `11`, `11`                         |
+   | Use Main/Matrix mode, First page, Last page | on, `12`, `12`                         |
+   | Button grid                                 | `2 wide × 8 high (as on the console)`  |
+   | Show advanced settings                      | on                                     |
+   | Receive presses via                         | changes per check, see the table below |
+   | MIDI channel                                | `16`                                   |
+   | Restore when closed                         | on                                     |
+
+   Each mode has one page (first page = last page), so the pages below are fixed: U = 10, D = 11, MM = 12.
 
    **Receive presses via**, **MIDI channel** and **Restore when closed** are shown only when **Show advanced
    settings** is ticked.
 
-   On a WING or WING Rack, there is no **Views to use**: type the layers in **Layers** instead, for example
-   `1-3` (layer 1 = page 10, layer 2 = page 11, layer 3 = page 12).
+   On a WING or WING Rack, there are no modes: type the layers in **Layers** instead, for example `1-3`, and set
+   **First page** to `10` (layer 1 = page 10, layer 2 = page 11, layer 3 = page 12).
 
    In **Surfaces**, open the surface settings and allow page changes.
 
@@ -101,7 +104,11 @@ Setup: as for C1.
 5. Set the mode to **DCA**. Do steps 1 to 4 again: expect `D`, page 11, and paths `D1`…`D4`.
 6. Set the mode to **MAIN**. Do steps 1 to 4 again: expect `MM`, page 12, and paths with `MM`. Write down which
    buttons do something, because `MM` has only 4 buttons.
-7. Get `/$ctl/cfg/dcacc` and write down the reply. Set it the other way (`0` or `1`), and do steps 1 and 2
+7. Paging (optional). Set **Last page** of User mode to `11`. Set the mode to **USER**, and in Companion go to
+   the next page: expect page 11. Go to the next page again: expect page 10 (it wraps). Set the mode to **DCA**
+   and back to **USER**: expect page 10 again, the page last used in User mode. Then set **Last page** back to
+   `10`.
+8. Get `/$ctl/cfg/dcacc` and write down the reply. Set it the other way (`0` or `1`), and do steps 1 and 2
    again. Write down which bank the buttons now drive. Then set it back.
 
 Record: for each mode, the `cscmode` reply, the page Companion goes to, and the path of each of the four buttons
@@ -112,10 +119,10 @@ set is U3 and U4. `cscmode` USER/DCA/MAIN selects U/D/MM.
 
 If the result is different:
 
-| Result                                                          | What to change                                                                                                                                                                                                                                                                                                                                           |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The buttons are in other positions                              | `compactPhysicalPosition` and its inverse `compactBankColumn` in `src/wing/compact.ts`, and the layout comment at the top of that file. In `companion/HELP.md`, the "WING Compact" drawing under "The grid", the DCA and MAIN bullets, and the comparison table.                                                                                         |
-| `cscmode` does not switch the banks (for example, `dcacc` does) | `COMPACT_VIEWS` and `compactViewForMode` in `src/wing/banks.ts`. The view polling in `readActiveViewNow` (`COMPACT_MODE_PATH`) in `src/console.ts`. The Compact checkboxes (`VIEW_CHECKBOXES`) under **Views to use** in `src/config.ts`. In `companion/HELP.md`, the "Setup" step about **Views to use** and the DCA and MAIN bullets under "The grid". |
+| Result                                                          | What to change                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The buttons are in other positions                              | `compactPhysicalPosition` and its inverse `compactBankColumn` in `src/wing/compact.ts`, and the layout comment at the top of that file. In `companion/HELP.md`, the "WING Compact" drawing under "The grid", the DCA and MAIN bullets, and the comparison table.                                                                                                    |
+| `cscmode` does not switch the banks (for example, `dcacc` does) | `COMPACT_VIEWS` and `compactViewForMode` in `src/wing/banks.ts`. The view polling in `readActiveViewNow` (`COMPACT_MODE_PATH`) in `src/console.ts`. The Compact mode checkboxes (`VIEW_CHECKBOXES`, **Use User mode** and so on) in `src/config.ts`. In `companion/HELP.md`, the "Setup" step about **Modes to use** and the DCA and MAIN bullets under "The grid". |
 
 ## C9 (optional): labels on a view that is not shown
 

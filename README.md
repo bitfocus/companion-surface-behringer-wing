@@ -25,7 +25,8 @@ Open the printed URL (default http://127.0.0.1:8080/). In Companion, add a remot
 
 - Console: the `--model` you passed (`wing-compact` = WING Compact, `ngc-full` = WING, `wing-rack` = WING Rack)
 - IP address: `127.0.0.1`
-- Layers (full-size or Rack): type for example `1-2`; Views to use (Compact): tick for example User and DCA
+- Layers (full-size or Rack): type for example `1-2`, with First page for the first layer
+- Compact: tick for example Use User mode and Use DCA mode, and give each mode its First page and Last page (`0` = no limit). Switching the mode on the console goes to that mode's last used page; Companion page changes stay inside the mode's range and wrap at its ends
 - Tick **Show advanced settings**, then:
   - Receive presses via: OSC Subscription
   - OSC port: `2223`, or the `--port` you passed
