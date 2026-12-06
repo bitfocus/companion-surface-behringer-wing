@@ -4,6 +4,7 @@ import type { TakeBack } from './takeback.js'
 
 export const WARNING_NAME = 'COMPANION'
 export const SETUP_WARNING_NAME = 'SETUP?'
+export const PAGE_LOCK_WARNING_NAME = 'PAGE LOCK?'
 /** Red (`col` 9, see PALETTE). */
 export const WARNING_COLOR = 9
 /** ms */
@@ -30,9 +31,9 @@ export interface WarningOutput {
 }
 
 /**
- * The warnings shown on columns that Companion took back, or on the first column shown when the setup is wrong: for
- * {@link WARNING_DURATION} the controls show {@link WARNING_NAME} (or {@link SETUP_WARNING_NAME}), the column is red
- * and its LED blinks. This keeps the timers and the blink; the console
+ * The warnings shown on columns that Companion took back, or on the first column shown when the setup is wrong or the
+ * surface cannot change page: for {@link WARNING_DURATION} the controls show {@link WARNING_NAME} (or
+ * {@link SETUP_WARNING_NAME}, {@link PAGE_LOCK_WARNING_NAME}), the column is red and its LED blinks. This keeps the timers and the blink; the console
  * writes the label and colour.
  */
 export class TakeBackWarnings {

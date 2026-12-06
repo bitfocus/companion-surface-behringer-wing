@@ -36,7 +36,9 @@ Needs Companion 5.1 or later.
      "The home page on the WING and WING Rack" and "Acts and the home page on the WING Compact" below.
 5. The console appears as one surface. In **Surfaces**, open its settings and **allow page changes**: the
    surface then follows the layer or mode selected on the WING to its page. Without that it stays on one page
-   and logs a warning.
+   and logs a warning, and the console shows **PAGE LOCK?** on column 1 of the layer shown (button 1 on the WING
+   Compact) in red with its LED blinking for 6 seconds, once per connection start or **Save**, like **SETUP?**
+   (see "When the layers, acts or home page are set up wrong").
 
 Each setting has a **?** hint that explains it. The settings you rarely need are hidden: tick **Show advanced
 settings** to see **Receive presses via**, **MIDI channel**, **Restore when closed**, **Take over only used

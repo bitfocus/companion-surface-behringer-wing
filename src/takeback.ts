@@ -11,7 +11,7 @@ import {
 } from './wing/column.js'
 import type { WingOscClient } from './wing/osc-client.js'
 import { modeFor, type ClaimedControl, type ControlClaims, type WingEdit } from './claims.js'
-import { changedParts, SETUP_WARNING_NAME, TakeBackLog, TakeBackWarnings, WARNING_COLOR } from './warning.js'
+import { changedParts, TakeBackLog, TakeBackWarnings, WARNING_COLOR } from './warning.js'
 
 /**
  * Companion took a column's controls back after they were changed on the WING (an engineer's edit or a snapshot
@@ -149,10 +149,10 @@ export class TakeBacks {
 	}
 
 	/**
-	 * Show the setup warning on every control of the column taken over. Afterwards the column shows what it would
-	 * after a take-back warning.
+	 * Show a warning that is not a take-back, such as the setup warning, on every control of the column taken over.
+	 * Afterwards the column shows what it would after a take-back warning.
 	 */
-	async warnSetup(bank: Bank, column: number): Promise<void> {
+	async warn(bank: Bank, column: number, name: string): Promise<void> {
 		const host = this.#host
 		const claims = host.claims()
 		if (!claims || !host.client.isConnected) return
@@ -162,7 +162,7 @@ export class TakeBacks {
 		const restore = await this.#warningRestore(bank, column, taken, taken, new Map(), { parts: {} })
 		if (host.stopped() || claims !== host.claims()) return
 		this.#restores.set(columnPath(bank, column), restore)
-		this.#warnings.start(bank, column, taken, SETUP_WARNING_NAME)
+		this.#warnings.start(bank, column, taken, name)
 		this.#writeWarning(bank, column)
 	}
 

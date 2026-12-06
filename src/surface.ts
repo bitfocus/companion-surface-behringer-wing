@@ -83,6 +83,7 @@ export class WingSurface implements SurfaceInstance {
 			enter: (page) => this.#enterAct(page),
 			changePage: (forward) => this.#context.changePage(forward),
 			onStuck: () => {
+				this.#console.showPageLockWarning()
 				this.#logger.warn(
 					'The surface could not change page. In Companion, open the surface settings and tick "Follows the layer selected on the WING".',
 				)

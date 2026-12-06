@@ -179,11 +179,26 @@ describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21
 		const companion = new FakeCompanion(20, pages, false)
 		await open(companion)
 		await waitFor(() => warnings.some((w) => w.includes(STUCK_WARNING)), 4000)
-		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'Layer 2')
+		// After the 6 s PAGE LOCK? warning
+		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'Layer 2', 8000)
 		await new Promise((r) => setTimeout(r, 300))
 		expect(written('/$ctl/user/5/')).toBe(false)
 		expect(warnings.filter((w) => w.includes(STUCK_WARNING))).toHaveLength(1)
-	})
+	}, 15000)
+
+	it('shows PAGE LOCK? on the console once when page changes are not allowed, in red for 6 s', async () => {
+		const companion = new FakeCompanion(5, pages, false)
+		await open(companion)
+		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'PAGE LOCK?', 4000)
+		expect(wing.values.get('/$ctl/user/2/1/col')).toBe('9')
+		await new Promise((r) => setTimeout(r, 7000))
+		expect(wing.values.get('/$ctl/user/2/1/bu/name')).toBe('Wrong page')
+		const shown = wing.received.filter((m) => m.address.endsWith('/name') && m.args[0]?.value === 'PAGE LOCK?')
+		expect(new Set(shown.map((m) => m.address))).toEqual(
+			new Set(['/$ctl/user/2/1/enc/name', '/$ctl/user/2/1/bu/name', '/$ctl/user/2/1/bd/name']),
+		)
+		expect(shown).toHaveLength(3)
+	}, 15000)
 
 	it('sends presses and turns of the shown layer to the grid, and ignores other layers', async () => {
 		const companion = new FakeCompanion(20, {

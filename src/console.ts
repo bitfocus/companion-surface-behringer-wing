@@ -19,7 +19,7 @@ import { ControlClaims, type ClaimedControl, type WingEdit } from './claims.js'
 import { ControlInputDecoder, ENCODER_CENTRE, type ControlInput } from './events/decoder.js'
 import type { ControlEventSource } from './events/source.js'
 import { hasWingPage, sameSetup, setupProblems, type ConnectionConfig } from './config.js'
-import { WARNING_COLOR } from './warning.js'
+import { PAGE_LOCK_WARNING_NAME, SETUP_WARNING_NAME, WARNING_COLOR } from './warning.js'
 import { TakeBacks, type ColumnWritten, type DrawOptions, type TakeBack } from './takeback.js'
 
 /** ms. A snapshot recall can undo the claim. */
@@ -29,7 +29,7 @@ const VERIFY_INTERVAL = 10000
  * reports them (and in which form) is unverified, so this is the fallback.
  */
 const VIEW_POLL_INTERVAL = 1000
-const SETUP_WARNING_COLUMN = 1
+const CONSOLE_WARNING_COLUMN = 1
 
 const LIVE_SETTINGS: ReadonlyArray<keyof ConnectionConfig> = [
 	'startPage',
@@ -90,6 +90,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#claimedValPaths = new Set<string>()
 	/** Controls taken over for the setup warning whether Companion uses them or not, by path */
 	#setupHolds = new Set<string>()
+	/** Since the connection started or the settings were last saved */
+	#pageLockShown = false
 	readonly #takeBacks: TakeBacks
 	#views: View[] = []
 	#activeView: number | null = null
@@ -136,6 +138,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		if (reconnectKey(config) !== reconnectKey(this.#config)) return false
 		const setupChanged = !sameSetup(config, this.#config)
 		this.#config = config
+		this.#pageLockShown = false
 		if (config.model === 'compact' && !hasWingPage(config)) this.#onWingPage = new Set()
 		this.#reconcile()
 		this.emit('configChanged')
@@ -282,20 +285,35 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	 * view while none is), taking it over for the warning's time if Companion does not use it.
 	 */
 	showSetupWarning(): void {
-		this.#showSetupWarning().catch((e) => this.#logger.warn(`Showing the setup warning failed: ${e}`))
+		if (setupProblems(this.#config).length === 0) return
+		this.#showColumnWarning(SETUP_WARNING_NAME).catch((e) =>
+			this.#logger.warn(`Showing the setup warning failed: ${e}`),
+		)
 	}
 
-	async #showSetupWarning(): Promise<void> {
+	/**
+	 * The surface cannot change page, as `showSetupWarning` but labelled PAGE LOCK?: the fix is a surface setting in
+	 * Companion. Once per connection start or Save, not on every retry.
+	 */
+	showPageLockWarning(): void {
+		if (this.#pageLockShown) return
+		this.#pageLockShown = true
+		this.#showColumnWarning(PAGE_LOCK_WARNING_NAME).catch((e) =>
+			this.#logger.warn(`Showing the page lock warning failed: ${e}`),
+		)
+	}
+
+	async #showColumnWarning(name: string): Promise<void> {
 		const claims = this.#claims
-		if (!claims || !this.#client.isConnected || setupProblems(this.#config).length === 0) return
+		if (!claims || !this.#client.isConnected) return
 		const bank = this.#views[this.#activeView ?? 0]?.banks[0]
 		if (!bank) return
-		const controls = bank.parts.flatMap((part) => claims.control(bank, SETUP_WARNING_COLUMN, part) ?? [])
+		const controls = bank.parts.flatMap((part) => claims.control(bank, CONSOLE_WARNING_COLUMN, part) ?? [])
 		for (const control of controls) this.#setupHolds.add(control.path)
 		const changed = await Promise.all(controls.map(async (control) => claims.use(control, true)))
 		if (this.#stopped || claims !== this.#claims) return
 		if (changed.some(Boolean)) this.#onTakenChanged()
-		await this.#takeBacks.warnSetup(bank, SETUP_WARNING_COLUMN)
+		await this.#takeBacks.warn(bank, CONSOLE_WARNING_COLUMN, name)
 	}
 
 	/** A fallback for change events that did not come; normally run every 10 s. Public for tests. */

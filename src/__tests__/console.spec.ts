@@ -1088,6 +1088,48 @@ describe('WingConsole on a fake full WING: warns SETUP? when the acts or home se
 	})
 })
 
+describe('WingConsole on a fake full WING: warns PAGE LOCK? when the surface cannot change page', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	const NAME = '/$ctl/user/1/1/bu/name'
+	const shown = () => wing.setsTo(NAME).filter((n) => n === 'PAGE LOCK?').length
+
+	beforeEach(async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true })
+		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		await wing.start()
+		let ready = false
+		console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		await waitFor(() => ready && wing.holder !== null)
+	})
+
+	afterEach(async () => {
+		vi.useRealTimers()
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('shows it once per connection start, and once more after a Save', async () => {
+		console_.showPageLockWarning()
+		await waitFor(() => wing.values.get(NAME) === 'PAGE LOCK?' && wing.values.get('/$ctl/user/1/1/col') === '9')
+		await vi.advanceTimersByTimeAsync(6100)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		console_.showPageLockWarning()
+		await vi.advanceTimersByTimeAsync(500)
+		await new Promise((r) => setTimeout(r, 300))
+		expect(shown()).toBe(1)
+
+		expect(console_.updateConfig({ ...console_.config, startPage: 5 })).toBe(true)
+		console_.showPageLockWarning()
+		await waitFor(() => shown() === 2)
+	})
+})
+
 describe('WingConsole on a fake Compact: warns SETUP? on button 1', () => {
 	let wing: FakeWing
 	let console_: WingConsole
