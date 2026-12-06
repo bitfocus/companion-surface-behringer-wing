@@ -128,7 +128,8 @@ export function holdPage(page: number, forward: boolean, range: PageRange): numb
 	// Home and the WING page count as the pages before the first, in that order
 	const before = [...(range.home === undefined ? [] : [range.home]), ...(range.wingPage ? [WING_PAGE] : [])]
 	const index = before.indexOf(page)
-	const from = index < 0 ? page : range.first - before.length + index
+	// A page outside the range (the range changed during the hold) counts as its nearest end
+	const from = index < 0 ? Math.min(Math.max(page, range.first), last ?? page) : range.first - before.length + index
 	const to = from + (forward ? hold.jump : -hold.jump)
 	if (to < range.first) return before[Math.max(0, to - range.first + before.length)] ?? range.first
 	return last === null ? to : Math.min(to, last)

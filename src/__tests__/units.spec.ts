@@ -677,6 +677,11 @@ describe('holdPage: where holding a page button goes, from the page the press st
 		expect(holdPage(WING_PAGE, false, wing)).toBe(WING_PAGE)
 		expect(holdPage(WING_PAGE, true, wing)).toBe(14)
 	})
+
+	it('never goes back holding forward from a page before the range, as after the acts changed during the hold', () => {
+		const range: PageRange = { first: 41, last: 45, home: 10, wingPage: true, hold: { jump: 5 } }
+		expect(holdPage(22, true, range)).toBe(45)
+	})
 })
 
 describe('toWingColor', () => {

@@ -1514,6 +1514,32 @@ describe('WingSurface on a fake WING Compact, User mode with acts 21-23 and 31-3
 		expect(labels().join()).toBe('HOLD HOME,PAGE 1 >')
 	}, 15000)
 
+	it('a forward hold never goes home, even when the acts were changed during the hold', async () => {
+		await start({ compactHold: 'jump', compactHoldPages: 5 })
+		await waitFor(() => companion.page === 10 && labels().join() === ',ACT 1 >')
+		tap('U4/4')
+		tap('U4/4')
+		tap('U4/4')
+		await waitFor(() => companion.page === 22)
+		await settle()
+		wing.press('/$ctl/user/U4/4/bu')
+		await waitFor(() => companion.page === 23)
+		const acts = parseConnectionConfig({
+			...raw,
+			compactHold: 'jump',
+			compactHoldPages: 5,
+			acts: '41-45',
+			oscPort: wing.port,
+		})
+		expect(console_.updateConfig(acts)).toBe(true)
+		await new Promise((r) => setTimeout(r, 100))
+		fireHolds()
+		wing.release('/$ctl/user/U4/4/bu')
+		await settle()
+		expect(companion.page).toBe(45)
+		expect(labels().join()).not.toBe(',ACT 1 >')
+	}, 15000)
+
 	it('without acts, goes home from User mode and back to it', async () => {
 		await start({ acts: '', compactUserFirstPage: 1, compactUserLastPage: 3, compactWingPage: false })
 		await waitFor(() => companion.page === 10 && labels().join() === ',USER >')
