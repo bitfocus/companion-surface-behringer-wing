@@ -168,6 +168,7 @@ export class PageFollower {
 	readonly #leftForHome = new Map<number, number>()
 	#target: number | undefined
 	#passing: [number, number] = [0, 0]
+	#stepFrom: number | undefined
 	#steppedAt = -Infinity
 	#landed = false
 	#warned = false
@@ -232,7 +233,9 @@ export class PageFollower {
 		if (target === undefined) return false
 		if (page === undefined || page === target) return true
 		if (this.#scan) return false
-		return !this.#settling() && page === this.#reportedPage
+		// A retry while stuck settles too, but until it lands the surface is still where it started
+		if (this.#settling()) return this.#warned && page === this.#stepFrom
+		return page === this.#reportedPage
 	}
 
 	/** The page whose labels belong on the console now: the target if the surface can get there, else where it is. */
@@ -398,6 +401,7 @@ export class PageFollower {
 
 	#step(from: number, to: number): void {
 		if (from === to) return
+		if (!this.#settling()) this.#stepFrom = from
 		const [low, high] = this.#settling() ? this.#passing : [from, from]
 		this.#passing = [Math.min(low, from, to), Math.max(high, from, to)]
 		const steps = to - from

@@ -809,13 +809,13 @@ export async function run(
 			case 'engineer':
 				// Setting what the WING already shows changes nothing the plugin could notice
 				if (wing.values.get(action.path) !== action.value) truth.set(action.path, action.value)
-				wing.consoleSet(action.path, action.value)
+				wing.consoleSet(action.path, consoleValue(action.path, action.value))
 				await advance(30)
 				break
 			case 'recall':
 				for (const [path, value] of Object.entries(action.values)) {
 					if (wing.values.get(path) !== value) truth.set(path, value)
-					wing.consoleSet(path, value)
+					wing.consoleSet(path, consoleValue(path, value))
 				}
 				await advance(30)
 				break
@@ -916,6 +916,11 @@ export async function run(
 		log: [...log, ...host.log.slice(-Number(process.env.SOAK_HOSTLOG ?? 40))],
 		stats: `opened=${host.opened} refused=${host.refused} sets=${wing.received.filter((m) => m.args.length > 0).length} pageSteps=${host.log.length}`,
 	}
+}
+
+// A Get reply also starts with the ascii text, so a text event for a number could pass for one
+function consoleValue(path: string, value: string): string | number {
+	return /\/(col|led)$/.test(path) ? Number(value) : value
 }
 
 function pageFits(c: ConnectionConfig, console_: WingConsole, page: number): boolean {
@@ -1431,5 +1436,66 @@ describe('soak findings', () => {
 			{ t: 'press', bankIndex: 0, column: 1, part: 'bu', holdMs: 100 },
 		])
 		expect(keyDowns).toBe(1)
+	})
+
+	it('F13: page changes not allowed: a Companion edit on the page the surface is stuck on is written', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1, 2', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'One', color: RED } }, 2: { 'bu-1': { text: 'Two', color: RED } } },
+			{ wing: { '/$ctl/user/sel': '1' }, canChangePage: false },
+		)
+		const { violations } = await run(s, [
+			{ t: 'view', value: '2' },
+			{ t: 'settle' },
+			// More than 5 s after the last try to reach the layer's page: this draw starts another try
+			{ t: 'companionEdit', page: 1, id: 'bu-1', button: { text: 'Edited', color: RED } },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it("F14: Compact, an engineer's edit to a mode taken over but not shown yet survives close", async () => {
+		fakeTime()
+		// The Compact takes every control over at connect, but writes labels and colours only once a mode is shown
+		const s = scenarioOf(
+			'compact',
+			{
+				compactUser: true,
+				compactUserFirstPage: 6,
+				compactWingPage: false,
+				compactPageButtons: 'none',
+				compactOnlyUsed: false,
+			},
+			{ 6: {} },
+			{ wing: { '/$ctl/cfg/cscmode': 'DCA', '/$ctl/user/U3/4/led': '0' }, startPage: 6 },
+		)
+		const { violations } = await run(s, [
+			{ t: 'engineer', path: '/$ctl/user/U3/4/led', value: '1' },
+			{ t: 'engineer', path: '/$ctl/user/U3/1/col', value: '11' },
+			{ t: 'engineer', path: '/$ctl/user/U3/2/bu/name', value: 'Mine' },
+			{ t: 'view', value: 'USER' },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F15 (harness): a recall that leaves the LED as Companion set it keeps the original LED', async () => {
+		fakeTime()
+		// Companion writes the LED off for the empty button, and the recall sets it off again: no change the plugin can see
+		const s = scenarioOf(
+			'compact',
+			{ compactUser: false, compactDca: true, compactPageButtons: 'none' },
+			{},
+			{ wing: { '/$ctl/cfg/cscmode': 'DCA', '/$ctl/user/D4/1/led': '1' }, startPage: 37 },
+		)
+		const { violations } = await run(s, [
+			{
+				t: 'recall',
+				bank: 'D4',
+				values: { '/$ctl/user/D4/1/col': '11', '/$ctl/user/D4/1/led': '0', '/$ctl/user/D4/1/bu/mode': 'MUTE' },
+			},
+		])
+		expect(messages(violations)).toEqual([])
 	})
 })
