@@ -1663,7 +1663,6 @@ describe('connection settings as shown', () => {
 			'layers',
 			'sets',
 			'startPage',
-			'homePage',
 			'homeLayer',
 			'showAdvanced',
 		])
@@ -1675,7 +1674,6 @@ describe('connection settings as shown', () => {
 			'address',
 			'layers',
 			'sets',
-			'homePage',
 			'homeLayer',
 			'showAdvanced',
 		])
@@ -1689,7 +1687,6 @@ describe('connection settings as shown', () => {
 			'compactDcaFirstPage',
 			'compactDcaLastPage',
 			'compactMain',
-			'homePage',
 			'compactWrap',
 			'compactHold',
 			'compactWingPage',
@@ -1697,7 +1694,8 @@ describe('connection settings as shown', () => {
 			'compactPageButtons',
 			'showAdvanced',
 		])
-		expect(visibleFieldIds({ model: 'compact' })).toContain('homePage')
+		expect(visibleFieldIds({ model: 'compact' })).not.toContain('homePage')
+		expect(visibleFieldIds({ model: 'compact', showAdvanced: true })).toContain('homePage')
 		expect(visibleFieldIds({ model: 'compact' })).not.toContain('homeLayer')
 	})
 
@@ -1736,7 +1734,6 @@ describe('connection settings as shown', () => {
 			'compactMain',
 			'compactMainFirstPage',
 			'compactMainLastPage',
-			'homePage',
 			'compactWrap',
 			'compactHold',
 			'compactWingPage',

@@ -287,9 +287,10 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 			'A Companion page to go home to, for example 1, typically with one button per set that jumps to the first page of ' +
 			'the set. WING and WING Rack: shown on the Home layer, where the ' +
 			'connection starts. WING Compact: User mode only; User mode starts there, and holding the left page button ' +
-			'on the WING page (or the first page) goes there; with Sets and no Home page, that hold shows a set menu ' +
-			'drawn on the Compact instead. Leave empty for none.',
+			'on the WING page (or the first page) goes there. Leave empty for the set menu the plugin draws on the ' +
+			'Compact from Sets (or for no home without Sets).',
 		default: '',
+		isVisibleExpression: IS_ADVANCED,
 	},
 	{
 		id: 'homeLayer',

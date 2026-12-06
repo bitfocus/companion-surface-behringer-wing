@@ -36,8 +36,10 @@ Needs Companion 5.1 or later.
      **Sets** gives User mode a different block of pages for each part of a show; see "Sets and the home page on
      the WING Compact".
    - Companion has pages 1–99, so every page setting is a page from 1 to 99.
-   - Optional: a **Home page** to go home to, and on the WING and WING Rack a **Home layer** that shows it. See
-     "The home page on the WING and WING Rack" and "Sets and the home page on the WING Compact" below.
+   - On the WING Compact, Sets with no Home page give a set menu to go home to, drawn on the console. Under
+     **Show advanced settings**, a **Home page** replaces it with a Companion page you design, and on the WING and
+     WING Rack a **Home layer** shows it. See "The home page on the WING and WING Rack" and "Sets and the home page
+     on the WING Compact" below.
 5. The console appears as one surface. In **Surfaces**, open its settings and tick **Follows the layer selected
    on the WING**: the surface then follows the layer or mode selected on the WING to its page. Without that it
    stays on one page and logs a warning, and the console shows **PAGE LOCK?** on column 1 of the layer shown (on
@@ -113,7 +115,7 @@ Selecting layer 2 on the WING then shows page 22.
 
 ### The home page on the WING and WING Rack
 
-The **Home page** is a normal Companion page that you design: typically one button per set, each
+The **Home page** (under **Show advanced settings**) is a normal Companion page that you design: typically one button per set, each
 jumping to the set's first page on this surface. The **Home layer** is the WING layer that shows
 it, for example `16`.
 
@@ -199,7 +201,7 @@ own function. Only the two page buttons are taken over, so you can go on to the 
 
 ### Sets and the home page on the WING Compact
 
-On the WING Compact, **Sets** and **Home page** apply to **User mode** only. DCA and Main/Matrix keep their own
+On the WING Compact, **Sets**, the set menu and **Home page** apply to **User mode** only. DCA and Main/Matrix keep their own
 **First page** and **Last page** in every set. Sets need **Use User mode** ticked.
 
 - **Sets:** type one block of Companion pages per set, each with an optional name, for example
@@ -212,8 +214,9 @@ On the WING Compact, **Sets** and **Home page** apply to **User mode** only. DCA
   becomes current and the surface stays on that page. A page outside every set is pulled back into the current
   set, as described under "Pages on the WING Compact" (round with **Wrap around**, else to the nearest end). At
   start the first set is current.
-- **The home page** comes before the set's first page (and before its WING page). User mode starts there: the
-  home page shows as soon as the Compact is in User mode. The plugin does not change the Compact's mode. After a
+- **Home** comes before the set's first page (and before its WING page). With Sets it is the set menu (below);
+  with a **Home page** (advanced) it is that Companion page, which User mode starts on: it shows as soon as the
+  Compact is in User mode. The plugin does not change the Compact's mode. After a
   network drop it stays where it was. The home page is never pulled back.
 - **Page buttons in a set:** the page numbers count within the set: `PAGE 1` is the set's first page. A short
   press never goes home, so a show cannot end up there by accident. Back from the set's first page goes to its WING
@@ -230,7 +233,7 @@ On the WING Compact, **Sets** and **Home page** apply to **User mode** only. DCA
   home page: to the first page (or the WING page), or N pages back. Holding the right button works as before.
 - **A home page without sets:** the same, with User mode's pages as the set. On the home page the right button,
   labelled `USER >`, goes back to the page you left.
-- **Sets without a home page: the set menu.** Home is then a menu the plugin draws on the Compact itself; no
+- **The set menu:** with Sets and **Home page** empty, home is a menu the plugin draws on the Compact itself; no
   Companion page is involved. It is reached as home is: hold the left button on the set's WING page (or its first
   page). The menu shows one button per set in reading order (left to right, then top to bottom), skipping the page
   buttons, labelled with the set's name or `SET n`, in light grey, with the current set's light on. One press enters
@@ -241,12 +244,16 @@ On the WING Compact, **Sets** and **Home page** apply to **User mode** only. DCA
   page is pulled back to the menu. Without **Start on the WING's own buttons**, the connection starts on the menu.
   The menu has room for 14 sets (16 with **Page buttons** None); further sets are left off it, with a warning, and
   Companion jumps still reach them.
-- **Home page set as well (advanced):** a **Home page** replaces the set menu with that Companion page, as
-  described above.
+- **A Home page instead (advanced override):** under **Show advanced settings**, a **Home page** replaces the
+  set menu with that Companion page, typically one button per set that jumps to the set's first page. Empty means
+  the set menu.
 
-Example: **Sets** `Opener 21-23, 31-33`, **Home page** `10`, **Start on the WING's own buttons** ticked. The connection
-starts on page 10, and the page buttons show nothing and `Opener >`. The right button goes to Opener's WING page
-(`HOLD HOME`, `PAGE 1 >`), then to page 21. A Companion button on page 10 that jumps to page 31 on this surface goes
+Example: **Sets** `Opener 21-23, 31-33`, **Home page** empty, **Start on the WING's own buttons** ticked. The
+connection starts on Opener's WING page (`HOLD HOME`, `Opener >`). Holding the left button shows the set menu:
+`Opener` (lit) and `SET 2`; pressing `SET 2` goes to page 31.
+
+Example with **Home page** `10` (advanced): the connection starts on page 10, and the page buttons show nothing and
+`Opener >`. The right button goes to Opener's WING page (`HOLD HOME`, `Opener >`), then to page 21. A Companion button on page 10 that jumps to page 31 on this surface goes
 into set 2; paging back from page 31 goes to set 2's WING page. Holding the left button there goes home, where
 the right button shows `SET 2 >`.
 
