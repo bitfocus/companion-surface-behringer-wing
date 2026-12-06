@@ -97,9 +97,9 @@ Setup: as for C1.
 
 1. Set the custom control mode on the console to **USER**. Get `/$ctl/cfg/cscmode` and write down the reply.
    Check that the log shows `The console shows U` and that Companion goes to page 10.
-2. Press the top button of the left set. Write down the path in the `down …` log line.
-3. Do step 2 again for the 5th button of the left set, the top button of the right set, and the 5th button of
-   the right set.
+2. Press the top button of the left set. Write down the path in the `down …` log line. Expect `U1/1`.
+3. Do step 2 again for the top button of the right set (expect `U1/2`), the 2nd button of the left set (expect
+   `U1/3`) and the 3rd button of the left set (expect `U2/1`).
 4. Check that the LCD labels match the Companion grid (`U-b1` at the top left, and so on).
 5. Set the mode to **DCA**. Do steps 1 to 4 again: expect `D`, page 11, and paths `D1`…`D4`.
 6. Set the mode to **MAIN**. Do steps 1 to 4 again: expect `MM`, page 12, and paths with `MM`. Write down which
@@ -114,8 +114,23 @@ Setup: as for C1.
 Record: for each mode, the `cscmode` reply, the page Companion goes to, and the path of each of the four buttons
 from steps 2 and 3. Also the `dcacc` value and its effect.
 
-Expected (the assumption in `src/wing/compact.ts`): the left set is U1 (top 4) and U2 (bottom 4), and the right
-set is U3 and U4. `cscmode` USER/DCA/MAIN selects U/D/MM.
+Expected (the assumption in `src/wing/compact.ts`, from the user's description of the console, not yet
+confirmed): within a bank the buttons are numbered left to right, then top to bottom, so each bank fills two rows
+across both sets:
+
+```
+ left   right
+ U1/1   U1/2      bank 1 (rows 0–1)
+ U1/3   U1/4
+ U2/1   U2/2      bank 2 (rows 2–3)
+ U2/3   U2/4
+ U3/1   U3/2      bank 3 (rows 4–5)
+ U3/3   U3/4
+ U4/1   U4/2      bank 4 (rows 6–7)
+ U4/3   U4/4
+```
+
+`cscmode` USER/DCA/MAIN selects U/D/MM. In MAIN mode only the top two rows do something.
 
 If the result is different:
 
@@ -221,7 +236,7 @@ If the result is different:
 | ---------- | ---------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | C1         |                                    |                                                    | `parseValPath` (`src/wing/banks.ts`), `src/events/decoder.ts`, HELP "Receiving presses" |
 | C1 ×3      |                                    | `val` after presses 1/2/3:                         | `src/claims.ts` (`#applyMode`), `#onValue` in `src/console.ts`, HELP "Known limits"     |
-| C3 U       |                                    | paths of left top, left 5th, right top, right 5th: | `compactPhysicalPosition` (`src/wing/compact.ts`), HELP "The grid"                      |
+| C3 U       |                                    | paths for left top, right top, left 2nd, left 3rd: | `compactPhysicalPosition` (`src/wing/compact.ts`), HELP "The grid"                      |
 | C3 D       |                                    |                                                    | `COMPACT_VIEWS`, `compactViewForMode` (`src/wing/banks.ts`), HELP "Setup"               |
 | C3 MM      |                                    |                                                    | `COMPACT_VIEWS`, `compactViewForMode` (`src/wing/banks.ts`), HELP "Setup"               |
 | C3 `dcacc` |                                    | value, and effect:                                 | `readActiveViewNow` (`src/console.ts`), `src/config.ts`, HELP "Setup"                   |

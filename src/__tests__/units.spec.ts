@@ -65,23 +65,56 @@ describe('banks', () => {
 		expect(grid.resolve('bu-2')).toEqual({ bankIndex: 0, column: 2, part: 'bu' })
 	})
 
-	it('lays out the Compact 16 buttons in each grid, and maps both ways', () => {
-		// U2/1 is the 5th button of the left set; U3/1 the top of the right set (the assumed mapping)
-		expect(compactPhysicalPosition(1, 1)).toEqual({ set: 0, row: 4 })
-		expect(compactPhysicalPosition(2, 1)).toEqual({ set: 1, row: 0 })
+	it('numbers a Compact bank left to right, then top to bottom, across both sets', () => {
+		// bank 1: U1/1 U1/2 on row 0, U1/3 U1/4 on row 1; bank 2 on rows 2 and 3; and so on (unverified, C3)
+		expect(compactPhysicalPosition(0, 1)).toEqual({ set: 0, row: 0 })
+		expect(compactPhysicalPosition(0, 2)).toEqual({ set: 1, row: 0 })
+		expect(compactPhysicalPosition(0, 3)).toEqual({ set: 0, row: 1 })
+		expect(compactPhysicalPosition(0, 4)).toEqual({ set: 1, row: 1 })
+		expect(compactPhysicalPosition(1, 1)).toEqual({ set: 0, row: 2 })
+		expect(compactPhysicalPosition(2, 2)).toEqual({ set: 1, row: 4 })
+		expect(compactPhysicalPosition(3, 4)).toEqual({ set: 1, row: 7 })
+	})
+
+	it('maps every Compact button to a bank column and back', () => {
 		for (let p = 0; p < 16; p++) {
 			const position: CompactPhysicalPosition = { set: p < 8 ? 0 : 1, row: p % 8 }
 			const { bankIndex, column } = compactBankColumn(position)
 			expect(compactPhysicalPosition(bankIndex, column)).toEqual(position)
 		}
+		expect(compactBankColumn({ set: 1, row: 0 })).toEqual({ bankIndex: 0, column: 2 })
+		expect(compactBankColumn({ set: 0, row: 7 })).toEqual({ bankIndex: 3, column: 3 })
+	})
+
+	it('lays out the Compact 16 buttons in each grid', () => {
+		// Control ids are physical: b1..b8 the left set top to bottom, b9..b16 the right set
+		const cells = (grid: '8x2' | '4x4' | '2x8') => {
+			const g = createGrid('compact', grid)
+			const ids = (bankIndex: number) =>
+				[1, 2, 3, 4].map((column) => g.layout.controls[g.idFor({ bankIndex, column, part: 'bu' })!])
+			return [0, 1, 2, 3].map(ids)
+		}
+		// As on the console: each bank fills two rows of the two sets
+		expect(cells('2x8')[0]).toEqual([
+			{ row: 0, column: 0 },
+			{ row: 0, column: 1 },
+			{ row: 1, column: 0 },
+			{ row: 1, column: 1 },
+		])
+		expect(cells('2x8')[3][3]).toEqual({ row: 7, column: 1 })
+		// 4 × 4: each bank is a row, in button order
+		expect(cells('4x4')[2]).toEqual([0, 1, 2, 3].map((column) => ({ row: 2, column })))
+		// 8 × 2: banks 1 and 2 on row 0, banks 3 and 4 on row 1
+		expect(cells('8x2')[1]).toEqual([4, 5, 6, 7].map((column) => ({ row: 0, column })))
+		expect(cells('8x2')[2]).toEqual([0, 1, 2, 3].map((column) => ({ row: 1, column })))
+
 		const wide = createGrid('compact', '8x2')
-		expect(wide.layout.controls['b5']).toEqual({ row: 0, column: 4 })
-		expect(wide.layout.controls['b9']).toEqual({ row: 1, column: 0 })
-		expect(createGrid('compact', '2x8').layout.controls['b9']).toEqual({ row: 0, column: 1 })
-		expect(createGrid('compact', '4x4').layout.controls['b5']).toEqual({ row: 1, column: 0 })
-		expect(wide.resolve('b9')).toEqual({ bankIndex: 2, column: 1, part: 'bu' })
+		expect(wide.idFor({ bankIndex: 0, column: 1, part: 'bu' })).toBe('b1')
+		expect(wide.idFor({ bankIndex: 0, column: 2, part: 'bu' })).toBe('b9')
+		expect(wide.resolve('b9')).toEqual({ bankIndex: 0, column: 2, part: 'bu' })
 		expect(wide.idFor({ bankIndex: 3, column: 4, part: 'bu' })).toBe('b16')
 		expect(wide.idFor({ bankIndex: 0, column: 1, part: 'bd' })).toBeNull()
+		expect(Object.keys(wide.layout.controls)).toHaveLength(16)
 	})
 })
 
