@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WingConsole } from '../console.js'
 import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
-import { type View } from '../wing/banks.js'
+import type { View } from '../wing/banks.js'
 import { fakeInitialValues, FakeWing } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
@@ -60,5 +60,33 @@ describe('WingConsole on a fake full WING: takes over and gives back', () => {
 		expect(wing.values.get('/$ctl/user/1/1/bu/ch')).toBe('3')
 		expect(wing.values.get('/$ctl/user/1/1/bu/cc')).toBe('40')
 		expect(wing.values.get('/$ctl/user/1/1/bu/val')).toBe('100')
+	})
+
+	it('reads an original mode again when the reply to its Get is lost', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		// The fake does not answer a path it does not know: the first reply is lost, the next one comes
+		wing.values.delete('/$ctl/user/1/1/bu/mode')
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.received.some((m) => m.address === '/$ctl/user/1/1/bu/mode' && m.args.length === 0))
+		wing.values.set('/$ctl/user/1/1/bu/mode', 'MUTE')
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go', 4000)
+		console_.draw(layer1, 1, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
+	})
+
+	it("keeps the console's value when an original cannot be read at all", async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		wing.values.delete('/$ctl/user/1/1/bu/name')
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go', 4000)
+		wing.received.length = 0
+		console_.draw(layer1, 1, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		await new Promise((r) => setTimeout(r, 100))
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
+		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual([])
 	})
 })

@@ -11,16 +11,17 @@ export const BUTTON_PRESS_VALUE = 127
 
 const MIDI_MODES = new Set(['MIDICCT', 'MIDICCP', 'MIDINT', 'MIDINP', 'MIDICC'])
 
+/** A setting whose Get had no answer is left out, so the give-back leaves the console's value. */
 interface OriginalPart {
-	mode: string | undefined
-	name: string | undefined
+	mode?: string
+	name?: string
 	/** Only kept when the original mode was a MIDI mode, because only then do these children exist */
 	midi?: { ch?: string; cc?: string; note?: string; val?: string }
 }
 
 interface OriginalColumn {
-	led: string | undefined
-	col: string | undefined
+	led?: string
+	col?: string
 }
 
 export interface PartEdit {
@@ -166,7 +167,7 @@ export class ControlClaims {
 			for (const [part, values] of Object.entries(edit.parts) as [ControlPart, PartEdit][]) {
 				const control = this.control(bank, column, part)
 				if (!control || !this.#taken.has(control.path)) continue // given back meanwhile
-				const original = this.#originalParts.get(control.path) ?? { mode: undefined, name: undefined }
+				const original = this.#originalParts.get(control.path) ?? {}
 				if (values.name !== undefined) original.name = values.name
 				if (values.mode !== undefined) {
 					original.mode = values.mode
@@ -178,7 +179,7 @@ export class ControlClaims {
 			}
 			if ((edit.col !== undefined || edit.led !== undefined) && this.isColumnTaken(bank, column)) {
 				const path = columnPath(bank, column)
-				const original = this.#originalColumns.get(path) ?? { led: undefined, col: undefined }
+				const original = this.#originalColumns.get(path) ?? {}
 				if (edit.col !== undefined) original.col = edit.col
 				if (edit.led !== undefined) original.led = edit.led
 				this.#originalColumns.set(path, original)
@@ -241,10 +242,12 @@ export class ControlClaims {
 	}
 
 	async #readOriginalPart(control: ClaimedControl): Promise<void> {
-		const get = async (path: string) => this.#client.get(path)
-		const [mode, name] = await Promise.all([get(`${control.path}/mode`), get(`${control.path}/name`)])
+		const [mode, name] = await Promise.all([
+			this.#readOriginal(`${control.path}/mode`),
+			this.#readOriginal(`${control.path}/name`),
+		])
 		if (mode === modeFor(control.part) && this.#originalParts.has(control.path)) return
-		const original: OriginalPart = { mode, name }
+		const original: OriginalPart = definedOnly({ mode, name })
 		if (mode !== undefined && MIDI_MODES.has(mode)) original.midi = await this.#readMidi(control)
 		this.#originalParts.set(control.path, original)
 	}
@@ -257,8 +260,13 @@ export class ControlClaims {
 	}
 
 	async #readOriginalColumn(path: string): Promise<void> {
-		const [led, col] = await Promise.all([this.#client.get(`${path}/led`), this.#client.get(`${path}/col`)])
-		this.#originalColumns.set(path, { led, col })
+		const [led, col] = await Promise.all([this.#readOriginal(`${path}/led`), this.#readOriginal(`${path}/col`)])
+		this.#originalColumns.set(path, definedOnly({ led, col }))
+	}
+
+	/** Once more if the reply is lost: once taken over, the console's value is ours and no longer the original. */
+	async #readOriginal(path: string): Promise<string | undefined> {
+		return (await this.#client.get(path)) ?? this.#client.get(path)
 	}
 
 	#applyMode(control: ClaimedControl): void {
@@ -268,6 +276,10 @@ export class ControlClaims {
 		this.#client.set(`${control.path}/cc`, control.cc)
 		this.#client.set(`${control.path}/val`, control.part === 'enc' ? ENCODER_CENTRE : BUTTON_PRESS_VALUE)
 	}
+}
+
+function definedOnly<T extends object>(values: T): Partial<T> {
+	return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as Partial<T>
 }
 
 export function modeFor(part: ControlPart): string {
