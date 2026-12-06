@@ -372,26 +372,31 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 		const banks = views.flatMap((v) => v.banks)
 		// After a reconnect the same claims go on, so they keep the originals and know what was taken over
-		if (!this.#claims || this.#views.map((v) => v.id).join() !== views.map((v) => v.id).join()) {
+		const resumed = this.#claims !== null && this.#views.map((v) => v.id).join() === views.map((v) => v.id).join()
+		if (!resumed) {
 			this.#claims = new ControlClaims(this.#client, banks, this.config.midiChannel)
 			this.#onWingPage = new Set(hasWingPage(this.config) ? views.map((v) => v.id) : [])
+			this.#written.clear()
 		}
+		const claims = this.#claims!
 		this.#views = views
 		this.#activeView = null
 		this.#decoder.reset()
 		this.#takeBacks.stopWarnings()
-		this.#written.clear()
 		this.#claimedValPaths = new Set()
 		this.#setupHolds = new Set()
 		this.#takeBacks.follow([])
 
 		// The Compact: every control, unless it takes over only what is used. Else only what was taken over before a
 		// reconnect; the rest follows Companion's draws
-		await (this.#takesOverControlByControl ? this.#claims.claim(this.#claims.taken) : this.#claims.claim())
+		await (this.#takesOverControlByControl ? claims.claim(claims.taken) : claims.claim())
 		if (this.#stopped) return
 		if (this.#takesOverControlByControl) this.#reconcile()
 		this.#startSource()
 		this.#onTakenChanged()
+		// The engineer may have edited the console during the drop: their values become the originals
+		if (resumed) await this.#takeBacks.checkAll()
+		if (this.#stopped) return
 		await this.readActiveViewNow()
 
 		this.#clearTimers()

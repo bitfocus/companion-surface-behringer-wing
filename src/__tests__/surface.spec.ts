@@ -576,7 +576,8 @@ describe('WingSurface on a fake full WING whose Layers "1000" left only the Home
 			await waitFor(() => lost, 8000)
 			now.mockRestore()
 			await surface.close()
-			again = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '16' })
+			// The console kept what it showed through the drop
+			again = new FakeWing('ngc-full', { ...Object.fromEntries(wing.values), '/$ctl/user/sel': '16' })
 			await again.start(port)
 			await waitFor(() => readyCount === 2, 8000)
 			surface = open()

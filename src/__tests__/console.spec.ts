@@ -1216,6 +1216,7 @@ describe('WingConsole on a fake Compact: warns SETUP? on button 1', () => {
 describe('WingConsole after a network drop', () => {
 	const opts = { names: true, colors: true }
 	const go = { text: 'Go', color: '#ff0000' }
+	const empty = { text: '', color: '#000000' }
 	let wing: FakeWing
 	let console_: WingConsole
 	let views: View[]
@@ -1304,5 +1305,59 @@ describe('WingConsole after a network drop', () => {
 		console_.setWingPages([0])
 		await new Promise((r) => setTimeout(r, 300))
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
+	}, 25000)
+
+	it('keeps a label the engineer changed during the drop as the original', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await dropAndReconnect(() => {
+			wing.values.set('/$ctl/user/1/1/bu/name', 'Talk')
+		})
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await new Promise((r) => setTimeout(r, 200))
+		console_.draw(layer1, 1, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		await new Promise((r) => setTimeout(r, 100))
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
+	}, 25000)
+
+	it('reads the colour again when a snapshot recall during the drop changed it', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '9')
+		await dropAndReconnect(() => {
+			wing.values.set('/$ctl/user/1/1/bu/mode', 'TAP')
+			wing.values.set('/$ctl/user/1/1/bu/name', 'Tap')
+			wing.values.set('/$ctl/user/1/1/col', '5')
+		})
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await new Promise((r) => setTimeout(r, 200))
+		console_.draw(layer1, 1, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'TAP')
+		await new Promise((r) => setTimeout(r, 100))
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Tap')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
+	}, 25000)
+
+	it('a control taken over while the console was unreachable gets its colour and LED back', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		const port = wing.port
+		wing.stop()
+		console_.draw(layer1, 2, 'bu', go, opts)
+		await new Promise((r) => setTimeout(r, 1500))
+		await waitUntilLost()
+		await startAgain(wing, port)
+		console_.draw(layer1, 2, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/2/col') === '9')
+		console_.draw(layer1, 2, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/2/bu/mode') === 'MUTE')
+		await new Promise((r) => setTimeout(r, 100))
+		expect(wing.values.get('/$ctl/user/1/2/bu/name')).toBe('Orig 2')
+		expect(wing.values.get('/$ctl/user/1/2/col')).toBe('3')
+		expect(wing.values.get('/$ctl/user/1/2/led')).toBe('0')
 	}, 25000)
 })
