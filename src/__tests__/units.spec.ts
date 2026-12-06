@@ -6,8 +6,10 @@ import { PageFollower, type PageRange } from '../page-follower.js'
 import { parseInfoReply } from '../wing/info.js'
 import { toWingColor } from '../wing/palette.js'
 import { ControlInputDecoder } from '../events/decoder.js'
-import { CONNECTION_CONFIG_FIELDS, pageRangeOf, parseConnectionConfig } from '../config.js'
-import { toWingName } from '../console.js'
+import { CONNECTION_CONFIG_FIELDS, pageRangeOf, parseConnectionConfig, parseLayerList } from '../config.js'
+import { colorSource, isColumnWide, parsePartSetting, sameValue } from '../wing/column.js'
+import { changedParts } from '../warning.js'
+import { isUsedDisplay, pageButtonLabel, toWingName } from '../wing/display.js'
 import { discoveredConnection } from '../remote.js'
 
 describe('parseInfoReply', () => {
@@ -419,6 +421,86 @@ describe('toWingColor', () => {
 		expect(toWingColor('#800000')).toEqual({ index: 9, on: true })
 		expect(toWingColor('#000000', 7)).toEqual({ index: 7, on: false })
 		expect(toWingColor(undefined, 4)).toEqual({ index: 4, on: false })
+	})
+})
+
+describe('isUsedDisplay', () => {
+	it('counts blank text on black as empty', () => {
+		expect(isUsedDisplay({ text: '', color: '#000000' })).toBe(false)
+		expect(isUsedDisplay({ text: '   ', color: '#000000' })).toBe(false)
+		expect(isUsedDisplay({ text: undefined, color: undefined })).toBe(false)
+	})
+
+	it('counts any text, or any colour but black, as used', () => {
+		expect(isUsedDisplay({ text: 'Go', color: '#000000' })).toBe(true)
+		expect(isUsedDisplay({ text: '', color: '#010000' })).toBe(true)
+		expect(isUsedDisplay({ text: undefined, color: '#00ff00' })).toBe(true)
+	})
+})
+
+describe('pageButtonLabel', () => {
+	it('labels the previous button < PAGE, and the next one with the page of the range', () => {
+		expect(pageButtonLabel(false, 12, { first: 10, last: 14 })).toBe('< PAGE')
+		expect(pageButtonLabel(true, 11, { first: 10, last: 14 })).toBe('PAGE 2/5 >')
+		expect(pageButtonLabel(true, 3, { first: 3, last: null })).toBe('PAGE 1 >')
+	})
+
+	it('counts a last page before the first as a range of one', () => {
+		expect(pageButtonLabel(true, 5, { first: 5, last: 2 })).toBe('PAGE 1/1 >')
+	})
+})
+
+describe('column settings', () => {
+	it('tells the column-wide settings from those of one control', () => {
+		expect(isColumnWide('col')).toBe(true)
+		expect(isColumnWide('led')).toBe(true)
+		expect(isColumnWide('bu/name')).toBe(false)
+		expect(parsePartSetting('enc/mode')).toEqual({ part: 'enc', key: 'mode' })
+		expect(parsePartSetting('bd/name')).toEqual({ part: 'bd', key: 'name' })
+	})
+
+	it('compares modes and names as text, colour and LED as numbers', () => {
+		expect(sameValue('bu/name', 'Go', 'Go')).toBe(true)
+		expect(sameValue('bu/name', 'GO', 'Go')).toBe(false)
+		expect(sameValue('col', '9.0', '9')).toBe(true)
+		expect(sameValue('col', '3', '9')).toBe(false)
+		expect(sameValue('led', 'ON', '1')).toBe(true)
+		expect(sameValue('led', 'off', '1')).toBe(false)
+		expect(sameValue('led', '2', '1')).toBe(true)
+		expect(sameValue('led', '0', '1')).toBe(false)
+	})
+
+	it('counts a colour or LED in a form it does not know as unchanged', () => {
+		expect(sameValue('col', 'Red', '9')).toBe(true)
+		expect(sameValue('led', 'blink', '0')).toBe(true)
+	})
+
+	it('lights a column from the upper button, else the lower button, else the encoder', () => {
+		expect(colorSource(['enc', 'bu', 'bd'])).toBe('bu')
+		expect(colorSource(['enc', 'bd'])).toBe('bd')
+		expect(colorSource(['enc'])).toBe('enc')
+		expect(colorSource([])).toBeUndefined()
+	})
+
+	it('names the controls whose own settings changed, or every control for the colour or LED', () => {
+		expect(changedParts(['enc', 'bu', 'bd'], ['bu/name', 'bd/mode'])).toEqual(['bu', 'bd'])
+		expect(changedParts(['enc', 'bu'], ['led'])).toEqual(['enc', 'bu'])
+		expect(changedParts(['bu'], ['enc/mode'])).toEqual([])
+	})
+})
+
+describe('parseLayerList', () => {
+	it('reads layers and ranges, sorted and without duplicates', () => {
+		expect(parseLayerList('9, 1-4 2')).toEqual({ layers: ['1', '2', '3', '4', '9'], ignored: [] })
+		expect(parseLayerList(' 3 - 5 ')).toEqual({ layers: ['3', '4', '5'], ignored: [] })
+		expect(parseLayerList('')).toEqual({ layers: [], ignored: [] })
+	})
+
+	it('returns what it cannot read as typed', () => {
+		expect(parseLayerList('1, 17, x, 5-2, 0, 2-3-4')).toEqual({
+			layers: ['1'],
+			ignored: ['17', 'x', '5-2', '0', '2-3-4'],
+		})
 	})
 })
 

@@ -1,4 +1,6 @@
-import type { Bank, ControlPart } from './wing/banks.js'
+import { columnPath, type Bank, type ControlPart } from './wing/banks.js'
+import { isColumnWide, parsePartSetting, type ColumnSetting } from './wing/column.js'
+import type { TakeBack } from './takeback.js'
 
 /** The label a control shows while it is warning that Companion took it back. */
 export const WARNING_NAME = 'COMPANION'
@@ -20,6 +22,10 @@ interface Warning {
 	timer: NodeJS.Timeout
 }
 
+/**
+ * Where the warnings go: the console's OSC client and the take-backs. `TakeBackWarnings` only keeps time; these
+ * do the writing.
+ */
 export interface WarningOutput {
 	/** Switch the LED of a warning column */
 	led(bank: Bank, column: number, on: boolean): void
@@ -66,9 +72,15 @@ export class TakeBackWarnings {
 		return this.#warnings.get(keyOf(bank, column))?.parts
 	}
 
-	/** End a column's warning now, without writing anything (the caller does). */
-	stop(bank: Bank, column: number): boolean {
-		return this.#remove(keyOf(bank, column))
+	/**
+	 * A control of a column is given back: it no longer shows the warning. Ends the column's warning, without
+	 * writing anything (the caller does), once none of its controls shows it. Returns whether it ended.
+	 */
+	release(bank: Bank, column: number, part: ControlPart): boolean {
+		const key = keyOf(bank, column)
+		const warning = this.#warnings.get(key)
+		if (!warning?.parts.delete(part)) return false
+		return warning.parts.size === 0 && this.#remove(key)
 	}
 
 	/** End every warning now, and have Companion's label, colour and LED written. Returns whether any was shown. */
@@ -106,13 +118,13 @@ export class TakeBackWarnings {
  * The controls a take-back is about: those whose own mode or name changed; a changed colour or LED is the whole
  * column's.
  */
-export function changedParts(parts: readonly ControlPart[], settings: readonly string[]): ControlPart[] {
-	if (settings.includes('col') || settings.includes('led')) return [...parts]
-	return parts.filter((part) => settings.some((s) => s.startsWith(`${part}/`)))
+export function changedParts(parts: readonly ControlPart[], settings: readonly ColumnSetting[]): ControlPart[] {
+	if (settings.some(isColumnWide)) return [...parts]
+	return parts.filter((part) => settings.some((s) => !isColumnWide(s) && parsePartSetting(s).part === part))
 }
 
 function keyOf(bank: Bank, column: number): string {
-	return `${bank.path}/${column}`
+	return columnPath(bank, column)
 }
 
 /** Take-backs this close together are one burst, such as a snapshot recall. */
@@ -120,13 +132,8 @@ export const BURST_WINDOW = 1000
 /** A burst of this many controls or more is logged as one summary line. */
 const BURST_SUMMARY_FROM = 4
 
-/** What the log needs of a take-back (see `TakeBack` in console.ts). */
-export interface LoggedTakeBack {
-	bank: Bank
-	column: number
-	parts: readonly ControlPart[]
-	settings: readonly string[]
-}
+/** What the log needs of a take-back. */
+export type LoggedTakeBack = Pick<TakeBack, 'bank' | 'column' | 'parts' | 'settings'>
 
 /**
  * The log lines for take-backs: one per control, but one summary line for a burst. Take-backs are collected until

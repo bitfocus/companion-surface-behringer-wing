@@ -46,6 +46,10 @@ const STYLE_PRESETS: SurfaceSchemaLayoutDefinition['stylePresets'] = {
 	default: { text: true, colors: 'hex' },
 }
 
+/**
+ * The Companion grid of a console model: the layer grid (an encoder row over two button rows) for WING and Rack,
+ * or the Compact's 16 buttons arranged as chosen in the connection settings, without the page buttons.
+ */
 export function createGrid(model: WingModel, compact: CompactGridOptions): SurfaceGrid {
 	return model === 'compact' ? createCompactGrid(compact) : createLayerGrid()
 }

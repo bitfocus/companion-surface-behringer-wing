@@ -115,6 +115,11 @@ export class ControlClaims {
 		return this.#taken.has(control.path)
 	}
 
+	/** The controls of a column taken over now, in the bank's order. */
+	takenParts(bank: Bank, column: number): ControlPart[] {
+		return bank.parts.filter((part) => this.#taken.has(partPath(bank, column, part)))
+	}
+
 	/** Whether any control of the column is taken over, so its colour and LED are ours. */
 	isColumnTaken(bank: Bank, column: number): boolean {
 		return bank.parts.some((part) => this.#taken.has(partPath(bank, column, part)))

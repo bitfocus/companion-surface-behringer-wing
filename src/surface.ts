@@ -6,11 +6,12 @@ import {
 	type SurfaceDrawProps,
 	type SurfaceInstance,
 } from '@companion-surface/base'
-import type { PartDisplay, WingConsole } from './console.js'
+import type { WingConsole } from './console.js'
+import { pageButtonLabel, type PartDisplay } from './wing/display.js'
 import type { View } from './wing/banks.js'
 import type { ControlInput } from './events/decoder.js'
 import type { PageButton, SurfaceGrid } from './grid.js'
-import { PageFollower, type PageRange } from './page-follower.js'
+import { PageFollower } from './page-follower.js'
 import { DEFAULT_SURFACE_CONFIG, pageRangeOf, parseSurfaceConfig, type SurfaceConfig } from './config.js'
 
 /**
@@ -18,17 +19,6 @@ import { DEFAULT_SURFACE_CONFIG, pageRangeOf, parseSurfaceConfig, type SurfaceCo
  * white, so this lights the column in the nearest entry (Gray blue) until console check C5 confirms the colours.
  */
 const PAGE_BUTTON_COLOR = '#ffffff'
-
-/**
- * The WING label of a page button: `< PAGE` and `PAGE 2/5 >`, or `PAGE 2 >` without a limit. The number counts
- * the mode's pages from 1. ASCII until console check C13 shows whether arrows work.
- */
-export function pageButtonLabel(forward: boolean, page: number, range: PageRange): string {
-	if (!forward) return '< PAGE'
-	const n = page - range.first + 1
-	if (range.last === null) return `PAGE ${n} >`
-	return `PAGE ${n}/${Math.max(range.first, range.last) - range.first + 1} >`
-}
 
 /**
  * One WING as a Companion surface. The grid shows whatever the console shows (a user layer, or the Compact's
