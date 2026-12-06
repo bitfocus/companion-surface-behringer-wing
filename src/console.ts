@@ -640,6 +640,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}
 		if (this.#takeBacks.onValue(path, text)) return
 		if (Number.isNaN(value)) return
+		// A WING that reports our Sets back would turn the takeover's `val` 127 into a press
+		if (this.#client.isEchoOfOwnSet(path, String(value))) return
 		// The Subscription reports every control; a control that is not claimed (or nothing, when nothing is) is
 		// someone else's, and must not be decoded, let alone re-centred
 		if (!this.#claimedValPaths.has(path)) return

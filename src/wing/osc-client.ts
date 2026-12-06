@@ -14,6 +14,8 @@ const SEND_BURST_INTERVAL_MS = 5
 const OWN_VALUES_KEPT = 4
 /** Long enough for a late report of our own Set to be known as ours. */
 const RECENT_SET_WINDOW_MS = 3000
+/** Short, because a real input with the same value may follow soon after our Set. */
+const ECHO_WINDOW_MS = 250
 
 export interface WingOscClientEvents {
 	/** The console answered `/?` for the first time, or again after it was lost, or a different console answered */
@@ -63,6 +65,9 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	readonly #recentSets = new Map<string, Map<string, number>>()
 	/** Per path, the value last read back and the values set since, oldest first */
 	readonly #ownValues = new Map<string, string[]>()
+	/** Per path: ascii value -> when that Set left the queue */
+	readonly #sentToConsole = new Map<string, Map<string, number>>()
+	#reportsOwnSets = false
 
 	constructor(options: WingOscClientOptions) {
 		super()
@@ -132,6 +137,8 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 		this.#lastIdentifyAt = undefined
 		this.#sent.clear()
 		this.#unconfirmed.clear()
+		this.#sentToConsole.clear()
+		this.#reportsOwnSets = false
 
 		if (this.#info) {
 			this.#info = null
@@ -188,6 +195,20 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	}
 
 	/**
+	 * Whether a report is only our own Set coming back. Counts each Set once, so the next report of the same value
+	 * is an input again. Only once the console has reported a text Set of ours back: a console that does not,
+	 * reports only inputs, even one that follows our Set at once.
+	 */
+	isEchoOfOwnSet(path: string, value: string): boolean {
+		const sent = this.#sentToConsole.get(path)
+		const at = sent?.get(value)
+		if (at === undefined) return false
+		sent!.delete(value)
+		if (Date.now() - at > ECHO_WINDOW_MS) return false
+		return this.#reportsOwnSets
+	}
+
+	/**
 	 * After the console was lost: send again the Sets that may not have reached it, each path's latest, unless the
 	 * path was set again since it answers. A short drop sends them again by itself.
 	 */
@@ -199,6 +220,16 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 
 	dropUnconfirmed(): void {
 		this.#unconfirmed.clear()
+	}
+
+	#noteSent(msg: osc.OscMessage): void {
+		const [arg] = msg.args as osc.MetaArgument[]
+		if (!arg || !('value' in arg)) return
+		const now = Date.now()
+		const sent = this.#sentToConsole.get(msg.address) ?? new Map<string, number>()
+		for (const [v, at] of sent) if (now - at > ECHO_WINDOW_MS) sent.delete(v)
+		sent.set(String(arg.value), now)
+		this.#sentToConsole.set(msg.address, sent)
 	}
 
 	/** Bypasses the queue. */
@@ -251,6 +282,7 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 		for (const msg of this.#queue.splice(0, SEND_BURST_SIZE)) {
 			try {
 				udp.send(msg)
+				this.#noteSent(msg)
 			} catch (e) {
 				this.#logger.warn(`Failed to send ${msg.address}: ${e}`)
 			}
@@ -344,6 +376,9 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 		// Changes are single-typed (`/*S`, WRP p.28), so this is a Get reply that came late or twice
 		if (args.length > 1) return
 
+		// Text, such as a mode or a name: unlike an input's `val`, never the console's own change at the same moment
+		const at = args[0]?.type === 's' ? this.#sentToConsole.get(msg.address)?.get(args[0].value) : undefined
+		if (at !== undefined && Date.now() - at <= ECHO_WINDOW_MS) this.#reportsOwnSets = true
 		this.emit('message', msg.address, args)
 	}
 }

@@ -1114,7 +1114,41 @@ describe('soak findings', () => {
 		vi.useRealTimers()
 	})
 
-	it('F2: the setup warning ends during a network blip: the column is given back, at the latest on close', async () => {
+	it('F1: a WING that reports our own Sets: taking a button over does not press it in Companion', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{
+				wing: { '/$ctl/user/sel': '1' },
+				echo: true,
+			},
+		)
+		const { violations } = await run(s, [{ t: 'settle' }])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F1: a WING that reports our own Sets: a press right after a take-back still reaches Companion', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{ wing: { '/$ctl/user/sel': '1' }, echo: true },
+		)
+		const { violations, keyDowns } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'engineer', path: '/$ctl/user/1/1/bu/mode', value: 'SOF' },
+			{ t: 'wait', ms: 400 },
+			{ t: 'press', bankIndex: 0, column: 1, part: 'bu', holdMs: 100 },
+			{ t: 'press', bankIndex: 0, column: 1, part: 'bu', holdMs: 100 },
+		])
+		expect(keyDowns).toBe(2)
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F2:the setup warning ends during a network blip: the column is given back, at the latest on close', async () => {
 		fakeTime()
 		// Home layer without a home page: the SETUP? warning on column 1 for 6 s; Companion uses nothing there
 		const s = scenarioOf(
@@ -1273,6 +1307,7 @@ describe('soak findings', () => {
 		expect([values.get('/$ctl/user/1/1/bu/ch'), values.get('/$ctl/user/1/1/bu/cc')]).toEqual(['3', '20'])
 		expect(messages(violations)).toEqual([])
 	})
+
 	it('F11: an edit made while the takeover is still reading originals survives close', async () => {
 		fakeTime()
 		// U1/1 was in a MIDI mode, so its takeover also reads ch/cc/note/val; the missing ones time out (1 s each)
