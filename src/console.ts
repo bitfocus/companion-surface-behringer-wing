@@ -14,7 +14,7 @@ import {
 } from './wing/banks.js'
 import { modelDisplayName, type WingInfo } from './wing/info.js'
 import { parseHexColor, toWingColor } from './wing/palette.js'
-import { ControlClaims, type ClaimedControl } from './claims.js'
+import { ControlClaims, modeFor, type ClaimedControl, type WingEdit } from './claims.js'
 import { ControlInputDecoder, ENCODER_CENTRE, type ControlInput } from './events/decoder.js'
 import type { ControlEventSource } from './events/source.js'
 import type { ConnectionConfig } from './config.js'
@@ -41,6 +41,27 @@ export interface WingConsoleEvents {
 	viewChanged: [index: number | null]
 	/** Settings that apply without a reconnect changed (pages, restore) */
 	configChanged: []
+	/** A taken-over control was changed on the WING, and Companion took it back (see {@link TakeBack}) */
+	takenBack: [takeBack: TakeBack]
+}
+
+/** A setting of a column that Companion defends: `<part>/mode`, `<part>/name`, `col` or `led`. */
+export type ColumnSetting = `${ControlPart}/mode` | `${ControlPart}/name` | 'col' | 'led'
+
+/**
+ * Companion took a column's controls back after they were changed on the WING (an engineer's edit or a snapshot
+ * recall). The new values are kept as the originals, the modes are ours again, and Companion's label and colour
+ * have been written again.
+ */
+export interface TakeBack {
+	bank: Bank
+	column: number
+	/** The controls of the column taken over now */
+	parts: ControlPart[]
+	/** What was changed on the WING */
+	settings: ColumnSetting[]
+	/** `event`: the WING reported the change. `check`: the 10 s check found it. */
+	foundBy: 'event' | 'check'
 }
 
 /** Makes the event source for a console. The OSC client is passed for sources that share it. */
@@ -87,6 +108,12 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#takeOnUse = false
 	/** The `…/val` paths of the controls taken over; events on any other control are ignored */
 	#claimedValPaths = new Set<string>()
+	/** The mode, name, `col` and `led` paths of what is taken over, and the column each belongs to */
+	#settingPaths = new Map<string, { bank: Bank; column: number }>()
+	/** Columns being checked after a change event; `again` when another event came meanwhile */
+	readonly #checks = new Map<string, { again: boolean }>()
+	/** The latest take-back of each setting path, to stop when the WING does not keep what is written */
+	readonly #recentTakeBacks = new Map<string, { value: string; at: number }>()
 	#views: View[] = []
 	#activeView: number | null = null
 	#verifyTimer: NodeJS.Timeout | undefined
@@ -195,19 +222,15 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}
 	}
 
-	/** Check the claims now; normally run every 10 s. Public for tests. */
+	/**
+	 * Check every taken-over column now, as a fallback for change events that did not come; normally run every
+	 * 10 s. Public for tests.
+	 */
 	async verifyNow(): Promise<void> {
-		if (!this.#claims) return
-		const reclaimed = await this.#claims.verify()
-		if (reclaimed.length === 0) return
-		// The console's state was replaced (snapshot recall): write the display again, and let the native source
-		// resolve its ids again, because the `val` nodes were recreated
-		const columns = new Map(reclaimed.map((c) => [columnPath(c.bank, c.column), c]))
-		for (const [path, control] of columns) {
-			this.#written.delete(path)
-			this.#writeColumn(control.bank, control.column, { names: true, colors: true })
-		}
-		this.#source?.setWatchedPaths(this.#watchedPaths())
+		const claims = this.#claims
+		if (!claims) return
+		const columns = new Map(claims.taken.map((c) => [columnPath(c.bank, c.column), c]))
+		await Promise.all([...columns.values()].map(async (c) => this.#checkColumn(c.bank, c.column, 'check')))
 	}
 
 	/** Read which view the console shows now; normally run every second. Public for tests. */
@@ -262,6 +285,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#decoder.reset()
 		this.#written.clear()
 		this.#claimedValPaths = new Set()
+		this.#settingPaths = new Map()
 		this.#takeOnUse = info.model !== 'compact'
 
 		// The Compact: every control. WING and Rack: only what was taken over before a reconnect; the rest follows
@@ -289,6 +313,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#claims = null
 		this.#takeOnUse = false
 		this.#claimedValPaths = new Set()
+		this.#settingPaths = new Map()
 		this.#views = []
 		this.#activeView = null
 		this.#decoder.reset()
@@ -352,17 +377,160 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			}
 		}
 		this.#claimedValPaths = valPaths
+
+		const settingPaths = new Map<string, { bank: Bank; column: number }>()
+		for (const control of this.#claims?.taken ?? []) {
+			const at = { bank: control.bank, column: control.column }
+			const path = columnPath(control.bank, control.column)
+			for (const setting of [`${control.part}/mode`, `${control.part}/name`, 'col', 'led']) {
+				settingPaths.set(`${path}/${setting}`, at)
+			}
+		}
+		this.#settingPaths = settingPaths
 		this.#source?.setWatchedPaths(this.#watchedPaths())
 	}
 
 	#watchedPaths(): string[] {
-		return [...(this.#claims?.valPaths ?? []), LAYER_SELECT_PATH, COMPACT_MODE_PATH]
+		return [...(this.#claims?.valPaths ?? []), ...this.#settingPaths.keys(), LAYER_SELECT_PATH, COMPACT_MODE_PATH]
+	}
+
+	/** A setting of a taken-over column changed on the WING: check the column, one check at a time. */
+	#onSettingChanged(bank: Bank, column: number): void {
+		const key = columnPath(bank, column)
+		const running = this.#checks.get(key)
+		if (running) {
+			running.again = true
+			return
+		}
+		const state = { again: false }
+		this.#checks.set(key, state)
+		const run = async () => {
+			do {
+				state.again = false
+				await this.#checkColumn(bank, column, 'event')
+			} while (state.again && !this.#stopped)
+		}
+		run()
+			.catch((e) => this.#logger.warn(`Checking ${key} failed: ${e}`))
+			.finally(() => this.#checks.delete(key))
+	}
+
+	/**
+	 * What Companion keeps in a column: our mode, and the label, colour and LED it wrote. Values not written yet
+	 * are left out, so they are not defended.
+	 */
+	#expected(bank: Bank, column: number): Map<ColumnSetting, string> {
+		const expected = new Map<ColumnSetting, string>()
+		const claims = this.#claims
+		if (!claims) return expected
+		const written = this.#written.get(columnPath(bank, column))
+		for (const part of bank.parts) {
+			const control = claims.control(bank, column, part)
+			if (!control || !claims.isTaken(control)) continue
+			expected.set(`${part}/mode`, modeFor(part))
+			const name = written?.names[part]
+			if (name !== undefined) expected.set(`${part}/name`, name)
+		}
+		if (expected.size > 0 && written?.col !== undefined) expected.set('col', String(written.col))
+		if (expected.size > 0 && written?.led !== undefined) expected.set('led', String(written.led))
+		return expected
+	}
+
+	/**
+	 * Read the column's taken-over settings, and take back those changed on the WING: the WING's new values become
+	 * the originals, and Companion's mode, label and colour are written again.
+	 *
+	 * The values are read rather than taken from the event, so our own writes (which the WING may report too) are
+	 * seen as unchanged. A value read while a newer write of ours was on its way is left alone: that write's own
+	 * event checks it again. The WING reports changes on the same socket and address as it answers a Get, so a
+	 * value we set a moment ago may be a late report of that Set: such a value is read once more before it counts.
+	 */
+	async #checkColumn(bank: Bank, column: number, foundBy: TakeBack['foundBy']): Promise<void> {
+		const claims = this.#claims
+		if (!claims || !this.#client.isConnected) return
+		const path = columnPath(bank, column)
+		const expected = this.#expected(bank, column)
+		if (expected.size === 0) return
+		const read = async (settings: ColumnSetting[]) =>
+			Promise.all(settings.map(async (setting) => this.#client.get(`${path}/${setting}`)))
+		/** The settings whose value differs from ours, while ours is still what we expected when reading */
+		const differing = (settings: ColumnSetting[], values: (string | undefined)[]) => {
+			const now = this.#expected(bank, column)
+			const found = new Map<ColumnSetting, string>()
+			settings.forEach((setting, i) => {
+				const value = values[i]
+				const want = expected.get(setting)
+				if (value === undefined || want === undefined || now.get(setting) !== want) return
+				if (!sameValue(setting, value, want)) found.set(setting, value)
+			})
+			return found
+		}
+
+		const settings = [...expected.keys()]
+		const found = differing(settings, await read(settings))
+		if (this.#stopped || claims !== this.#claims) return
+		const doubtful = [...found].filter(([s, v]) => this.#client.setRecently(`${path}/${s}`, v)).map(([s]) => s)
+		if (doubtful.length > 0) {
+			await new Promise((resolve) => setTimeout(resolve, CONFIRM_DELAY))
+			const again = differing(doubtful, await read(doubtful))
+			if (this.#stopped || claims !== this.#claims) return
+			for (const setting of doubtful) if (again.get(setting) !== found.get(setting)) found.delete(setting)
+		}
+
+		const edit: WingEdit = { parts: {} }
+		const changed: ColumnSetting[] = []
+		for (const [setting, value] of found) {
+			if (this.#isRepeat(`${path}/${setting}`, value)) continue
+			changed.push(setting)
+			if (setting === 'col') edit.col = value
+			else if (setting === 'led') edit.led = value
+			else {
+				const [part, key] = setting.split('/') as [ControlPart, 'mode' | 'name']
+				edit.parts[part] = { ...edit.parts[part], [key]: value }
+			}
+		}
+		if (changed.length === 0) return
+
+		if (!(await claims.takeBack(bank, column, edit))) return
+		if (this.#stopped || claims !== this.#claims) return
+		this.#writeColumn(bank, column, { names: true, colors: true, force: true })
+		if (changed.some((s) => s.endsWith('/mode'))) {
+			if (edit.parts.enc?.mode !== undefined) this.#decoder.setEncoderValue(`${path}/enc/val`, ENCODER_CENTRE)
+			// A recall recreates the `val` nodes: let the native source resolve their ids again
+			this.#source?.setWatchedPaths(this.#watchedPaths())
+		}
+		const parts = bank.parts.filter((part) => {
+			const control = claims.control(bank, column, part)
+			return control !== undefined && claims.isTaken(control)
+		})
+		this.emit('takenBack', { bank, column, parts, settings: changed, foundBy })
+	}
+
+	/**
+	 * Whether the WING reports the same changed value again right after it was taken back: it does not keep what
+	 * we write (it may change a label's form, for example), and taking it back again would loop.
+	 */
+	#isRepeat(settingPath: string, value: string): boolean {
+		const now = Date.now()
+		const recent = this.#recentTakeBacks.get(settingPath)
+		this.#recentTakeBacks.set(settingPath, { value, at: now })
+		if (recent?.value === value && now - recent.at < REPEAT_WINDOW) {
+			this.#logger.warn(`${settingPath} does not keep the value written to it; leaving it as ${value}`)
+			return true
+		}
+		return false
 	}
 
 	#onValue(path: string, value: number): void {
 		if (path === LAYER_SELECT_PATH || path === COMPACT_MODE_PATH) {
 			// The event's own value may be 0- or 1-based (WRP p.72 fn 66), so read the ascii form instead
 			this.readActiveViewNow().catch((e) => this.#logger.debug(`Reading the layer failed: ${e}`))
+			return
+		}
+		const setting = this.#settingPaths.get(path)
+		if (setting) {
+			// Mode and name are text, so the value only says that something changed
+			this.#onSettingChanged(setting.bank, setting.column)
 			return
 		}
 		if (Number.isNaN(value)) return
@@ -375,7 +543,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#listener.onInput(input)
 	}
 
-	#writeColumn(bank: Bank, column: number, options: { names: boolean; colors: boolean }): void {
+	/** `force`: write even what was written before, because the WING changed it. */
+	#writeColumn(bank: Bank, column: number, options: { names: boolean; colors: boolean; force?: boolean }): void {
 		if (!this.#client.isConnected) return
 		const claims = this.#claims
 		// A column with no control taken over is the engineer's, and so is a control that is not taken over
@@ -391,7 +560,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		if (options.names) {
 			for (const part of taken) {
 				const name = toWingName(this.#display.get(partPath(bank, column, part))?.text)
-				if (written.names[part] !== name) {
+				if (options.force || written.names[part] !== name) {
 					written.names[part] = name
 					this.#client.set(`${path}/${part}/name`, name)
 				}
@@ -405,17 +574,37 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			const display = source && this.#display.get(partPath(bank, column, source))
 			const color = toWingColor(display?.color, written.col ?? 1)
 			const led = color.on ? 1 : 0
-			if (written.col !== color.index) {
+			if (options.force || written.col !== color.index) {
 				written.col = color.index
 				// As ascii text, which avoids the unverified int offset (research §2.4)
 				this.#client.set(`${path}/col`, String(color.index))
 			}
-			if (written.led !== led) {
+			if (options.force || written.led !== led) {
 				written.led = led
 				this.#client.set(`${path}/led`, led)
 			}
 		}
 	}
+}
+
+/** How long to wait before reading again a value that may be a late report of our own Set. */
+const CONFIRM_DELAY = 100
+
+/** A take-back of the same value within this time means the WING does not keep what is written. */
+const REPEAT_WINDOW = 2000
+
+/**
+ * Whether the WING's value is the one Companion wrote. `col` and `led` are compared as numbers; a form we do not
+ * know counts as the same, so an unexpected reply never makes us write in a loop.
+ */
+function sameValue(setting: ColumnSetting, actual: string, expected: string): boolean {
+	if (setting !== 'col' && setting !== 'led') return actual === expected
+	if (setting === 'led' && /^(on|true)$/i.test(actual)) return expected === '1'
+	if (setting === 'led' && /^(off|false)$/i.test(actual)) return expected === '0'
+	const number = Number(actual)
+	if (!Number.isFinite(number)) return true
+	if (setting === 'led') return (number !== 0 ? '1' : '0') === expected
+	return String(number) === expected
 }
 
 /** Which control's colour lights a column: the first of these that is taken over. */

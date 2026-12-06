@@ -25,6 +25,19 @@ interface OriginalColumn {
 	col: string | undefined
 }
 
+/** New values of one control, set on the WING. */
+export interface PartEdit {
+	mode?: string
+	name?: string
+}
+
+/** What was set on the WING for one column: the new values (as ascii) of the settings that changed. */
+export interface WingEdit {
+	parts: Partial<Record<ControlPart, PartEdit>>
+	col?: string
+	led?: string
+}
+
 export interface ClaimedControl {
 	bank: Bank
 	column: number
@@ -49,7 +62,7 @@ const logger = createModuleLogger('Claims')
  * its first control is taken over, and restored when its last one is given back.
  *
  * Custom control settings are part of the show (WRP p.177, p.179), so taking over edits the engineer's show and a
- * snapshot recall can undo it. `verify()` notices that and takes the control over again.
+ * snapshot recall can undo it. `takeBack()` keeps such a change as the new original and takes the control back.
  */
 export class ControlClaims {
 	readonly #client: WingOscClient
@@ -146,24 +159,40 @@ export class ControlClaims {
 	}
 
 	/**
-	 * Check that every taken-over control is still in our mode, and take over again those that are not (for
-	 * example after a snapshot recall). Returns the controls that were taken over again, so their display can be
-	 * re-sent.
+	 * The engineer changed taken-over settings of a column on the WING (or a snapshot recall did). Their new
+	 * values become the originals, so giving the control back restores their latest version, and a changed mode
+	 * is switched back to ours. Runs in the column's order with `use()`. Resolves with whether anything of the
+	 * column was still taken over; the caller writes Companion's label and colour again.
 	 */
-	async verify(): Promise<ClaimedControl[]> {
-		const lost: ClaimedControl[] = []
-		await Promise.all(
-			this.taken.map(async (control) => {
-				const mode = await this.#client.get(`${control.path}/mode`)
-				if (mode !== undefined && mode !== modeFor(control.part)) lost.push(control)
-			}),
-		)
-		for (const control of lost) {
-			if (!this.#taken.has(control.path)) continue // given back meanwhile
-			logger.info(`${control.path} changed to another mode at the console; claiming it again`)
-			this.#applyMode(control)
-		}
-		return lost
+	async takeBack(bank: Bank, column: number, edit: WingEdit): Promise<boolean> {
+		const first = bank.parts.map((part) => this.control(bank, column, part)).find((c) => c !== undefined)
+		if (!first) return false
+		let changed = false
+		await this.#enqueue(first, async () => {
+			for (const [part, values] of Object.entries(edit.parts) as [ControlPart, PartEdit][]) {
+				const control = this.control(bank, column, part)
+				if (!control || !this.#taken.has(control.path)) continue // given back meanwhile
+				const original = this.#originalParts.get(control.path) ?? { mode: undefined, name: undefined }
+				if (values.name !== undefined) original.name = values.name
+				if (values.mode !== undefined) {
+					original.mode = values.mode
+					original.midi = MIDI_MODES.has(values.mode) ? await this.#readMidi(control) : undefined
+				}
+				this.#originalParts.set(control.path, original)
+				if (values.mode !== undefined) this.#applyMode(control)
+				changed = true
+			}
+			if ((edit.col !== undefined || edit.led !== undefined) && this.isColumnTaken(bank, column)) {
+				const path = columnPath(bank, column)
+				const original = this.#originalColumns.get(path) ?? { led: undefined, col: undefined }
+				if (edit.col !== undefined) original.col = edit.col
+				if (edit.led !== undefined) original.led = edit.led
+				this.#originalColumns.set(path, original)
+				changed = true
+			}
+		})
+		if (changed) logger.debug(`${columnPath(bank, column)} was changed on the WING; took it back`)
+		return changed
 	}
 
 	/** Give back every control taken over now. */
@@ -226,13 +255,15 @@ export class ControlClaims {
 			return
 		}
 		const original: OriginalPart = { mode, name }
-		if (mode !== undefined && MIDI_MODES.has(mode)) {
-			const [ch, cc, note, val] = await Promise.all(
-				['ch', 'cc', 'note', 'val'].map(async (k) => get(`${control.path}/${k}`)),
-			)
-			original.midi = { ch, cc, note, val }
-		}
+		if (mode !== undefined && MIDI_MODES.has(mode)) original.midi = await this.#readMidi(control)
 		this.#originalParts.set(control.path, original)
+	}
+
+	async #readMidi(control: ClaimedControl): Promise<OriginalPart['midi']> {
+		const [ch, cc, note, val] = await Promise.all(
+			['ch', 'cc', 'note', 'val'].map(async (k) => this.#client.get(`${control.path}/${k}`)),
+		)
+		return { ch, cc, note, val }
 	}
 
 	async #readOriginalColumn(path: string): Promise<void> {

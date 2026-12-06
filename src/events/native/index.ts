@@ -311,8 +311,8 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 		const value = tokenValue(token)
 		if (value === undefined || this.#currentId === undefined) return
 		const paths = this.#pathsById.get(this.#currentId)
+		// A text value (a mode or a name) is NaN: it only says that the parameter changed
 		if (!paths) return
-		if (Number.isNaN(value)) return
 		for (const path of paths) this.emit('value', path, value)
 	}
 

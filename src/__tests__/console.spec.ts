@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { WingConsole } from '../console.js'
+import { WingConsole, type TakeBack } from '../console.js'
 import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import type { ControlInput } from '../events/decoder.js'
@@ -92,6 +92,16 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 		wing.consoleSet('/$ctl/cfg/cscmode', 'BUS')
 		await waitFor(() => views.length === 2)
 		expect(views).toEqual([1, null])
+	})
+
+	it('reads the Compact mode once per change: the reply to its Get is not a change', async () => {
+		const gets = () => wing.received.filter((m) => m.address === '/$ctl/cfg/cscmode' && m.args.length === 0).length
+		const before = gets()
+		wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
+		await waitFor(() => views.length === 1)
+		await new Promise((r) => setTimeout(r, 300))
+		// The 1 s poll may add one
+		expect(gets() - before).toBeLessThanOrEqual(2)
 	})
 
 	it('writes labels and colours, only when they change', async () => {
@@ -497,5 +507,184 @@ describe('WingConsole on a fake full WING: takes over only the controls Companio
 		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
 		await console_.stop()
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
+	})
+})
+
+describe('WingConsole on a fake full WING: takes a control back as soon as it is edited on the WING', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	let views: View[]
+	const opts = { names: true, colors: true }
+	const go = { text: 'Go', color: '#ff0000' } // red: col 9, LED on
+	const empty = { text: '', color: '#000000' }
+
+	async function connect() {
+		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		await wing.start()
+		let ready: View[] | null = null
+		console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', (_info, v) => (ready = v))
+		console_.start()
+		await waitFor(() => ready !== null && wing.holder !== null)
+		views = ready!
+		console_.draw(views[0].banks[0], 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/led') === '1')
+	}
+
+	afterEach(async () => {
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('switches the control back to MIDI CC as soon as its mode changes on the WING', async () => {
+		await connect()
+		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP')
+		expect(wing.values.get('/$ctl/user/1/1/bu/ch')).toBe('16')
+		expect(wing.values.get('/$ctl/user/1/1/bu/val')).toBe('127')
+	})
+
+	it("writes Companion's label, colour and LED again when they change on the WING", async () => {
+		await connect()
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		wing.consoleSet('/$ctl/user/1/1/col', '4')
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '9')
+		wing.consoleSet('/$ctl/user/1/1/led', 0)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/led') === '1')
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
+	})
+
+	it("keeps the WING's change as the original, restored when the button is emptied", async () => {
+		await connect()
+		// Black: Companion's LED is off, so the engineer's LED on is a change
+		console_.draw(views[0].banks[0], 1, 'bu', { text: 'Go', color: '#000000' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/led') === '0')
+		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Tap tempo')
+		wing.consoleSet('/$ctl/user/1/1/col', '5')
+		wing.consoleSet('/$ctl/user/1/1/led', 1)
+		await waitFor(
+			() =>
+				wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP' &&
+				wing.values.get('/$ctl/user/1/1/bu/name') === 'Go' &&
+				wing.values.get('/$ctl/user/1/1/col') === '9' &&
+				wing.values.get('/$ctl/user/1/1/led') === '0',
+		)
+		console_.draw(views[0].banks[0], 1, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'TAP')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Tap tempo')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
+	})
+
+	it('finds mode, name, colour and LED changes in the 10 s check when no event came', async () => {
+		await connect()
+		const takenBack: TakeBack[] = []
+		console_.on('takenBack', (t) => takenBack.push(t))
+		// Changed without an event
+		wing.values.set('/$ctl/user/1/1/bu/mode', 'MUTE')
+		wing.values.set('/$ctl/user/1/1/bu/name', 'Recalled')
+		wing.values.set('/$ctl/user/1/1/col', '2')
+		wing.values.set('/$ctl/user/1/1/led', '0')
+		await console_.verifyNow()
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/led') === '1')
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('9')
+		expect(takenBack).toEqual([
+			{
+				bank: views[0].banks[0],
+				column: 1,
+				parts: ['bu'],
+				settings: ['bu/mode', 'bu/name', 'col', 'led'],
+				foundBy: 'check',
+			},
+		])
+
+		console_.draw(views[0].banks[0], 1, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Recalled')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('2')
+	})
+
+	it('tells which control was taken back, and why', async () => {
+		await connect()
+		const takenBack: TakeBack[] = []
+		console_.on('takenBack', (t) => takenBack.push(t))
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
+		await waitFor(() => takenBack.length === 1)
+		expect(takenBack[0]).toMatchObject({ column: 1, parts: ['bu'], settings: ['bu/name'], foundBy: 'event' })
+	})
+
+	it('reads an edited column once: the replies to its Gets are not changes', async () => {
+		await connect()
+		const gets = () => wing.received.filter((m) => m.address === '/$ctl/user/1/1/bu/name' && m.args.length === 0).length
+		const before = gets() // the takeover read the original
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await new Promise((r) => setTimeout(r, 300))
+		expect(gets() - before).toBe(1)
+	})
+
+	it('does not take back its own writes when the WING reports them, and leaves other controls alone', async () => {
+		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		wing.echoRemoteSets = true
+		await wing.start()
+		let ready: View[] | null = null
+		console_ = new WingConsole(
+			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] },
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		const takenBack: TakeBack[] = []
+		console_.on('takenBack', (t) => takenBack.push(t))
+		console_.on('ready', (_info, v) => (ready = v))
+		console_.start()
+		await waitFor(() => ready !== null && wing.holder !== null)
+		const layer1 = ready![0].banks[0]
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '9')
+		console_.draw(layer1, 1, 'bu', { text: 'Stop', color: '#00cc00' }, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '5')
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '9')
+		await new Promise((r) => setTimeout(r, 200))
+		// A control not taken over is the engineer's
+		wing.consoleSet('/$ctl/user/1/2/bu/mode', 'TAP')
+		wing.consoleSet('/$ctl/user/1/2/col', '4')
+		await new Promise((r) => setTimeout(r, 200))
+
+		expect(takenBack).toEqual([])
+		expect(wing.setsTo('/$ctl/user/1/1/bu/mode')).toEqual(['MIDICCP'])
+		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual(['Go', 'Stop', 'Go'])
+		expect(wing.values.get('/$ctl/user/1/2/bu/mode')).toBe('TAP')
+		expect(wing.setsTo('/$ctl/user/1/2/col')).toEqual([])
+
+		// Emptied: the originals come back, not Companion's label
+		console_.draw(layer1, 1, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('3')
+	})
+
+	it('takes back one edit with one rewrite, and stops when the WING does not keep the value written', async () => {
+		await connect()
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await new Promise((r) => setTimeout(r, 100))
+		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual(['Go', 'Go'])
+
+		// The WING turns every label written to it into "TALK" (made up), and reports it
+		wing.onChange = (path, value, source) => {
+			if (source === 'remote' && path === '/$ctl/user/1/1/bu/name' && value !== 'TALK') {
+				setTimeout(() => wing.consoleSet(path, 'TALK'), 5)
+			}
+		}
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'TALK')
+		await new Promise((r) => setTimeout(r, 300))
+		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual(['Go', 'Go', 'Go'])
 	})
 })

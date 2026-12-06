@@ -12,6 +12,8 @@ const GET_TIMEOUT = 1000
 /** Messages per burst, and the pause between bursts, so a full redraw cannot flood the console. */
 const SEND_BURST_SIZE = 20
 const SEND_BURST_INTERVAL = 5
+/** How long a Set is remembered, so a late report of it is known as our own. */
+const RECENT_SET_WINDOW = 3000
 
 export interface WingOscClientEvents {
 	/** The console answered `/?` for the first time, or again after it was lost */
@@ -50,6 +52,8 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	#queue: osc.OscMessage[] = []
 	#flushTimer: NodeJS.Timeout | undefined
 	readonly #pendingGets = new Map<string, PendingGet[]>()
+	/** Per path: the values set lately (as ascii), and when */
+	readonly #recentSets = new Map<string, Map<string, number>>()
 
 	constructor(options: WingOscClientOptions) {
 		super()
@@ -132,6 +136,20 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 					? { type: 'i', value }
 					: { type: 'f', value }
 		this.#enqueue({ address: path, args: [arg] })
+		const now = Date.now()
+		const recent = this.#recentSets.get(path) ?? new Map<string, number>()
+		for (const [v, at] of recent) if (now - at > RECENT_SET_WINDOW) recent.delete(v)
+		recent.set(String(value), now)
+		this.#recentSets.set(path, recent)
+	}
+
+	/**
+	 * Whether this client set `path` to `value` (ascii) in the last few seconds. The console reports changes on the
+	 * same socket and address as Get replies, so a value read may be our own earlier Set, reported late.
+	 */
+	setRecently(path: string, value: string): boolean {
+		const at = this.#recentSets.get(path)?.get(value)
+		return at !== undefined && Date.now() - at <= RECENT_SET_WINDOW
 	}
 
 	/** Send a message with no arguments, such as `/*S`, right away, bypassing the queue. */
@@ -237,6 +255,10 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 			if (pending.length === 0) this.#pendingGets.delete(msg.address)
 			clearTimeout(entry.timer)
 			entry.resolve(asciiValue(args))
+			// The answer to our Get, not a change at the console. Passing it on would make a listener that reads on
+			// a change ask again, without end. Each Get takes one message, so a change that arrives first still
+			// gets through: the late answer is then passed on in its place.
+			return
 		}
 
 		this.emit('message', msg.address, args)
