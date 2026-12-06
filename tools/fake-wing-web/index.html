@@ -233,42 +233,68 @@
 				max-width: 540px;
 				margin: 6px 0 0;
 			}
-			/* Compact: two vertical sets of 8, each button with its strip of the shared LCD beside it */
-			.compact-sets {
-				display: flex;
-				gap: 28px;
-				margin-bottom: 8px;
-			}
-			.compact-set {
-				display: flex;
+			/*
+			 * Compact: as on the console's custom control section, one narrow vertical strip with a small colour
+			 * display at the top and the 16 buttons below it, 2 wide × 8 high. The display lists one entry per
+			 * button, in the same 2 × 8 order.
+			 */
+			.compact-strip {
+				display: inline-flex;
 				flex-direction: column;
-				gap: 6px;
+				gap: 14px;
+				padding: 14px;
+				background: #17191d;
+				border: 1px solid var(--panel-edge);
+				border-radius: 10px;
+				margin: 6px 0 8px;
 			}
-			.compact-set .bank-gap {
-				height: 8px;
-			}
-			.compact-btn {
-				display: flex;
-				align-items: center;
-				gap: 8px;
-			}
-			.compact-btn .lcd-cell {
-				width: 140px;
-				height: 50px;
+			.compact-display {
+				display: grid;
+				grid-template-columns: repeat(2, 104px);
+				gap: 2px 4px;
+				padding: 6px;
 				background: var(--lcd-bg);
 				border: 2px solid #000;
 				border-radius: 4px;
 				font-family: ui-monospace, Menlo, monospace;
 				color: var(--lcd-text);
 			}
-			.compact-btn .hw-btn {
+			.compact-entry {
+				display: flex;
+				align-items: center;
+				gap: 5px;
+				height: 18px;
+				overflow: hidden;
+				white-space: nowrap;
+			}
+			.compact-entry .swatch {
+				width: 8px;
+				height: 14px;
+				border-radius: 2px;
+				flex-shrink: 0;
+			}
+			.compact-entry .lcd-row {
+				flex: 1;
+				min-width: 0;
+			}
+			.compact-entry .label {
+				font-size: 11px;
+				flex: 1;
+			}
+			.compact-entry.blank {
+				opacity: 0.3;
+			}
+			.compact-buttons {
+				display: grid;
+				grid-template-columns: repeat(2, 58px);
+				gap: 10px 50px;
+				justify-content: center;
+			}
+			.compact-buttons .hw-btn {
 				width: 58px;
-				height: 38px;
+				height: 34px;
 			}
-			.compact-btn.blank .lcd-cell {
-				opacity: 0.35;
-			}
-			.compact-btn.blank .hw-btn {
+			.compact-buttons .hw-btn.blank {
 				background: #2f3238;
 				cursor: default;
 			}
@@ -556,47 +582,56 @@
 				return tabs
 			}
 
-			/** One physical button with its strip of the shared LCD (colour bar, label, bank/column) beside it. */
-			function compactButton(button) {
-				const wrap = el('div', 'compact-btn')
-				const cell = el('div', 'lcd-cell')
-				const bar = el('div', 'lcd-bar')
-				cell.append(bar)
+			/** The 16 physical buttons of a view in display order: row by row, left set then right set. */
+			function compactButtons(view) {
+				return [...state.compactLayout[view]].sort((a, b) => a.row - b.row || a.set - b.set)
+			}
+
+			/** One entry of the Compact's display: the button's colour and name, with its bank/column as a tooltip. */
+			function compactEntry(button) {
+				const entry = el('div', 'compact-entry')
+				const swatch = el('div', 'swatch')
+				entry.append(swatch)
 				if (!button.bank) {
-					wrap.classList.add('blank')
-					wrap.append(cell, el('div', 'hw-btn'))
-					return wrap
+					entry.classList.add('blank')
+					entry.append(el('span', 'label', '—'))
+					return entry
 				}
 				const columnPath = `${ROOT}/${button.bank}/${button.column}`
-				bar.dataset.colour = columnPath
-				cell.append(lcdRow(`${columnPath}/bu`, ''), el('div', 'caption', `${button.bank}/${button.column}`))
-				wrap.append(cell, hwButton(`${columnPath}/bu`, columnPath, ''))
-				return wrap
+				swatch.dataset.colour = columnPath
+				entry.title = `${button.bank}/${button.column}`
+				entry.append(lcdRow(`${columnPath}/bu`, ''))
+				return entry
+			}
+
+			function compactButton(button) {
+				if (!button.bank) return el('div', 'hw-btn blank')
+				const columnPath = `${ROOT}/${button.bank}/${button.column}`
+				return hwButton(`${columnPath}/bu`, columnPath, `${button.bank}/${button.column}`)
 			}
 
 			function buildCompact(main, view) {
 				const panel = el('section', 'panel')
 				panel.append(el('h2', '', 'Custom control view (/$ctl/cfg/cscmode)'), viewTabs())
-				panel.append(el('h2', '', `Custom control buttons, ${view}`))
-				const sets = el('div', 'compact-sets')
-				for (const setIndex of [0, 1]) {
-					const column = el('div', 'compact-set')
-					const buttons = state.compactLayout[view].filter((b) => b.set === setIndex).sort((a, b) => a.row - b.row)
-					for (const button of buttons) {
-						if (button.row === 4) column.append(el('div', 'bank-gap'))
-						column.append(compactButton(button))
-					}
-					sets.append(column)
+				panel.append(el('h2', '', `Custom control section, ${view}`))
+				const strip = el('div', 'compact-strip')
+				const display = el('div', 'compact-display')
+				const buttons = el('div', 'compact-buttons')
+				for (const button of compactButtons(view)) {
+					display.append(compactEntry(button))
+					buttons.append(compactButton(button))
 				}
+				strip.append(display, buttons)
 				panel.append(
-					sets,
+					strip,
 					el(
 						'p',
 						'note',
-						'Schematic: the 16 buttons in two vertical sets of 8, each with its part of the LCD. The view tabs ' +
-							'set /$ctl/cfg/cscmode as the console would. Which bank button sits where is an assumption ' +
-							'(research Q9): the left set is the first two banks of the view, the right set the last two. ' +
-							'MAIN has one bank (MM), so only the first 4 buttons work.',
+						'Schematic of the custom control section: the display lists each button with its name and colour, ' +
+							'in the same 2 × 8 order as the buttons. The view tabs set /$ctl/cfg/cscmode as the console ' +
+							'would. Which bank button sits where is an assumption (console check C3): within a bank the ' +
+							'buttons run left to right, then top to bottom, so each bank fills two rows. MAIN has one bank ' +
+							'(MM), so only the top two rows work.',
 					),
 				)
 				main.append(panel)

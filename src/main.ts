@@ -34,7 +34,10 @@ const WingPlugin: SurfacePlugin<WingSurfaceInfo> = {
 		const model = wing.config.model
 		const views = wing.views.map((v) => v.id).join(', ')
 		logger.debug(`Opening ${surfaceId}: ${wing.config.address}, layers ${views}`)
-		const grid = createGrid(model, wing.config.compactGrid)
+		const grid = createGrid(model, {
+			grid: wing.config.compactGrid,
+			pageButtons: wing.config.compactPageButtons,
+		})
 
 		return {
 			surface: new WingSurface(surfaceId, `Behringer ${modelDisplayName(model)}`, wing, grid, context),

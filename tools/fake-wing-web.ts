@@ -43,7 +43,7 @@ const page = fs.readFileSync(new URL('./fake-wing-web/index.html', import.meta.u
 const USER_PREFIX = '/$ctl/user/'
 /** The Compact's custom control mode: which banks its 16 buttons show. */
 const CSCMODE_PATH = '/$ctl/cfg/cscmode'
-/** The banks of each Compact view, in `bankIndex` order. MAIN has one bank, so it fills only the first 4 buttons. */
+/** The banks of each Compact view, in `bankIndex` order. MAIN has one bank, so it fills only the top two rows. */
 const COMPACT_VIEWS: Record<string, string[]> = {
 	USER: ['U1', 'U2', 'U3', 'U4'],
 	DCA: ['D1', 'D2', 'D3', 'D4'],

@@ -39,7 +39,7 @@ export interface WingConsoleEvents {
 	lost: []
 	/** The console now shows another view: an index into the ready views, or null for one that is not used */
 	viewChanged: [index: number | null]
-	/** Settings that apply without a reconnect changed (start page, restore) */
+	/** Settings that apply without a reconnect changed (pages, restore) */
 	configChanged: []
 	/** A taken-over control was changed on the WING, and Companion took it back (see {@link TakeBack}) */
 	takenBack: [takeBack: TakeBack]
@@ -140,7 +140,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/** Apply settings that need no reconnect. Returns false if the change needs a new connection. */
 	updateConfig(config: ConnectionConfig): boolean {
-		const reconnectKey = (c: ConnectionConfig) => JSON.stringify({ ...c, startPage: 0, restoreOnClose: false })
+		const reconnectKey = (c: ConnectionConfig) =>
+			JSON.stringify({ ...c, startPage: 0, compactPages: {}, restoreOnClose: false })
 		if (reconnectKey(config) !== reconnectKey(this.#config)) return false
 		this.#config = config
 		this.emit('configChanged')
