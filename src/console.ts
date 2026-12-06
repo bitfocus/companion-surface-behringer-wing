@@ -487,7 +487,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#startSource(): ControlEventSource {
 		if (this.#source) return this.#source
 		const source = this.#createSource(this.#config, this.#client)
-		source.on('value', (path, value) => this.#onValue(path, value))
+		source.on('value', (path, value, text) => this.#onValue(path, value, text))
 		source.start()
 		this.#source = source
 		return source
@@ -598,13 +598,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.emit('takenBack', takeBack)
 	}
 
-	#onValue(path: string, value: number): void {
+	#onValue(path: string, value: number, text?: string): void {
 		if (path === LAYER_SELECT_PATH || path === COMPACT_MODE_PATH) {
 			// The event's own value may be 0- or 1-based (WRP p.72 fn 66), so read the ascii form instead
 			this.readActiveViewNow().catch((e) => this.#logger.debug(`Reading the layer failed: ${e}`))
 			return
 		}
-		if (this.#takeBacks.onValue(path)) return
+		if (this.#takeBacks.onValue(path, text)) return
 		if (Number.isNaN(value)) return
 		// The Subscription reports every control; a control that is not claimed (or nothing, when nothing is) is
 		// someone else's, and must not be decoded, let alone re-centred

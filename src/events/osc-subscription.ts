@@ -60,6 +60,7 @@ export class OscSubscriptionSource extends EventEmitter<ControlEventSourceEvents
 	readonly #onMessage = (address: string, args: osc.MetaArgument[]): void => {
 		if (!address.startsWith('/$ctl/')) return
 		// Text values (such as `/$ctl/cfg/cscmode`) arrive as NaN: they only signal a change
-		this.emit('value', address, numericValue(args))
+		const text = args[0]?.type === 's' ? String(args[0].value) : undefined
+		this.emit('value', address, numericValue(args), text)
 	}
 }

@@ -199,6 +199,13 @@ export class ControlClaims {
 		return changed
 	}
 
+	async keepOriginalName(control: ClaimedControl, name: string): Promise<void> {
+		await this.#enqueue(control, async () => {
+			const original = this.#originalParts.get(control.path)
+			if (original && this.#taken.has(control.path)) original.name = name
+		})
+	}
+
 	restore(): void {
 		const taken = this.taken
 		for (const control of taken) this.#giveBack(control)

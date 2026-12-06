@@ -4,9 +4,9 @@ export interface ControlEventSourceEvents {
 	/**
 	 * `path` is the full OSC-style path, for example `/$ctl/user/U1/1/bu/val`.
 	 * Text values become NaN (or may be dropped by a source): NaN only signals that the
-	 * parameter changed.
+	 * parameter changed. A source that has the text passes it as `text`.
 	 */
-	value: [path: string, value: number]
+	value: [path: string, value: number, text?: string]
 }
 
 /**

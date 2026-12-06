@@ -219,6 +219,25 @@ describe('WingConsole: takeover edge cases', () => {
 		wing.stop()
 	})
 
+	it("keeps the engineer's label edited while the takeover is being written", async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		// The engineer renames the control just as Companion takes it over: after the originals were read
+		wing.onChange = (path, value, source) => {
+			if (source === 'remote' && path === '/$ctl/user/1/1/bu/mode' && value === 'MIDICCP') {
+				wing.onChange = null
+				wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
+			}
+		}
+		console_.draw(layer1, 1, 'bu', go, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/led') === '1')
+		await new Promise((r) => setTimeout(r, 300))
+		console_.draw(layer1, 1, 'bu', empty, opts)
+		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		await new Promise((r) => setTimeout(r, 100))
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
+	})
+
 	it('starts no timers once stopped during the start', async () => {
 		const initial = fakeInitialValues('ngc-full')
 		// The layer read at the end of the start takes its full timeout

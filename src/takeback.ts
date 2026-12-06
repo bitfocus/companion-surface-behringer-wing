@@ -94,6 +94,8 @@ export class TakeBacks {
 	readonly #warnings: TakeBackWarnings
 	/** Only while the column warns */
 	readonly #restores = new Map<string, WarningRestore>()
+	/** The latest name each name path reported, where the source passes text */
+	readonly #reportedNames = new Map<string, string>()
 	/** One line per control taken back, or one for a burst */
 	readonly #log: TakeBackLog
 
@@ -121,15 +123,17 @@ export class TakeBacks {
 			for (const setting of settingsOfPart(control.part)) settingPaths.set(`${path}/${setting}`, at)
 		}
 		this.#settingPaths = settingPaths
+		for (const path of this.#reportedNames.keys()) if (!settingPaths.has(path)) this.#reportedNames.delete(path)
 	}
 
 	/**
 	 * An event: if it is a setting of a column taken over, check that column (one check at a time) and return
 	 * true. The warning's own blink is ignored.
 	 */
-	onValue(path: string): boolean {
+	onValue(path: string, text?: string): boolean {
 		const at = this.#settingPaths.get(path)
 		if (!at) return false
+		if (text !== undefined && path.endsWith('/name')) this.#reportedNames.set(path, text)
 		if (path.endsWith('/led') && this.#warnings.parts(at.bank, at.column)) return true
 		// Mode and name are text, so the value only says that something changed
 		this.#onSettingChanged(at.bank, at.column)
@@ -305,7 +309,10 @@ export class TakeBacks {
 		}
 
 		const settings = [...expected.keys()]
-		const found = differing(settings, await read(settings))
+		const values = await read(settings)
+		const found = differing(settings, values)
+		if (gone()) return
+		await this.#keepOverwrittenNames(bank, column, settings, values, expected)
 		if (gone()) return
 		const doubtful = [...found].filter(([s, v]) => host.client.setRecently(`${path}/${s}`, v)).map(([s]) => s)
 		if (doubtful.length > 0) {
@@ -397,6 +404,35 @@ export class TakeBacks {
 			else restore.names[parsePartSetting(setting).part] = value
 		})
 		return restore
+	}
+
+	/**
+	 * A name the WING reported, but that reads as ours: the engineer set it just before our label overwrote it, such as
+	 * while the control was being taken over. It is the engineer's latest name, so it becomes the original.
+	 */
+	async #keepOverwrittenNames(
+		bank: Bank,
+		column: number,
+		settings: readonly ColumnSetting[],
+		values: readonly (string | undefined)[],
+		expected: ReadonlyMap<ColumnSetting, string>,
+	): Promise<void> {
+		const host = this.#host
+		const claims = host.claims()
+		const path = columnPath(bank, column)
+		const warning = this.#warnings.parts(bank, column)
+		for (const [i, setting] of settings.entries()) {
+			if (isColumnWide(setting)) continue
+			const { part, key } = parsePartSetting(setting)
+			const settingPath = `${path}/${setting}`
+			const reported = this.#reportedNames.get(settingPath)
+			this.#reportedNames.delete(settingPath)
+			const ours = expected.get(setting)
+			if (key !== 'name' || reported === undefined || warning?.has(part)) continue
+			if (values[i] !== ours || reported === ours || host.client.setRecently(settingPath, reported)) continue
+			const control = claims?.control(bank, column, part)
+			if (control) await claims?.keepOriginalName(control, reported)
+		}
 	}
 
 	/** The LED is left to the blink. */
