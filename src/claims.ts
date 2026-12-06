@@ -37,16 +37,31 @@ export interface ClaimedControl {
 const logger = createModuleLogger('Claims')
 
 /**
- * Takes over the custom controls of the claimed banks: puts each in a MIDI mode so that presses and turns are
- * reported as `…/val` changes, and keeps the original settings so they can be put back.
+ * Takes over custom controls of the chosen banks, one control at a time: puts each in a MIDI mode so that presses
+ * and turns are reported as `…/val` changes, and keeps the original settings so they can be put back.
  *
- * Custom control settings are part of the show (WRP p.177, p.179), so claiming edits the engineer's show and a
- * snapshot recall can undo it. `verify()` notices that and claims again.
+ * - `claim()` takes over every control (the Compact), or the given ones (again, after a reconnect).
+ * - `use(control, used)` takes a control over when Companion starts using it and gives it back when Companion
+ *   stops (WING and Rack). The changes of one column run in order, so a quick used → empty → used ends right.
+ *
+ * Originals are read on every takeover, so giving a control back restores the engineer's latest version. A
+ * control already in our mode is never recorded as its own original. A column's colour and LED are recorded when
+ * its first control is taken over, and restored when its last one is given back.
+ *
+ * Custom control settings are part of the show (WRP p.177, p.179), so taking over edits the engineer's show and a
+ * snapshot recall can undo it. `verify()` notices that and takes the control over again.
  */
 export class ControlClaims {
 	readonly #client: WingOscClient
 	readonly #midiChannel: number
 	readonly #controls: ClaimedControl[] = []
+	readonly #byPath = new Map<string, ClaimedControl>()
+	/** Part paths of the controls taken over now */
+	readonly #taken = new Set<string>()
+	/** Part paths whose latest `use()` asked for a takeover; may run ahead of `#taken` while a change is queued */
+	readonly #wanted = new Set<string>()
+	/** The pending changes of each column, by column path */
+	readonly #queues = new Map<string, Promise<unknown>>()
 	/** Keyed by part path. Kept across reconnects, so a reconnect never records our own mode as the original. */
 	readonly #originalParts = new Map<string, OriginalPart>()
 	readonly #originalColumns = new Map<string, OriginalColumn>()
@@ -60,52 +75,131 @@ export class ControlClaims {
 			for (let column = 1; column <= COLUMN_COUNT; column++) {
 				for (const part of bank.parts) {
 					// Presses are matched by path, so cc only has to be unique enough not to collide on a MIDI device
-					this.#controls.push({ bank, column, part, path: partPath(bank, column, part), cc: cc++ % 128 })
+					const control = { bank, column, part, path: partPath(bank, column, part), cc: cc++ % 128 }
+					this.#controls.push(control)
+					this.#byPath.set(control.path, control)
 				}
 			}
 		}
 	}
 
+	/** Every control of the chosen banks, taken over or not. */
 	get controls(): readonly ClaimedControl[] {
 		return this.#controls
 	}
 
-	/** Every `…/val` path an event can arrive on. */
-	get valPaths(): string[] {
-		return this.#controls.map((c) => `${c.path}/val`)
+	/** The control at a place, if its bank is one of the chosen ones. */
+	control(bank: Bank, column: number, part: ControlPart): ClaimedControl | undefined {
+		return this.#byPath.get(partPath(bank, column, part))
 	}
 
-	/** Read the originals (once per control), then put every control in its MIDI mode. */
-	async claim(): Promise<void> {
-		await this.#readOriginals()
-		for (const control of this.#controls) this.#applyMode(control)
-		logger.info(`Claimed ${this.#controls.length} controls on MIDI channel ${this.#midiChannel}`)
+	/** The controls taken over now. */
+	get taken(): ClaimedControl[] {
+		return this.#controls.filter((c) => this.#taken.has(c.path))
+	}
+
+	isTaken(control: ClaimedControl): boolean {
+		return this.#taken.has(control.path)
+	}
+
+	/** Whether any control of the column is taken over, so its colour and LED are ours. */
+	isColumnTaken(bank: Bank, column: number): boolean {
+		return bank.parts.some((part) => this.#taken.has(partPath(bank, column, part)))
+	}
+
+	/** Every `…/val` path an event can arrive on: those of the controls taken over. */
+	get valPaths(): string[] {
+		return this.taken.map((c) => `${c.path}/val`)
+	}
+
+	/** Take over every control (or the given ones), recording their originals first. */
+	async claim(controls: readonly ClaimedControl[] = this.#controls): Promise<void> {
+		await Promise.all(
+			controls.map(async (control) => {
+				this.#wanted.add(control.path)
+				return this.#enqueue(control, async () => this.#take(control))
+			}),
+		)
+		logger.info(`Claimed ${controls.length} controls on MIDI channel ${this.#midiChannel}`)
 	}
 
 	/**
-	 * Check that every control is still in our mode, and claim again those that are not (for example after a
-	 * snapshot recall). Returns the controls that were claimed again, so their display can be re-sent.
+	 * Companion uses the control (`true`) or not. A change takes the control over (originals first) or gives it
+	 * back (originals restored). Resolves with whether anything was queued, once the change has been sent.
+	 */
+	async use(control: ClaimedControl, used: boolean): Promise<boolean> {
+		if (this.#wanted.has(control.path) === used) return false
+		if (used) this.#wanted.add(control.path)
+		else this.#wanted.delete(control.path)
+		await this.#enqueue(control, async () => {
+			// Only the latest wish counts, so a queued change that was undone meanwhile does nothing
+			const want = this.#wanted.has(control.path)
+			if (want && !this.#taken.has(control.path)) await this.#take(control)
+			else if (!want && this.#taken.has(control.path)) this.#giveBack(control)
+		})
+		return true
+	}
+
+	/** Wait until every queued takeover and give-back has been sent. */
+	async settled(): Promise<void> {
+		await Promise.all(this.#queues.values())
+	}
+
+	/**
+	 * Check that every taken-over control is still in our mode, and take over again those that are not (for
+	 * example after a snapshot recall). Returns the controls that were taken over again, so their display can be
+	 * re-sent.
 	 */
 	async verify(): Promise<ClaimedControl[]> {
 		const lost: ClaimedControl[] = []
 		await Promise.all(
-			this.#controls.map(async (control) => {
+			this.taken.map(async (control) => {
 				const mode = await this.#client.get(`${control.path}/mode`)
 				if (mode !== undefined && mode !== modeFor(control.part)) lost.push(control)
 			}),
 		)
 		for (const control of lost) {
+			if (!this.#taken.has(control.path)) continue // given back meanwhile
 			logger.info(`${control.path} changed to another mode at the console; claiming it again`)
 			this.#applyMode(control)
 		}
 		return lost
 	}
 
-	/** Put back every original setting that was recorded. */
+	/** Give back every control taken over now. */
 	restore(): void {
-		for (const control of this.#controls) {
-			const original = this.#originalParts.get(control.path)
-			if (!original) continue
+		const taken = this.taken
+		for (const control of taken) this.#giveBack(control)
+		logger.info(`Restored ${taken.length} controls`)
+	}
+
+	async #enqueue(control: ClaimedControl, step: () => Promise<void>): Promise<void> {
+		const key = columnPath(control.bank, control.column)
+		const next = (this.#queues.get(key) ?? Promise.resolve()).then(step).catch((e) => {
+			logger.warn(`Could not change ${control.path}: ${e}`)
+		})
+		this.#queues.set(key, next)
+		await next
+		if (this.#queues.get(key) === next) this.#queues.delete(key)
+	}
+
+	async #take(control: ClaimedControl): Promise<void> {
+		const column = columnPath(control.bank, control.column)
+		const firstOfColumn = !this.isColumnTaken(control.bank, control.column)
+		await Promise.all([
+			this.#readOriginalPart(control),
+			firstOfColumn || !this.#originalColumns.has(column) ? this.#readOriginalColumn(column) : undefined,
+		])
+		this.#taken.add(control.path)
+		this.#applyMode(control)
+		logger.debug(`Took over ${control.path}`)
+	}
+
+	#giveBack(control: ClaimedControl): void {
+		this.#taken.delete(control.path)
+		const original = this.#originalParts.get(control.path)
+		this.#originalParts.delete(control.path)
+		if (original) {
 			if (original.mode !== undefined) this.#client.set(`${control.path}/mode`, original.mode)
 			if (original.midi) {
 				for (const [key, value] of Object.entries(original.midi)) {
@@ -114,43 +208,36 @@ export class ControlClaims {
 			}
 			if (original.name !== undefined) this.#client.set(`${control.path}/name`, original.name)
 		}
-		for (const [path, original] of this.#originalColumns) {
-			if (original.led !== undefined) this.#client.set(`${path}/led`, original.led)
-			if (original.col !== undefined) this.#client.set(`${path}/col`, original.col)
-		}
-		logger.info(`Restored ${this.#originalParts.size} controls`)
+		if (this.isColumnTaken(control.bank, control.column)) return
+
+		const column = columnPath(control.bank, control.column)
+		const originalColumn = this.#originalColumns.get(column)
+		this.#originalColumns.delete(column)
+		if (originalColumn?.led !== undefined) this.#client.set(`${column}/led`, originalColumn.led)
+		if (originalColumn?.col !== undefined) this.#client.set(`${column}/col`, originalColumn.col)
+		logger.debug(`Gave back ${control.path}`)
 	}
 
-	async #readOriginals(): Promise<void> {
+	async #readOriginalPart(control: ClaimedControl): Promise<void> {
 		const get = async (path: string) => this.#client.get(path)
+		const [mode, name] = await Promise.all([get(`${control.path}/mode`), get(`${control.path}/name`)])
+		if (mode === modeFor(control.part)) {
+			// Already ours: from an earlier run that did not restore, or a reconnect. Keep what was recorded before.
+			return
+		}
+		const original: OriginalPart = { mode, name }
+		if (mode !== undefined && MIDI_MODES.has(mode)) {
+			const [ch, cc, note, val] = await Promise.all(
+				['ch', 'cc', 'note', 'val'].map(async (k) => get(`${control.path}/${k}`)),
+			)
+			original.midi = { ch, cc, note, val }
+		}
+		this.#originalParts.set(control.path, original)
+	}
 
-		await Promise.all(
-			this.#controls.map(async (control) => {
-				if (this.#originalParts.has(control.path)) return
-				const [mode, name] = await Promise.all([get(`${control.path}/mode`), get(`${control.path}/name`)])
-				if (mode === modeFor(control.part)) {
-					// Already ours, probably from an earlier run that did not restore. Do not record our own mode.
-					return
-				}
-				const original: OriginalPart = { mode, name }
-				if (mode !== undefined && MIDI_MODES.has(mode)) {
-					const [ch, cc, note, val] = await Promise.all(
-						['ch', 'cc', 'note', 'val'].map(async (k) => get(`${control.path}/${k}`)),
-					)
-					original.midi = { ch, cc, note, val }
-				}
-				this.#originalParts.set(control.path, original)
-			}),
-		)
-
-		const columns = new Set(this.#controls.map((c) => columnPath(c.bank, c.column)))
-		await Promise.all(
-			[...columns].map(async (path) => {
-				if (this.#originalColumns.has(path)) return
-				const [led, col] = await Promise.all([get(`${path}/led`), get(`${path}/col`)])
-				this.#originalColumns.set(path, { led, col })
-			}),
-		)
+	async #readOriginalColumn(path: string): Promise<void> {
+		const [led, col] = await Promise.all([this.#client.get(`${path}/led`), this.#client.get(`${path}/col`)])
+		this.#originalColumns.set(path, { led, col })
 	}
 
 	#applyMode(control: ClaimedControl): void {
