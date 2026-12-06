@@ -100,6 +100,12 @@ export class WingRemoteService
 						'use layers 1–16 and ranges such as 1-4, separated by commas or spaces.',
 				)
 			}
+			if (config.homeLayerInLayers) {
+				this.#logger.warn(
+					`${connectionId}: layer ${config.homeLayer} is the Home layer, so it is not used as one of the Layers. ` +
+						'Remove it from "Layers".',
+				)
+			}
 			const blocking = settingsBlockingSave(raw)
 			if (blocking.length > 0) {
 				const labels = new Set(CONNECTION_CONFIG_FIELDS.filter((f) => blocking.includes(f.id)).map((f) => f.label))

@@ -30,6 +30,11 @@ export interface ConnectionConfig {
 	/** WING and Rack: with acts, the n-th view goes on the current act's n-th page */
 	acts: Act[]
 	ignoredActs: IgnoredAct[]
+	homePage: number | null
+	/** WING and Rack: shows the home page, as one more view after `views` */
+	homeLayer: string | null
+	/** The Home layer was typed in Layers too, and was dropped from `views` */
+	homeLayerInLayers: boolean
 	/** By view id (`U`, `D`, `MM`), used or not */
 	compactPages: Record<string, PageRange>
 	compactWrap: boolean
@@ -55,6 +60,9 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	startPage: 1,
 	acts: [],
 	ignoredActs: [],
+	homePage: null,
+	homeLayer: null,
+	homeLayerInLayers: false,
 	compactPages: { U: { first: 11, last: 15 }, D: { first: 2, last: null }, MM: { first: 3, last: null } },
 	compactWrap: false,
 	compactHold: 'ends',
@@ -106,10 +114,18 @@ export function pageRangeOf(config: ConnectionConfig, view: number, act = 0): Pa
 		const hold: PageHold = config.compactHold === 'jump' ? { jump: config.compactHoldPages } : config.compactHold
 		return { ...pages, wrap: config.compactWrap, hold, ...(hasWingPage(config) ? { wingPage: true } : {}) }
 	}
+	if (view === homeViewOf(config)) {
+		return config.homePage === null ? undefined : { first: config.homePage, last: config.homePage }
+	}
 	const current = config.acts[act] ?? config.acts[0]
 	if (!current) return { first: config.startPage + view, last: config.startPage + view }
 	const page = current.first + view
 	return page <= current.last ? { first: page, last: page } : undefined
+}
+
+/** The index of the Home layer's view, after the chosen layers; undefined without a Home layer. */
+export function homeViewOf(config: ConnectionConfig): number | undefined {
+	return config.homeLayer === null ? undefined : config.views.length
 }
 
 export function actOf(config: ConnectionConfig, page: number): number | undefined {
@@ -222,6 +238,25 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		min: 1,
 		max: 999,
 		isVisibleExpression: `${IS_NOT_COMPACT} && ${HAS_NO_ACTS}`,
+	},
+	{
+		id: 'homePage',
+		type: 'textinput',
+		label: 'Home page',
+		tooltip:
+			'A Companion page to go home to, for example 1, typically with one button per act that uses "Surface: Set to ' +
+			'page" to jump to the first page of the act. The connection starts there. Leave empty for none.',
+		default: '',
+	},
+	{
+		id: 'homeLayer',
+		type: 'textinput',
+		label: 'Home layer',
+		tooltip:
+			'The user layer that shows the Home page, for example 16. Selecting it on the WING shows the Home page, and a ' +
+			'page change in Companion onto the Home page selects it. Do not type it in Layers too. Leave empty for none.',
+		default: '',
+		isVisibleExpression: IS_NOT_COMPACT,
 	},
 	{
 		id: 'compactWrap',
@@ -464,6 +499,13 @@ export function parseLayerList(text: string): { layers: string[]; ignored: strin
 	}
 }
 
+/** A typed number from 1 to `max`; null when empty or unreadable. */
+function parseNumberText(value: unknown, max: number): number | null {
+	const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : ''
+	const n = /^\d+$/.test(text) ? Number(text) : NaN
+	return n >= 1 && n <= max ? n : null
+}
+
 /** Falls back to the defaults for anything missing or invalid. */
 export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	const d = DEFAULT_CONNECTION_CONFIG
@@ -473,6 +515,8 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	}
 	const model = WING_MODELS.includes(raw.model as WingModel) ? (raw.model as WingModel) : d.model
 	const acts = parseActList(typeof raw.acts === 'string' ? raw.acts : '')
+	const homeLayerNumber = model === 'compact' ? null : parseNumberText(raw.homeLayer, LAYER_COUNT)
+	const homeLayer = homeLayerNumber === null ? null : String(homeLayerNumber)
 	const typed =
 		model === 'compact'
 			? { layers: VIEW_CHECKBOXES.filter((c) => (raw[c.id] ?? c.default) === true).map((c) => c.view), ignored: [] }
@@ -482,11 +526,14 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		address: typeof raw.address === 'string' ? raw.address.trim() : d.address,
 		oscPort: int(raw.oscPort, d.oscPort, 1, 65535),
 		nativePort: int(raw.nativePort, d.nativePort, 1, 65535),
-		views: typed.layers,
+		views: typed.layers.filter((layer) => layer !== homeLayer),
 		ignoredLayers: typed.ignored,
 		startPage: int(raw.startPage, d.startPage, 1, 999),
 		acts: acts.acts,
 		ignoredActs: acts.ignored,
+		homePage: parseNumberText(raw.homePage, PAGE_COUNT),
+		homeLayer,
+		homeLayerInLayers: homeLayer !== null && typed.layers.includes(homeLayer),
 		compactPages: Object.fromEntries(
 			VIEW_CHECKBOXES.map((c) => {
 				const pages = d.compactPages[c.view]

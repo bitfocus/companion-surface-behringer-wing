@@ -34,6 +34,7 @@ const LIVE_SETTINGS: ReadonlyArray<keyof ConnectionConfig> = [
 	'startPage',
 	'acts',
 	'ignoredActs',
+	'homePage',
 	'compactPages',
 	'compactWrap',
 	'restoreOnClose',
@@ -90,6 +91,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#views: View[] = []
 	#activeView: number | null = null
 	#selections = 0
+	#readyCount = 0
 	#verifyTimer: NodeJS.Timeout | undefined
 	#viewTimer: NodeJS.Timeout | undefined
 	#stopped = false
@@ -151,6 +153,11 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	/** null: a view that is not used, or not known yet */
 	get activeView(): number | null {
 		return this.#activeView
+	}
+
+	/** Ready again after the console stopped responding, rather than for the first time */
+	get reconnected(): boolean {
+		return this.#readyCount > 1
 	}
 
 	/** The event source starts once the console is known to be the configured type. */
@@ -306,7 +313,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			return
 		}
 
-		const views = viewsForModel(info.model).filter((v) => this.config.views.includes(v.id))
+		const ids = [...this.config.views, ...(this.config.homeLayer === null ? [] : [this.config.homeLayer])]
+		const views = ids.flatMap((id) => viewsForModel(info.model).find((v) => v.id === id) ?? [])
 		if (views.length === 0) {
 			this.#logger.warn(
 				'No layers are chosen, so nothing is claimed. Type layers under "Layers" (WING, WING Rack) or tick views (WING Compact) in the connection settings.',
@@ -345,6 +353,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			this.readActiveViewNow().catch((e) => this.#logger.debug(`Reading the layer failed: ${e}`))
 		}, VIEW_POLL_INTERVAL)
 
+		this.#readyCount++
 		this.emit('ready', info, views)
 	}
 

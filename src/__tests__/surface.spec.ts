@@ -372,6 +372,145 @@ describe('WingSurface on a fake full WING, layers "1-4, 9" with acts 21-25 and 3
 	})
 })
 
+describe('WingSurface on a fake full WING, layers 1-3 with acts 21-23 and 31-33, home page 10 on layer 8', () => {
+	let wing: FakeWing
+	let console_: WingConsole
+	let surface: WingSurface
+	let companion: FakeCompanion
+	const raw = {
+		model: 'full',
+		address: '127.0.0.1',
+		layers: '1-3',
+		acts: '21-23, 31-33',
+		homePage: '10',
+		homeLayer: '8',
+	}
+	const used = (text: string) => ({ 'bu-1': { text } })
+	const pages: Record<number, PageContent> = {
+		5: used('Elsewhere'),
+		10: used('Home'),
+		21: used('Act 1, layer 1'),
+		22: used('Act 1, layer 2'),
+		23: used('Act 1, layer 3'),
+		31: used('Act 2, layer 1'),
+		32: used('Act 2, layer 2'),
+		33: used('Act 2, layer 3'),
+	}
+	const settle = async () => new Promise((r) => setTimeout(r, 1600))
+
+	async function companionGoesTo(page: number): Promise<void> {
+		companion.page = page
+		await companion.drawPage()
+	}
+
+	beforeEach(async () => {
+		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		await wing.start()
+		console_ = new WingConsole(
+			parseConnectionConfig({ ...raw, oscPort: wing.port }),
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		let ready = false
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		companion = new FakeCompanion(5, pages)
+		surface = new WingSurface(
+			'wing-test',
+			'WING',
+			console_,
+			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
+			companion.context,
+		)
+		companion.surface = surface
+		await waitFor(() => ready)
+		await surface.init()
+		await companion.drawPage()
+		await waitFor(() => companion.pagesDrawn.at(-1) === 10 && companion.pagesDrawn.includes(23))
+		await settle()
+	})
+
+	afterEach(async () => {
+		await surface.close()
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('starts at home: the surface on the home page, the WING on the Home layer', async () => {
+		expect(wing.values.get('/$ctl/user/sel')).toBe('8')
+		expect(companion.page).toBe(10)
+		await waitFor(() => wing.values.get('/$ctl/user/8/1/bu/name') === 'Home')
+		// The first act's layers are taken over too, ready to be selected
+		expect(wing.values.get('/$ctl/user/3/1/bu/mode')).toBe('MIDICCP')
+	})
+
+	it('shows the home page on the Home layer, and the current act on the other layers', async () => {
+		wing.consoleSet('/$ctl/user/sel', 2)
+		await waitFor(() => companion.page === 22)
+		await settle()
+		wing.consoleSet('/$ctl/user/sel', 8)
+		await waitFor(() => companion.page === 10)
+		await settle()
+		expect(companion.page).toBe(10)
+	})
+
+	it('selects the Home layer when Companion goes home, and the matching layer when it goes into an act', async () => {
+		await companionGoesTo(32)
+		await waitFor(() => wing.values.get('/$ctl/user/sel') === '2')
+		await settle()
+		await companionGoesTo(10)
+		await waitFor(() => wing.values.get('/$ctl/user/sel') === '8')
+		await settle()
+		expect(companion.page).toBe(10)
+		// Act 2 is still current
+		wing.consoleSet('/$ctl/user/sel', 3)
+		await waitFor(() => companion.page === 33)
+	})
+})
+
+describe('WingSurface on a fake full WING, a home page without acts', () => {
+	it('goes home on the Home layer, and to First page on the other layers', async () => {
+		const wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
+		await wing.start()
+		const config = parseConnectionConfig({
+			model: 'full',
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			layers: '1-2',
+			startPage: 20,
+			homePage: '1',
+			homeLayer: '16',
+		})
+		const console_ = new WingConsole(config, (_config, client) => new OscSubscriptionSource(client))
+		let ready = false
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		const used = (text: string) => ({ 'bu-1': { text } })
+		const companion = new FakeCompanion(20, { 1: used('Home'), 20: used('Layer 1'), 21: used('Layer 2') })
+		const surface = new WingSurface(
+			'wing-test',
+			'WING',
+			console_,
+			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
+			companion.context,
+		)
+		companion.surface = surface
+		try {
+			await waitFor(() => ready)
+			expect(console_.views.map((v) => v.id)).toEqual(['1', '2', '16'])
+			await surface.init()
+			await companion.drawPage()
+			await waitFor(() => companion.page === 1 && wing.values.get('/$ctl/user/16/1/bu/name') === 'Home')
+			expect(wing.values.get('/$ctl/user/sel')).toBe('16')
+			wing.consoleSet('/$ctl/user/sel', 2)
+			await waitFor(() => companion.page === 21)
+		} finally {
+			await surface.close()
+			await console_.stop()
+			wing.stop()
+		}
+	})
+})
+
 describe('WingSurface on a fake WING Compact, User on pages 1-3 and DCA from page 10', () => {
 	it("keeps Companion's page inside the mode's range, and goes back to the last used page of each mode", async () => {
 		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
