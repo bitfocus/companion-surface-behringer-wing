@@ -1432,4 +1432,21 @@ describe('soak findings', () => {
 		])
 		expect(keyDowns).toBe(1)
 	})
+
+	it('F13: page changes not allowed: a Companion edit on the page the surface is stuck on is written', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1, 2', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'One', color: RED } }, 2: { 'bu-1': { text: 'Two', color: RED } } },
+			{ wing: { '/$ctl/user/sel': '1' }, canChangePage: false },
+		)
+		const { violations } = await run(s, [
+			{ t: 'view', value: '2' },
+			{ t: 'settle' },
+			// More than 5 s after the last try to reach the layer's page: this draw starts another try
+			{ t: 'companionEdit', page: 1, id: 'bu-1', button: { text: 'Edited', color: RED } },
+		])
+		expect(messages(violations)).toEqual([])
+	})
 })
