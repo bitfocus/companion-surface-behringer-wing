@@ -84,6 +84,12 @@ export class ControlInputDecoder {
 		return held
 	}
 
+	/** Forgets the press, and returns the control if it was held. */
+	release(valPath: string): ControlRef | null {
+		if (!this.#pressed.delete(valPath)) return null
+		return parseValPath(valPath)
+	}
+
 	heldControls(): ControlRef[] {
 		return [...this.#pressed].map((p) => parseValPath(p)).filter((r): r is ControlRef => r !== null)
 	}

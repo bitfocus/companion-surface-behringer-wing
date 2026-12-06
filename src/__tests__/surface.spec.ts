@@ -1214,6 +1214,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			tap('U4/3')
 			await waitFor(() => pageCalls().length === 2)
 			expect(pageCalls()).toEqual(['page+', 'page+'])
+			await surface.draw(signal, { controlId: 'b1', pageNumber: 3, text: 'Three', pressed: false })
 			await waitFor(() => mode('U1/1') === 'MIDICCP')
 			expect(name(wing, 'U4/4')).toBe('WING >')
 
@@ -1222,8 +1223,8 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			expect(name(wing, 'D4/3')).toBe('')
 			expect(mode('D1/1')).toBe('MUTE')
 
-			await new Promise((r) => setTimeout(r, 1600)) // a step still settling hides Companion's own page change
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 10, text: 'DCA', pressed: false })
+			await new Promise((r) => setTimeout(r, 1600)) // a step still settling hides Companion's own page change
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 11, text: 'DCA 2', pressed: false })
 			await waitFor(() => mode('D1/1') === 'MIDICCP' && name(wing, 'D1/1') === 'DCA 2')
 			expect(name(wing, 'D4/3')).toBe('< PAGE 1')

@@ -105,6 +105,20 @@ vi.mock('osc', async (importOriginal) => {
 	return { default: { ...real, UDPPort: MemUDPPort } }
 })
 
+const claimRecords = vi.hoisted(() => ({ latest: undefined as undefined | { taken: { path: string }[] } }))
+
+// Whether a control is ours comes from the claim records, not its mode: the engineer may use our MIDI mode too
+vi.mock('../claims.js', async (importOriginal) => {
+	const real = await importOriginal<typeof import('../claims.js')>()
+	class RecordedClaims extends real.ControlClaims {
+		constructor(...args: ConstructorParameters<typeof real.ControlClaims>) {
+			super(...args)
+			claimRecords.latest = this
+		}
+	}
+	return { ...real, ControlClaims: RecordedClaims }
+})
+
 import { WingRemoteService } from '../remote.js'
 import { WingSurface } from '../surface.js'
 import { createGrid, type SurfaceGrid } from '../grid.js'
@@ -545,6 +559,8 @@ interface RunResult {
 	values: Map<string, string>
 	/** How many key downs Companion got */
 	keyDowns: number
+	/** Every Set the WING got, as `path=value` */
+	sets: string[]
 	stats: string
 	violations: Violation[]
 	log: string[]
@@ -561,6 +577,7 @@ export async function run(
 	options: { stopAtFirst?: boolean } = {},
 ): Promise<RunResult> {
 	net.reset()
+	claimRecords.latest = undefined
 	errors.length = 0
 	const violations: Violation[] = []
 	const log: string[] = []
@@ -667,15 +684,11 @@ export async function run(
 	const checkSettled = (step: number) => {
 		const c = configOf()
 		// Untaken parts and columns hold the engineer's values
+		const taken = (claimRecords.latest?.taken ?? []).map((c) => c.path)
 		for (const path of settingPaths(wing.values)) {
 			const parts = path.split('/')
-			const column = parts.slice(0, 5).join('/')
-			const columnTaken = ['enc', 'bu', 'bd'].some((p) => MIDI_MODE.test(wing.values.get(`${column}/${p}/mode`) ?? ''))
-			const partMode = parts.length === 7 ? wing.values.get(`${parts.slice(0, 6).join('/')}/mode`) : undefined
-			const ours =
-				parts.length === 7
-					? MIDI_MODE.test(partMode ?? '') && !MIDI_MODE.test(truth.get(`${parts.slice(0, 6).join('/')}/mode`) ?? '')
-					: columnTaken
+			const owner = parts.slice(0, parts.length === 7 ? 6 : 5).join('/')
+			const ours = taken.some((p) => p === owner || p.startsWith(`${owner}/`))
 			if (ours) continue
 			if (wing.values.get(path) !== truth.get(path))
 				fail(
@@ -898,6 +911,7 @@ export async function run(
 	return {
 		values: new Map(wing.values),
 		keyDowns: host.keyDowns,
+		sets: wing.received.filter((m) => m.args.length > 0).map((m) => `${m.address}=${m.args[0].value}`),
 		violations,
 		log: [...log, ...host.log.slice(-Number(process.env.SOAK_HOSTLOG ?? 40))],
 		stats: `opened=${host.opened} refused=${host.refused} sets=${wing.received.filter((m) => m.args.length > 0).length} pageSteps=${host.log.length}`,
@@ -1095,5 +1109,327 @@ describe('soak: network blips', () => {
 			{ t: 'settle' },
 		])
 		expect(messages(violations)).toEqual([])
+	})
+})
+
+describe('soak findings', () => {
+	afterEach(() => {
+		vi.useRealTimers()
+	})
+
+	it('F1: a WING that reports our own Sets: taking a button over does not press it in Companion', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{
+				wing: { '/$ctl/user/sel': '1' },
+				echo: true,
+			},
+		)
+		const { violations } = await run(s, [{ t: 'settle' }])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F1: a WING that reports our own Sets: a press right after a take-back still reaches Companion', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{ wing: { '/$ctl/user/sel': '1' }, echo: true },
+		)
+		const { violations, keyDowns } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'engineer', path: '/$ctl/user/1/1/bu/mode', value: 'SOF' },
+			{ t: 'wait', ms: 400 },
+			{ t: 'press', bankIndex: 0, column: 1, part: 'bu', holdMs: 100 },
+			{ t: 'press', bankIndex: 0, column: 1, part: 'bu', holdMs: 100 },
+		])
+		expect(keyDowns).toBe(2)
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F2:the setup warning ends during a network blip: the column is given back, at the latest on close', async () => {
+		fakeTime()
+		// Home layer without a home page: the SETUP? warning on column 1 for 6 s; Companion uses nothing there
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', homeLayer: '11', startPage: 1 },
+			{ 1: {} },
+			{
+				wing: { '/$ctl/user/sel': '1' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'wait', ms: 2500 },
+			{ t: 'link', up: false },
+			{ t: 'wait', ms: 1500 },
+			{ t: 'link', up: true },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it("F3: a label write lost in a network blip keeps the engineer's original", async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'A', color: RED } } },
+			{
+				wing: { '/$ctl/user/sel': '1', '/$ctl/user/1/1/bu/name': 'Engineer' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'link', up: false },
+			{ t: 'companionEdit', page: 1, id: 'bu-1', button: { text: 'B', color: RED } },
+			{ t: 'wait', ms: 500 },
+			{ t: 'link', up: true },
+			{ t: 'settle' },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F4: a release lost in a network blip still releases the Companion button', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{
+				wing: { '/$ctl/user/sel': '1' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'press', bankIndex: 0, column: 1, part: 'bu', holdMs: 100 },
+			{ t: 'link', up: false },
+			{ t: 'wait', ms: 2000 },
+			{ t: 'link', up: true },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it("F5: an engineer's LED change during a warning is kept, and close restores it", async () => {
+		fakeTime()
+		// Home page without a Home layer: the SETUP? warning on column 1, which Companion also uses
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', homePage: '9', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{
+				wing: { '/$ctl/user/sel': '1', '/$ctl/user/1/1/led': '0' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'wait', ms: 380 },
+			{ t: 'recall', bank: '1', values: { '/$ctl/user/1/1/led': '1', '/$ctl/user/1/1/col': '10' } },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it("F6: an engineer's name, colour or LED edit on a layer taken over by the start scan survives close", async () => {
+		fakeTime()
+		// Layer 2 is taken over at the start scan, without labels or colours (it is not shown)
+		const s = scenarioOf(
+			'full',
+			{ layers: '1, 2', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'A', color: RED } }, 2: { 'bu-1': { text: 'B', color: RED } } },
+			{ wing: { '/$ctl/user/sel': '1', '/$ctl/user/2/1/bu/name': 'Old', '/$ctl/user/2/1/led': '0' } },
+		)
+		const { violations } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'engineer', path: '/$ctl/user/2/1/bu/name', value: 'Mine' },
+			{ t: 'engineer', path: '/$ctl/user/2/1/led', value: '1' },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F7: a button given back while held (its Companion button is cleared) is released in Companion', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{
+				wing: { '/$ctl/user/sel': '1' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'edge', bankIndex: 0, column: 1, part: 'bu', down: true },
+			// The press itself (or anything else) empties the button in Companion while it is held
+			{ t: 'companionEdit', page: 1, id: 'bu-1', button: null },
+			{ t: 'edge', bankIndex: 0, column: 1, part: 'bu', down: false },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F7: a button given back while held (an Acts change leaves its layer without a page) is released in Companion', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1, 2', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'One', color: RED } }, 2: { 'bu-1': { text: 'Two', color: RED } } },
+			{ wing: { '/$ctl/user/sel': '2' }, startPage: 2 },
+		)
+		const { violations } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'edge', bankIndex: 0, column: 1, part: 'bu', down: true },
+			{ t: 'config', patch: { acts: '1' } },
+			{ t: 'edge', bankIndex: 0, column: 1, part: 'bu', down: false },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F7b: the setup warning ends while its column is held: Companion gets the key up', async () => {
+		fakeTime()
+		// Home page without a Home layer: SETUP? holds column 1 for 6 s although Companion uses nothing there
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', homePage: '9', startPage: 1 },
+			{ 1: {} },
+			{
+				wing: { '/$ctl/user/sel': '1' },
+			},
+		)
+		const { violations } = await run(s, [
+			{ t: 'edge', bankIndex: 0, column: 1, part: 'bd', down: true },
+			{ t: 'wait', ms: 4000 },
+			{ t: 'edge', bankIndex: 0, column: 1, part: 'bd', down: false },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it("F8: page changes not allowed, Companion moves off the page: PAGE LOCK? and the labels of Companion's page", async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Page 1', color: RED } }, 2: { 'bu-1': { text: 'Page 2', color: RED } } },
+			{ wing: { '/$ctl/user/sel': '1' }, canChangePage: false },
+		)
+		const { violations, sets } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'jump', page: 2 },
+			{ t: 'settle' },
+			{ t: 'settle' },
+		])
+		expect(sets).toContain('/$ctl/user/1/1/bu/name=PAGE LOCK?')
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F9: the start scan ends on the page it started from (home): no PAGE LOCK?, and page changes are followed', async () => {
+		fakeTime()
+		// Scan: page 1 (layer 1), then page 5 (the Home layer, where the connection starts), which is the target
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', homeLayer: '16', homePage: '5', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Layer 1', color: RED } }, 5: { 'bu-1': { text: 'Home', color: RED } } },
+			{ wing: { '/$ctl/user/sel': '1' }, startPage: 9 },
+		)
+		const { violations } = await run(s, [
+			{ t: 'wait', ms: 1000 },
+			// Companion moves to a page outside every layer (a trigger, another surface): it should be pulled back to 5
+			{ t: 'jump', page: 21 },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it("F8b: Compact, page changes not allowed: PAGE LOCK? and the labels of Companion's page", async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'compact',
+			{
+				compactUser: true,
+				compactUserFirstPage: 11,
+				compactUserLastPage: 0,
+				compactWingPage: false,
+				compactPageButtons: 'none',
+			},
+			{ 11: { b1: { text: 'P11', color: RED } }, 20: { b1: { text: 'P20', color: RED } } },
+			{ wing: { '/$ctl/cfg/cscmode': 'USER' }, startPage: 20, canChangePage: false },
+		)
+		const { violations, sets } = await run(s, [{ t: 'settle' }, { t: 'settle' }])
+		expect(sets).toContain('/$ctl/user/U1/1/bu/name=PAGE LOCK?')
+		expect(messages(violations)).toEqual([])
+	})
+
+	it("F10: a control already in the engineer's own MIDICCP mode gets its label, channel and CC back", async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{
+				wing: {
+					'/$ctl/user/sel': '1',
+					'/$ctl/user/1/1/bu/mode': 'MIDICCP',
+					'/$ctl/user/1/1/bu/name': 'DAW PLAY',
+					'/$ctl/user/1/1/bu/ch': '3',
+					'/$ctl/user/1/1/bu/cc': '20',
+				},
+			},
+		)
+		const { violations, values } = await run(s, [{ t: 'settle' }])
+		expect([values.get('/$ctl/user/1/1/bu/ch'), values.get('/$ctl/user/1/1/bu/cc')]).toEqual(['3', '20'])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F11: an edit made while the takeover is still reading originals survives close', async () => {
+		fakeTime()
+		// U1/1 was in a MIDI mode, so its takeover also reads ch/cc/note/val; the missing ones time out (1 s each)
+		const s = scenarioOf(
+			'compact',
+			{
+				compactUser: true,
+				compactDca: true,
+				compactWingPage: false,
+				compactPageButtons: 'none',
+				compactUserFirstPage: 11,
+			},
+			{ 11: { b1: { text: 'Go', color: RED } } },
+			{ wing: { '/$ctl/cfg/cscmode': 'USER', '/$ctl/user/U1/1/bu/mode': 'MIDINP' }, startPage: 11 },
+		)
+		const { violations } = await run(s, [
+			{ t: 'save' },
+			// The Save cycle is over for the harness (1.6 s), but the new connection is still claiming
+			{ t: 'engineer', path: '/$ctl/user/D2/1/bu/name', value: 'Mine' },
+			// Closed within the 10 s check
+			{ t: 'wait', ms: 3000 },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it('F12: two snapshot recalls in quick succession: the button is taken back and works for Companion', async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
+			{ wing: { '/$ctl/user/sel': '1' } },
+		)
+		// Both snapshots have the engineer's SOF on the button (a snapshot often keeps custom controls as they were)
+		const snapshot = (name: string) => ({ '/$ctl/user/1/1/bu/mode': 'SOF', '/$ctl/user/1/1/bu/name': name })
+		const { keyDowns } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'recall', bank: '1', values: snapshot('Snap A') },
+			{ t: 'recall', bank: '1', values: snapshot('Snap B') },
+			{ t: 'wait', ms: 1000 },
+			// Pressed after both take-backs: Companion should get it
+			{ t: 'press', bankIndex: 0, column: 1, part: 'bu', holdMs: 100 },
+		])
+		expect(keyDowns).toBe(1)
 	})
 })

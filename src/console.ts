@@ -584,6 +584,12 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	/** Follow the set of controls taken over: listen to their events, and park newly taken encoders. */
 	#onTakenChanged(): void {
 		const valPaths = new Set(this.#claims?.valPaths ?? [])
+		// Given back while held: its release no longer reaches us, so Companion would keep the key down
+		for (const path of this.#claimedValPaths) {
+			if (valPaths.has(path)) continue
+			const ref = this.#decoder.release(path)
+			if (ref) this.#listener?.onInput({ type: 'up', ref })
+		}
 		for (const path of valPaths) {
 			if (!this.#claimedValPaths.has(path) && path.endsWith('/enc/val')) {
 				this.#decoder.setEncoderValue(path, ENCODER_CENTRE)
@@ -640,6 +646,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}
 		if (this.#takeBacks.onValue(path, text)) return
 		if (Number.isNaN(value)) return
+		// A WING that reports our Sets back would turn the takeover's `val` 127 into a press
+		if (this.#client.isEchoOfOwnSet(path, String(value))) return
 		// The Subscription reports every control; a control that is not claimed (or nothing, when nothing is) is
 		// someone else's, and must not be decoded, let alone re-centred
 		if (!this.#claimedValPaths.has(path)) return

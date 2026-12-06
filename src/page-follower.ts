@@ -171,6 +171,7 @@ export class PageFollower {
 	#steppedAt = -Infinity
 	#landed = false
 	#warned = false
+	#cancelLandCheck: (() => void) | undefined
 
 	constructor(options: PageFollowerOptions) {
 		this.#options = options
@@ -179,6 +180,7 @@ export class PageFollower {
 	}
 
 	close(): void {
+		this.#cancelLandCheck?.()
 		this.#scan?.cancelTimer?.()
 		this.#scan = undefined
 	}
@@ -403,5 +405,14 @@ export class PageFollower {
 		this.#target = to
 		this.#landed = false
 		this.#steppedAt = this.#now()
+		this.#cancelLandCheck?.()
+		// A step the host ignores brings no draw, so waiting for one would never notice it
+		this.#cancelLandCheck = this.#setTimer(() => {
+			this.#cancelLandCheck = undefined
+			if (this.#scan || this.#landed || this.#warned || this.#target !== to) return
+			this.#warned = true
+			this.#target = undefined
+			this.#options.onStuck()
+		}, SETTLE_MS)
 	}
 }
