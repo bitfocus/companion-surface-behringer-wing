@@ -1911,7 +1911,9 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 		expect(compact({ compactUser: true, sets: sets(16) })).toEqual([
 			'The set menu has buttons for 14 sets, so sets 15–16 are left off it; a page change in Companion still reaches them.',
 		])
-		expect(compact({ compactUser: true, sets: sets(15), compactPageButtons: 'none' })).toEqual([])
+		expect(compact({ compactUser: true, sets: sets(15), compactPageButtons: 'none' })).not.toContainEqual(
+			expect.stringContaining('left off'),
+		)
 	})
 
 	it('more sets than the WING set menu has buttons for', () => {
@@ -1963,6 +1965,16 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 		expect(full({ homeLayer: '17' })).toEqual(['"17" in "Home layer" is not a layer 1–16, so there is no Home layer.'])
 		expect(full({ homeLayer: 'abc' })).not.toEqual([])
 		expect(full({ homeLayer: ' ' })).toEqual([])
+	})
+
+	it('sets on the Compact with no page buttons, so the set menu shows only at start', () => {
+		expect(compact({ sets: 'Opener 21-23, Encore 31-33', compactPageButtons: 'none' })).toEqual([
+			'Sets need page buttons on the Compact to reach the set menu, so it shows only at start.',
+		])
+		expect(compact({ compactPageButtons: 'none' })).toEqual([])
+		expect(compact({ compactUser: false, compactDca: true, sets: '21-23', compactPageButtons: 'none' })).toEqual([
+			'"Sets" apply to User mode only, and "Use User mode" is off, so the sets are ignored.',
+		])
 	})
 
 	it('sets set on the Compact while Use User mode is off', () => {

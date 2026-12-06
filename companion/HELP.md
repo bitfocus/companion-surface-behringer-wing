@@ -260,6 +260,7 @@ The plugin checks the settings for these problems:
 - on a WING or WING Rack, **Sets** without a **Home layer** (there is no set menu)
 - a part of **Layers** that is not a layer 1–16 or a range, such as `17` or `1000` (it is skipped)
 - layers whose page would be past page 99, such as layers `1-4` with **First page** `98` (they have no page)
+- on a WING Compact, **Sets** with **Page buttons** None (the set menu can only be reached at start)
 - a page setting stored past page 99, for example by an earlier version of the plugin (page 99 is used)
 
 Each problem gets one line in Companion's log, saying what is wrong and what the plugin does instead, for
