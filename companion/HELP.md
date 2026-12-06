@@ -55,7 +55,8 @@ User from page 1, DCA from page 2 and Main/Matrix from page 3, all without a lim
 - When the mode is switched on the WING, the surface goes to the page last used in that mode. After a start,
   that is the mode's first page.
 - A page change made in Companion (an action, a trigger or a click) stays while it is inside the range. Past
-  the last page, the surface goes to the first page; before the first page, it goes to the last page.
+  the last page, the surface goes to the first page; before the first page, it goes to the last page. With
+  **Wrap around** unticked, it goes back to the last or the first page instead.
 - With **Last page** `0` there is no limit: you can page forward freely, but not before the first page.
 - Ranges may overlap. The page decides what is drawn; the WING's mode decides which banks (U, D or MM) the
   buttons drive.
@@ -148,11 +149,16 @@ itself, without any setup in Companion:
 - The left button goes to the previous page, the right button to the next page, within the pages of the shown
   mode (see "Pages on the WING Compact"). They wrap: past the last page is the first, before the first page is
   the last. Without a last page, the previous button stops at the first page.
+- To stop at the first and last page instead, untick **Wrap around** (shown when **Console** is WING Compact, on
+  by default). Then on the mode's first page the previous button goes nowhere, and on its last page (if one is
+  set) the next button goes nowhere. A page change made in Companion past the first or last page is not wrapped
+  either: the surface goes back to that page. The setting applies at once, without a reconnect.
 - Presses on them are not passed to Companion.
 - Their WING labels show the page each button goes to, counted from the mode's first page (page 1). On the
   mode's page 3, they show `< PAGE 2` and `PAGE 4 >`. With a last page they wrap: on page 1 of 5 the left button
-  shows `< PAGE 5`, and on page 5 the right button shows `PAGE 1 >`. Without a last page, the left button on the
-  first page goes nowhere: it shows `< PAGE` with no number and is not lit. The labels change on every page
+  shows `< PAGE 5`, and on page 5 the right button shows `PAGE 1 >`. A button that goes nowhere (the left button
+  on the first page without a last page, or a button at the first or last page with **Wrap around** unticked)
+  has an empty label and is not lit. Pressing it does nothing. The labels change on every page
   change, also one made in Companion. A button that goes to a page is lit with the lightest WING colour.
 - In **MAIN** mode only the top two rows exist. With Top (the default), MM/1 and MM/2 are the page buttons too,
   so every mode can flip its pages from the WING, and MM/3 and MM/4 are Companion's. With Bottom there are no
