@@ -253,6 +253,21 @@ describe('PageFollower', () => {
 		expect(follower.isCurrent(12)).toBe(false)
 	})
 
+	it('pulls a Companion page change back, without a warning, after a scan that ends on the page it was on', () => {
+		const { follower, steps, landed, stuck, advance } = setup(1, 2)
+		follower.onViewChanged(1)
+		follower.onDraw(9)
+		follower.onDraw(1)
+		advance(300)
+		follower.onDraw(2)
+		advance(300)
+		advance(2000)
+		steps.length = 0
+		follower.onDraw(21)
+		expect(stuck()).toBe(0)
+		expect(landed(21)).toBe(2)
+	})
+
 	it("writes only the shown layer's page while scanning", () => {
 		const { follower, advance } = setup(10, 2)
 		follower.onViewChanged(1)

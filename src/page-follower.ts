@@ -320,6 +320,8 @@ export class PageFollower {
 		const page = scan.pages[scan.index]
 		if (page === undefined) {
 			this.#endScan(scan)
+			// The scan's last step landed (its draws came), and the step back may be none
+			this.#target = undefined
 			this.#step(scan.currentPage, this.targetPage ?? scan.origin)
 			this.#options.onScanned?.()
 			return
