@@ -1639,6 +1639,12 @@ describe('settingsBlockingSave: a stored connection that Companion cannot save',
 		expect(settingsBlockingSave(stored)).toEqual(blockedInCompanion(stored))
 	})
 
+	it('names every setting Companion would refuse on Save, out-of-range and blank numbers too', () => {
+		const outOfRange = { ...defaultConnectionOptions(), startPage: 0, midiChannel: 17, oscPort: ' ' }
+		expect(blockedInCompanion(outOfRange)).toEqual(['startPage', 'midiChannel', 'oscPort'])
+		expect(settingsBlockingSave(outOfRange)).toEqual(blockedInCompanion(outOfRange))
+	})
+
 	it('names none for a connection added or discovered now', () => {
 		expect(settingsBlockingSave(defaultConnectionOptions())).toEqual([])
 		const { config } = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)

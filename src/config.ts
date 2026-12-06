@@ -428,7 +428,7 @@ export function defaultConnectionOptions(): OptionsObject {
 }
 
 /**
- * The settings of a stored connection that have no valid value, by field id. Companion's Save checks every field,
+ * The settings of a stored connection that have no valid value, by field id: missing, or out of the field's range. Companion's Save checks every field,
  * hidden ones too, and does nothing (with no visible message) while a number or dropdown has none. A connection
  * stored by an earlier version of the plugin lacks the fields added since, and Companion does not fill in their
  * defaults, so it cannot be saved: its new settings stay at their defaults until it is removed and added again.
@@ -436,7 +436,11 @@ export function defaultConnectionOptions(): OptionsObject {
 export function settingsBlockingSave(raw: OptionsObject): string[] {
 	return CONNECTION_CONFIG_FIELDS.filter((field) => {
 		const value = raw[field.id]
-		if (field.type === 'number') return value === undefined || value === null || value === '' || isNaN(Number(value))
+		if (field.type === 'number') {
+			if (value === undefined || value === null || value === '') return true
+			const n = Number(value)
+			return isNaN(n) || (field.min !== undefined && n < field.min) || (field.max !== undefined && n > field.max)
+		}
 		if (field.type === 'dropdown') return !field.choices.some((c) => c.id === value)
 		return false
 	}).map((field) => field.id)
