@@ -785,3 +785,75 @@ describe('WingSurface on a fake WING Compact, with a host that pages like Compan
 		}
 	}, 10000)
 })
+
+describe('WingSurface on a fake WING Compact, flipping from a full page to an empty one', () => {
+	async function flipToEmpty(compactOnlyUsed: boolean, empty: { text?: string; color?: string }) {
+		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+		await wing.start()
+		const config = parseConnectionConfig({
+			model: 'compact',
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			compactOnlyUsed,
+		})
+		const console_ = new WingConsole(config, (_config, client) => new OscSubscriptionSource(client))
+		let ready = false
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		const full: PageContent = {}
+		const blank: PageContent = {}
+		for (let b = 1; b <= 16; b++) {
+			full[`b${b}`] = { text: `Full ${b}`, color: '#ff0000' }
+			blank[`b${b}`] = empty as { text: string }
+		}
+		const companion = new FakeCompanion(1, { 1: full, 2: blank })
+		const grid = createGrid('compact', { grid: config.compactGrid, pageButtons: config.compactPageButtons })
+		const surface = new WingSurface('wing-test', 'WING Compact', console_, grid, companion.context)
+		companion.surface = surface
+		const name = (path: string) => wing.values.get(`/$ctl/user/${path}/bu/name`)
+		try {
+			await waitFor(() => ready)
+			await surface.init()
+			await companion.drawPage()
+			const checked = ['U1/3', 'U2/1', 'U3/2', 'U4/4']
+			await waitFor(() =>
+				checked.every((p) => name(p)?.startsWith('Full') && wing.values.get(`/$ctl/user/${p}/led`) === '1'),
+			)
+			wing.press('/$ctl/user/U1/2/bu')
+			wing.release('/$ctl/user/U1/2/bu')
+			await waitFor(() => companion.pagesDrawn.includes(2))
+			await new Promise((r) => setTimeout(r, 300))
+			const value = (path: string) => wing.values.get(`/$ctl/user/${path}`)
+			return Object.fromEntries(
+				checked.map((p) => [
+					p,
+					{ name: name(p), mode: value(`${p}/bu/mode`), col: value(`${p}/col`), led: value(`${p}/led`) },
+				]),
+			)
+		} finally {
+			await surface.close()
+			await console_.stop()
+			wing.stop()
+		}
+	}
+
+	it.each([
+		['blank text and black', { text: '', color: '#000000' }],
+		['no text and no colour', {}],
+	])('writes empty names with Take over only used buttons unticked (%s)', async (_label, empty) => {
+		const shown = await flipToEmpty(false, empty)
+		for (const control of Object.values(shown)) {
+			expect(control).toEqual({ name: '', mode: 'MIDICCP', col: '18', led: '0' })
+		}
+	})
+
+	it.each([
+		['blank text and black', { text: '', color: '#000000' }],
+		['no text and no colour', {}],
+	])('gives the originals back with Take over only used buttons ticked (%s)', async (_label, empty) => {
+		const shown = await flipToEmpty(true, empty)
+		for (const [path, control] of Object.entries(shown)) {
+			expect(control).toEqual({ name: `Orig ${path.split('/')[1]}`, mode: 'MUTE', col: '3', led: '0' })
+		}
+	})
+})
