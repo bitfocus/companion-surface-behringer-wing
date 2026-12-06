@@ -1751,7 +1751,7 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 
 	it('holding back on the WING page shows the menu: one grey button per set, the current one lit, the rest left alone', async () => {
 		await start()
-		await waitFor(() => companion.page === 21 && labels().join() === 'HOLD HOME,PAGE 1 >')
+		await waitFor(() => companion.page === 21 && labels().join() === 'HOLD HOME,Opener >')
 		await settle()
 		await holdBack()
 		await waitFor(() => name('U1/1') === 'Opener' && name('U1/2') === 'SET 2')
@@ -1767,7 +1767,7 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 
 	async function onMenu(extra: Record<string, unknown> = {}, surfaceConfig: Record<string, unknown> = {}) {
 		await start(extra, surfaceConfig)
-		await waitFor(() => companion.page === 21 && labels().join() === 'HOLD HOME,PAGE 1 >')
+		await waitFor(() => companion.page === 21 && labels().join() === 'HOLD HOME,Opener >')
 		await settle()
 		await holdBack()
 		await waitFor(() => name('U1/1') === 'Opener')
@@ -1792,7 +1792,7 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 		await new Promise((r) => setTimeout(r, 200))
 		expect(name('U1/1')).toBe('Opener')
 		tap('U4/4')
-		await waitFor(() => labels().join() === 'HOLD HOME,PAGE 1 >' && name('U1/1') === 'Orig 1')
+		await waitFor(() => labels().join() === 'HOLD HOME,Opener >' && name('U1/1') === 'Orig 1')
 		expect(companion.page).toBe(21)
 	}, 15000)
 
