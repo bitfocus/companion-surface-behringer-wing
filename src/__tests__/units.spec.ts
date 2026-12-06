@@ -119,25 +119,99 @@ describe('banks', () => {
 })
 
 describe('PageFollower', () => {
-	/** WING and Rack: view n is locked to page (startPage + n) */
-	function setup(startPage = 10) {
-		return setupRanges((view) => ({ first: startPage + view, last: startPage + view }))
+	/** WING and Rack: view n is locked to page (startPage + n). With `scanCount`, those views' pages are scanned */
+	function setup(startPage = 10, scanCount = 0) {
+		const scanPages = Array.from({ length: scanCount }, (_, view) => startPage + view)
+		return setupRanges((view) => ({ first: startPage + view, last: startPage + view }), scanPages)
 	}
 
-	function setupRanges(rangeOf: (view: number) => PageRange) {
+	function setupRanges(rangeOf: (view: number) => PageRange, scanPages: number[] = []) {
 		let now = 0
 		const steps: boolean[] = []
 		let stuck = 0
+		let scanned = 0
+		const timers: Array<{ at: number; fn: () => void }> = []
 		const follower = new PageFollower({
 			rangeOf,
+			scanPages: () => scanPages,
 			changePage: (forward) => steps.push(forward),
 			onStuck: () => stuck++,
+			onScanned: () => scanned++,
 			now: () => now,
+			setTimer: (fn, ms) => {
+				const timer = { at: now + ms, fn }
+				timers.push(timer)
+				return () => {
+					const i = timers.indexOf(timer)
+					if (i >= 0) timers.splice(i, 1)
+				}
+			},
 		})
+		/** Move the fake clock on, running the timers that fall due on the way */
+		const advance = (ms: number) => {
+			const end = now + ms
+			for (;;) {
+				const due = timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at)[0]
+				if (!due) break
+				timers.splice(timers.indexOf(due), 1)
+				now = due.at
+				due.fn()
+			}
+			now = end
+		}
 		/** Where the surface is after the steps so far, starting from `from` */
 		const landed = (from: number) => steps.reduce((page, forward) => page + (forward ? 1 : -1), from)
-		return { follower, steps, landed, stuck: () => stuck, advance: (ms: number) => (now += ms) }
+		return { follower, steps, landed, stuck: () => stuck, scanned: () => scanned, advance }
 	}
+
+	it("at start visits every layer's page once, then ends on the shown layer's page", () => {
+		const { follower, steps, advance, scanned } = setup(10, 3)
+		follower.onViewChanged(1)
+		follower.onDraw(8)
+		expect(steps).toEqual([true, true]) // 8 -> 10, the first layer's page
+		follower.onDraw(10)
+		follower.onDraw(10)
+		expect(steps).toHaveLength(2) // still drawing page 10
+		advance(300)
+		expect(steps).toEqual([true, true, true]) // -> 11
+		follower.onDraw(11)
+		advance(300)
+		follower.onDraw(12)
+		expect(scanned()).toBe(0)
+		advance(300)
+		expect(steps).toEqual([true, true, true, true, false]) // 12 -> 11, the shown layer's page
+		expect(scanned()).toBe(1)
+		follower.onDraw(11)
+		expect(follower.isCurrent(11)).toBe(true)
+		expect(follower.isCurrent(12)).toBe(false)
+	})
+
+	it("writes only the shown layer's page while scanning", () => {
+		const { follower, advance } = setup(10, 2)
+		follower.onViewChanged(1)
+		follower.onDraw(10)
+		expect(follower.isCurrent(10)).toBe(false)
+		advance(300)
+		follower.onDraw(11)
+		expect(follower.isCurrent(11)).toBe(true)
+		expect(follower.pageToShow).toBe(11)
+	})
+
+	it('gives up the scan and warns once if the first step does not land', () => {
+		const { follower, steps, advance, stuck, scanned } = setup(10, 3)
+		follower.onViewChanged(0)
+		follower.onDraw(1)
+		expect(steps).toHaveLength(9)
+		follower.onDraw(1)
+		advance(1600)
+		expect(stuck()).toBe(1)
+		expect(scanned()).toBe(0)
+		expect(follower.pageToShow).toBe(1)
+		expect(follower.isCurrent(1)).toBe(true)
+		advance(10000)
+		expect(stuck()).toBe(1)
+		expect(steps).toHaveLength(9)
+	})
 
 	it('steps from the first reported page to the start page plus the view index', () => {
 		const { follower, steps } = setup(10)
