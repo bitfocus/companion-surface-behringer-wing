@@ -21,22 +21,17 @@ export type ControlInput =
  */
 export class ControlInputDecoder {
 	readonly #pressed = new Set<string>()
-	/** The last value the console reported, per encoder */
 	readonly #encoderValues = new Map<string, number>()
 	/** Encoders asked to re-centre whose next value may count from the old value or from the centre */
 	readonly #recentring = new Set<string>()
 
-	/**
-	 * @param onRecentre called with the encoder's `val` path when it should be set back to the centre
-	 */
 	constructor(private readonly onRecentre: (valPath: string) => void) {}
 
-	/** Tell the decoder where an encoder was parked, so the first turn has a reference. */
+	/** So the first turn has a reference. */
 	setEncoderValue(valPath: string, value: number): void {
 		this.#encoderValues.set(valPath, value)
 	}
 
-	/** Forget all state, for example after a reconnect. */
 	reset(): void {
 		this.#pressed.clear()
 		this.#encoderValues.clear()
@@ -82,7 +77,6 @@ export class ControlInputDecoder {
 		return delta === 0 ? null : { type: 'rotate', ref, delta }
 	}
 
-	/** Every control currently held down, so they can be released when the console is lost. */
 	heldControls(): ControlRef[] {
 		return [...this.#pressed].map((p) => parseValPath(p)).filter((r): r is ControlRef => r !== null)
 	}

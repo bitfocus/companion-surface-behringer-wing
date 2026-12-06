@@ -2,7 +2,6 @@ import { stepPage, WING_PAGE, type PageRange } from '../page-follower.js'
 import { MAX_NAME_LENGTH } from './banks.js'
 import { parseHexColor } from './palette.js'
 
-/** What a part shows, as last drawn by Companion. */
 export interface PartDisplay {
 	text: string | undefined
 	color: string | undefined
@@ -11,7 +10,7 @@ export interface PartDisplay {
 }
 
 /**
- * Whether Companion uses a control. Empty is blank text (or only spaces) and a black colour: what Companion 5.1
+ * Empty is blank text (or only spaces) and a black colour: what Companion 5.1
  * draws for a slot with no button, a new untouched button and page buttons. There is no other signal.
  */
 export function isUsedDisplay(display: PartDisplay): boolean {
@@ -20,7 +19,7 @@ export function isUsedDisplay(display: PartDisplay): boolean {
 	return rgb !== null && rgb.some((c) => c !== 0)
 }
 
-/** Companion text to a WING label: one line, at most 16 characters. A typed `\n` is a line break in Companion. */
+/** A typed `\n` is a line break in Companion; the WING label is one line. */
 export function toWingName(text: string | undefined): string {
 	return (text ?? '').replace(/\\n/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME_LENGTH)
 }

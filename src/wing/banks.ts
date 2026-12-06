@@ -8,13 +8,12 @@ import type { WingModel } from './info.js'
  */
 export type ControlPart = 'enc' | 'bu' | 'bd'
 
-/** Columns per bank, on every model (WRP p.76). */
+/** The same on every model (WRP p.76). */
 export const COLUMN_COUNT = 4
 
-/** Maximum length of a `name` (WRP p.76–77). */
+/** WRP p.76–77 */
 export const MAX_NAME_LENGTH = 16
 
-/** The root of the custom control tree. */
 export const USER_ROOT = '/$ctl/user'
 
 /**
@@ -25,9 +24,8 @@ export interface Bank {
 	/** As used in the path: `1`..`16` or `U1`..`U4`, `MM`, `D1`..`D4` */
 	id: string
 	label: string
-	/** For example `/$ctl/user/U1` */
 	path: string
-	/** The parts each column has, in display order (top to bottom) */
+	/** In display order, top to bottom */
 	parts: readonly ControlPart[]
 }
 
@@ -47,7 +45,6 @@ const COMPACT_BANK_LABELS: Record<string, string> = {
 }
 
 /**
- * The banks that have physical controls on a model.
  * The parameter tree is the same on every model, so a path existing does not mean the hardware exists
  * (WRP p.76 fn 67–69).
  */
@@ -97,7 +94,7 @@ export function viewsForModel(model: WingModel): View[] {
 	return banks.map((bank) => ({ id: bank.id, label: bank.label, banks: [bank] }))
 }
 
-/** The Compact view a `cscmode` value shows, or null (for example `BUS`, which is not a custom control mode). */
+/** Null for a `cscmode` that is not a custom control mode, for example `BUS`. */
 export function compactViewForMode(cscmode: string): string | null {
 	return COMPACT_VIEWS.find((v) => v.cscmode === cscmode.trim().toUpperCase())?.id ?? null
 }
@@ -110,7 +107,6 @@ export function partPath(bank: Bank, column: number, part: ControlPart): string 
 	return `${bank.path}/${column}/${part}`
 }
 
-/** The Companion control id of a part in a column, for example `bu-1`. */
 export function controlId(part: ControlPart, column: number): string {
 	return `${part}-${column}`
 }
@@ -129,7 +125,7 @@ export interface ControlRef {
 
 const VAL_PATH = /^\/\$ctl\/user\/([^/]+)\/([1-4])\/(enc|bu|bd)\/val$/
 
-/** Match `/$ctl/user/<bank>/<column>/<part>/val`, the event a press or turn produces. */
+/** `.../val` is the event a press or turn produces. */
 export function parseValPath(path: string): ControlRef | null {
 	const match = VAL_PATH.exec(path)
 	if (!match) return null

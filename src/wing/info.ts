@@ -1,11 +1,9 @@
-/** The OSC port of every WING. */
 export const WING_OSC_PORT = 2223
 
-/** The native (binary) TCP port of every WING. */
+/** Binary protocol over TCP; discovery uses UDP on the same port. */
 export const WING_NATIVE_PORT = 2222
 
 /**
- * The console types, as reported by `/?` (see {@link parseModel}) and chosen under "Console" in the settings.
  * They share one parameter tree but differ in which custom controls exist (see `banksForModel`).
  */
 export const WING_MODELS = ['full', 'rack', 'compact'] as const
@@ -16,7 +14,6 @@ export interface WingInfo {
 	/** The address we talk to, which may differ from the one the console reports */
 	address: string
 	name: string
-	/** The raw model string, for example `ngc-full` or `wing-compact` */
 	modelString: string
 	model: WingModel
 	serial: string
@@ -24,7 +21,7 @@ export interface WingInfo {
 }
 
 /**
- * Parse the reply to `/?`, for example `WING,192.168.1.10,PGM,wing-compact,S123456,3.1.1`.
+ * For example `WING,192.168.1.10,PGM,wing-compact,S123456,3.1.1`.
  * The firmware field may contain commas, so everything after the serial is kept.
  */
 export function parseInfoReply(value: string, address?: string): WingInfo | null {

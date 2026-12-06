@@ -21,7 +21,7 @@ export const CHANNEL_COUNT = 14
  */
 export const AUDIO_ENGINE_CHANNEL = 1
 
-/** Bytes that arrived on one channel. `channel` is the ChID (0…13). */
+/** `channel` is the ChID (0…13). */
 export interface ChannelData {
 	channel: number
 	data: Buffer
@@ -35,7 +35,7 @@ export class NativeFrameDecoder {
 	#escaped = false
 	#channel = -1
 
-	/** The ChID currently selected by the sender, or -1 before the first channel switch. */
+	/** -1 before the first channel switch. */
 	get channel(): number {
 		return this.#channel
 	}

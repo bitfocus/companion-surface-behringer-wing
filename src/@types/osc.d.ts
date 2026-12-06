@@ -21,7 +21,6 @@ declare module 'osc' {
 		emit(event: string | symbol, ...args: any[]): boolean
 		listenerCount(type: keyof T): number
 
-		// Added in Node 6...
 		prependListener<E extends keyof T>(event: E, listener: T[E]): this
 
 		prependOnceListener<E extends keyof T>(event: E, listener: T[E]): this
@@ -66,37 +65,18 @@ declare module 'osc' {
 	}
 
 	export interface UdpOptions {
-		/**
-		 * The port to listen on
-		 */
 		localPort?: number // 57121
-		/**
-		 * The local address to bind to
-		 */
 		localAddress?: string // '127.0.0.1'
-		/**
-		 * The remote port to send messages to
-		 */
 		remotePort?: number
-		/**
-		 * The remote address to send messages to
-		 */
 		remoteAddress?: string
 		broadcast?: boolean // false
-		/**
-		 * The time to live (number of hops) for a multicast connection
-		 */
+		/** In hops */
 		multicastTTL?: number
-		/**
-		 * An array of multicast addresses to join when listening for multicast messages
-		 */
 		multicastMembership?: string[]
 
 		socket?: any
 
-		/**
-		 * should message arguments be wrapped with type?
-		 */
+		/** Wrap each argument as `{ type, value }` */
 		metadata?: boolean
 		unpackSingleArgs?: boolean
 	}
