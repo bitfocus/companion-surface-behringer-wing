@@ -1493,7 +1493,7 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 			type: 'static-text',
 			value:
 				'Acts must not overlap or contain the home page. Any text in Acts hides First page, even text that is not ' +
-				'an act; problems are listed in the log',
+				'an act; problems are listed in the log and shown as SETUP? on the console',
 		})
 	})
 
@@ -1863,7 +1863,7 @@ describe('setupProblems: what is wrong with the acts and home settings', () => {
 
 	it('a home page without a Home layer on a WING or WING Rack', () => {
 		const problem =
-			'Home page 10 has no Home layer to show it on the WING, so the surface leaves it like any page outside the acts.'
+			'Home page 10 has no Home layer to show it on the console, so a page change onto it is pulled back like any page outside the acts.'
 		expect(full({ homePage: '10' })).toEqual([problem])
 		expect(setupProblems(parseConnectionConfig({ model: 'rack', homePage: '10' }))).toEqual([problem])
 	})
