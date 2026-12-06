@@ -82,4 +82,22 @@ describe('WingOscClient', () => {
 		wing.beforeGetReply = (path) => wing.sendEvent(path, { type: 'i', value: 2 })
 		expect(await client.get(SEL)).toBe('3')
 	})
+
+	it('reconnects when a different console answers at the same address', async () => {
+		wing = new FakeWing('wing-compact', {}, 'S1')
+		await wing.start()
+		const port = wing.port
+		client = new WingOscClient({ host: '127.0.0.1', port })
+		const events: string[] = []
+		client.on('connected', (info) => events.push(`connected ${info.model}/${info.serial}`))
+		client.on('lost', () => events.push('lost'))
+		client.start()
+		await waitFor(() => client?.isConnected === true)
+
+		wing.stop()
+		wing = new FakeWing('ngc-full', {}, 'S2')
+		await wing.start(port)
+		await waitFor(() => client?.info?.serial === 'S2', 5000)
+		expect(events).toEqual(['connected compact/S1', 'lost', 'connected full/S2'])
+	}, 10000)
 })

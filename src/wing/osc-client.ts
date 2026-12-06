@@ -15,7 +15,7 @@ const SEND_BURST_INTERVAL_MS = 5
 const RECENT_SET_WINDOW_MS = 3000
 
 export interface WingOscClientEvents {
-	/** The console answered `/?` for the first time, or again after it was lost */
+	/** The console answered `/?` for the first time, or again after it was lost, or a different console answered */
 	connected: [info: WingInfo]
 	lost: []
 	/** Any message other than the `/?` reply */
@@ -236,6 +236,12 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 			(msg.address === '/*' && typeof args[0]?.value === 'string' && args[0].value.startsWith('WING,'))
 		) {
 			const reply = args[0]?.type === 's' ? parseInfoReply(args[0].value, this.host) : null
+			if (reply && this.#info && (reply.serial !== this.#info.serial || reply.modelString !== this.#info.modelString)) {
+				this.#logger.info(`A different console answers: ${reply.modelString} ${reply.serial}`)
+				this.#info = null
+				this.#failPendingGets()
+				this.emit('lost')
+			}
 			if (reply && !this.#info) {
 				this.#info = reply
 				this.#logger.info(`Connected to ${reply.name} (${reply.modelString}, firmware ${reply.firmware})`)
