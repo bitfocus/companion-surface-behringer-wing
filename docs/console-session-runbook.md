@@ -26,16 +26,20 @@ Only a person runs this session. Agents do not connect to the console.
    unused, because claimed buttons also send real MIDI.
 5. **The surface connection.** In **Surfaces → Remote**, add a Behringer WING connection:
 
-   | Setting                                                         | Value                                                     |
-   | --------------------------------------------------------------- | --------------------------------------------------------- |
-   | Console                                                         | `WING Compact`                                            |
-   | IP address                                                      | `192.168.1.10`                                            |
-   | Views to use                                                    | tick User, DCA and Main/Matrix                            |
-   | Companion page of the first layer                               | an empty page, for example `10` (U = 10, D = 11, MM = 12) |
-   | WING Compact: button grid in Companion                          | `2 wide × 8 high (as on the console)`                     |
-   | How to receive button presses                                   | changes per check, see the table below                    |
-   | MIDI channel for claimed buttons                                | `16`                                                      |
-   | Restore the original button settings when the surface is closed | on                                                        |
+   | Setting                | Value                                                     |
+   | ---------------------- | --------------------------------------------------------- |
+   | Console                | `WING Compact`                                            |
+   | IP address             | `192.168.1.10`                                            |
+   | Views to use           | tick User, DCA and Main/Matrix                            |
+   | First page             | an empty page, for example `10` (U = 10, D = 11, MM = 12) |
+   | Button grid            | `2 wide × 8 high (as on the console)`                     |
+   | Show advanced settings | on                                                        |
+   | Receive presses via    | changes per check, see the table below                    |
+   | MIDI channel           | `16`                                                      |
+   | Restore when closed    | on                                                        |
+
+   **Receive presses via**, **MIDI channel** and **Restore when closed** are shown only when **Show advanced
+   settings** is ticked.
 
    On a WING or WING Rack, there is no **Views to use**: type the layers in **Layers** instead, for example
    `1-3` (layer 1 = page 10, layer 2 = page 11, layer 3 = page 12).
@@ -45,7 +49,7 @@ Only a person runs this session. Agents do not connect to the console.
 6. **Labels.** On pages 10, 11 and 12, give each Companion button a short text, for example `U-b1` … `U-b16` on
    page 10. The text is written to the WING LCD, so you can see which button is which.
 
-| Check | How to receive button presses  | Behringer Wing module connection |
+| Check | Receive presses via            | Behringer Wing module connection |
 | ----- | ------------------------------ | -------------------------------- |
 | C1    | `OSC Subscription (exclusive)` | disabled                         |
 | C3    | `OSC Subscription (exclusive)` | disabled                         |
@@ -174,7 +178,7 @@ If the result is different:
 Setup: enable the Behringer Wing module connection to `192.168.1.10`, and check that it is connected. Move a fader
 on the console and check that the Wing module shows the new value: this shows that the module holds the `/*S`
 subscription. In the
-surface connection, set **How to receive button presses** to `Native TCP (experimental)`. Keep **Native port** at
+surface connection, set **Receive presses via** to `Native TCP (experimental)`. Keep **Native port** at
 `2222`.
 
 1. Check the log for `Starting EXPERIMENTAL native event source`, `Connected`, and `Resolved
@@ -199,7 +203,7 @@ If the result is different:
 
 ## After the session
 
-1. Delete the surface connection. With **Restore the original button settings** on, the plugin writes back the
+1. Delete the surface connection. With **Restore when closed** on, the plugin writes back the
    original modes, names and colours. Check two buttons on the console.
 2. If anything looks wrong, load the show or snapshot that you saved.
 3. Enable the Wing module connection again, if you disabled it.

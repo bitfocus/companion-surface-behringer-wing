@@ -281,6 +281,108 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 	})
 })
 
+/**
+ * The ids of the connection fields Companion shows for these options, in order.
+ * Evaluates each field's isVisibleExpression the way Companion does for these simple expressions.
+ */
+function visibleFieldIds(options: Record<string, unknown>): string[] {
+	return CONNECTION_CONFIG_FIELDS.filter((f) => {
+		if (f.isVisibleExpression === undefined) return true
+		return f.isVisibleExpression.split(' && ').every((term) => {
+			const m = /^\$\(options:(\w+)\)(?: (==|!=) '([^']*)')?$/.exec(term)
+			if (!m) throw new Error(`Unexpected visibility expression: ${term}`)
+			const [, id, op, value] = m
+			if (op === undefined) return Boolean(options[id])
+			return op === '==' ? options[id] === value : options[id] !== value
+		})
+	}).map((f) => f.id)
+}
+
+describe('connection settings as shown', () => {
+	it('shows only the everyday fields, in order, until advanced settings are ticked', () => {
+		expect(visibleFieldIds({ model: 'full', eventSource: 'native', showAdvanced: false })).toEqual([
+			'model',
+			'address',
+			'layers',
+			'startPage',
+			'showAdvanced',
+		])
+	})
+
+	it('shows the five advanced fields after Show advanced settings, Native port only for native', () => {
+		expect(visibleFieldIds({ model: 'rack', eventSource: 'native', showAdvanced: true })).toEqual([
+			'model',
+			'address',
+			'layers',
+			'startPage',
+			'showAdvanced',
+			'eventSource',
+			'midiChannel',
+			'restoreOnClose',
+			'oscPort',
+			'nativePort',
+		])
+		expect(visibleFieldIds({ model: 'rack', eventSource: 'osc-subscription', showAdvanced: true })).not.toContain(
+			'nativePort',
+		)
+	})
+
+	it('shows the Compact views and button grid for a WING Compact', () => {
+		expect(visibleFieldIds({ model: 'compact', eventSource: 'osc-subscription', showAdvanced: false })).toEqual([
+			'model',
+			'address',
+			'compactViewsInfo',
+			'compactUser',
+			'compactDca',
+			'compactMain',
+			'startPage',
+			'compactGrid',
+			'showAdvanced',
+		])
+	})
+
+	it('keeps Show advanced settings off by default', () => {
+		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'showAdvanced')).toMatchObject({
+			type: 'checkbox',
+			label: 'Show advanced settings',
+			default: false,
+		})
+	})
+
+	it('uses the agreed labels', () => {
+		const labels = Object.fromEntries(CONNECTION_CONFIG_FIELDS.map((f) => [f.id, f.label]))
+		expect(labels).toMatchObject({
+			model: 'Console',
+			address: 'IP address',
+			layers: 'Layers',
+			startPage: 'First page',
+			compactGrid: 'Button grid',
+			eventSource: 'Receive presses via',
+			midiChannel: 'MIDI channel',
+			restoreOnClose: 'Restore when closed',
+			oscPort: 'OSC port',
+			nativePort: 'Native port',
+		})
+	})
+
+	it('puts every explanation in a ? hint, not a printed description', () => {
+		expect(CONNECTION_CONFIG_FIELDS.filter((f) => f.description !== undefined).map((f) => f.id)).toEqual([])
+		const hinted = [
+			'model',
+			'layers',
+			'startPage',
+			'eventSource',
+			'midiChannel',
+			'restoreOnClose',
+			'oscPort',
+			'nativePort',
+		]
+		for (const id of hinted) {
+			expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === id)?.tooltip, id).toBeTruthy()
+		}
+	})
+})
+
 describe('discoveredConnection', () => {
 	it('offers a discovered console with its type already set', () => {
 		const compact = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
