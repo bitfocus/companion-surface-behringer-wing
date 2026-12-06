@@ -210,19 +210,30 @@ describe('parseConnectionConfig', () => {
 		})
 	})
 
-	it('takes the ticked layers of a WING in layer order, and ignores the Compact ticks', () => {
-		const raw = {
-			layer9: true,
-			layer1: true,
-			layer2: true,
-			layer3: false,
-			layer4: true,
-			layer3x: true,
-			compactUser: true,
+	it('reads the typed layers of a WING: numbers, ranges, commas and spaces, sorted and without duplicates', () => {
+		for (const model of ['full', 'rack']) {
+			expect(parseConnectionConfig({ model, layers: '9, 1-4' }).views).toEqual(['1', '2', '3', '4', '9'])
+			expect(parseConnectionConfig({ model, layers: '16 2,2  3-3,,1-2' }).views).toEqual(['1', '2', '3', '16'])
+			expect(parseConnectionConfig({ model, layers: ' 4 - 6 ' }).views).toEqual(['4', '5', '6'])
 		}
-		expect(parseConnectionConfig({ ...raw, model: 'full' }).views).toEqual(['1', '2', '4', '9'])
-		expect(parseConnectionConfig({ ...raw, model: 'rack' }).views).toEqual(['1', '2', '4', '9'])
-		expect(parseConnectionConfig({ layer16: true }).views).toEqual(['16'])
+	})
+
+	it('skips invalid parts of the layer list, names them, and uses the rest', () => {
+		const config = parseConnectionConfig({ layers: '1, 17, abc, 4-1, 0, 2-20, 3' })
+		expect(config.views).toEqual(['1', '3'])
+		expect(config.ignoredLayers).toEqual(['17', 'abc', '4-1', '0', '2-20'])
+		expect(parseConnectionConfig({ layers: '1-2' }).ignoredLayers).toEqual([])
+	})
+
+	it('uses layer 1 when no layer list is stored, and nothing when the list is empty', () => {
+		expect(parseConnectionConfig({}).views).toEqual(['1'])
+		expect(parseConnectionConfig({ layers: '' }).views).toEqual([])
+		expect(parseConnectionConfig({ layers: ' , ' }).views).toEqual([])
+		expect(parseConnectionConfig({ layers: 5 }).views).toEqual(['1'])
+	})
+
+	it('ignores the old layer checkboxes and the Compact checkboxes on a WING', () => {
+		expect(parseConnectionConfig({ layers: '2', layer9: true, compactUser: true }).views).toEqual(['2'])
 	})
 
 	it('takes the ticked views of a Compact in the order User, DCA, Main/Matrix', () => {
@@ -231,9 +242,10 @@ describe('parseConnectionConfig', () => {
 		expect(parseConnectionConfig({ ...raw, compactDca: true }).views).toEqual(['U', 'D', 'MM'])
 	})
 
-	it('uses nothing when nothing is ticked, and has no text list any more', () => {
-		expect(parseConnectionConfig({}).views).toEqual([])
-		expect(parseConnectionConfig({ views: '1-4', banks: '1-16' }).views).toEqual([])
+	it('uses nothing on a Compact when nothing is ticked, and ignores a typed layer list there', () => {
+		expect(parseConnectionConfig({ model: 'compact' }).views).toEqual([])
+		expect(parseConnectionConfig({ model: 'compact', layers: '1-4' }).views).toEqual([])
+		expect(parseConnectionConfig({ model: 'compact', layers: '1-4, abc' }).ignoredLayers).toEqual([])
 	})
 
 	it('reads the console type, WING by default', () => {
@@ -248,19 +260,24 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 	const checkboxes = (visible: string) =>
 		CONNECTION_CONFIG_FIELDS.filter((f) => f.type === 'checkbox' && f.isVisibleExpression === visible)
 
-	it('shows 16 layer checkboxes for WING and WING Rack only, and 3 view checkboxes for WING Compact only', () => {
-		expect(checkboxes(`$(options:model) != 'compact'`).map((f) => [f.id, f.label])).toEqual(
-			Array.from({ length: 16 }, (_, i) => [`layer${i + 1}`, `Layer ${i + 1}`]),
-		)
+	it('shows a Layers text field for WING and WING Rack only, with layer 1 by default', () => {
+		const layers = CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'layers')
+		expect(layers).toMatchObject({
+			type: 'textinput',
+			label: 'Layers',
+			default: '1',
+			isVisibleExpression: `$(options:model) != 'compact'`,
+		})
+	})
+
+	it('has no layer checkboxes, and keeps 3 view checkboxes for WING Compact only', () => {
+		expect(CONNECTION_CONFIG_FIELDS.some((f) => /^layer\d+$/.test(f.id))).toBe(false)
+		expect(checkboxes(`$(options:model) != 'compact'`)).toEqual([])
 		expect(checkboxes(`$(options:model) == 'compact'`).map((f) => [f.id, f.label])).toEqual([
 			['compactUser', 'User (U1–U4)'],
 			['compactDca', 'DCA (D1–D4)'],
 			['compactMain', 'Main/Matrix (MM)'],
 		])
-	})
-
-	it('has no text field for the layers any more', () => {
-		expect(CONNECTION_CONFIG_FIELDS.some((f) => f.id === 'views' || f.id === 'banks')).toBe(false)
 	})
 })
 
@@ -274,8 +291,8 @@ describe('discoveredConnection', () => {
 			config: { address: '10.0.0.5', model: 'compact', compactUser: true },
 		})
 		const rack = discoveredConnection(parseInfoReply('WING,10.0.0.6,Stage,wing-rack,S2,3.1.1')!)
-		expect(rack.config).toEqual({ address: '10.0.0.6', model: 'rack', layer1: true })
-		// The prefilled tick is read back as the first view
+		expect(rack.config).toEqual({ address: '10.0.0.6', model: 'rack', layers: '1' })
+		// The prefilled layer and tick are read back as the first view
 		expect(parseConnectionConfig(rack.config).views).toEqual(['1'])
 		expect(parseConnectionConfig(compact.config).views).toEqual(['U'])
 	})

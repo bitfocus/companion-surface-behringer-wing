@@ -232,7 +232,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const views = viewsForModel(info.model).filter((v) => this.config.views.includes(v.id))
 		if (views.length === 0) {
 			this.#logger.warn(
-				'No layers are ticked, so nothing is claimed. Tick layers under "Layers to use" in the connection settings.',
+				'No layers are chosen, so nothing is claimed. Type layers under "Layers" (WING, WING Rack) or tick views (WING Compact) in the connection settings.',
 			)
 			return
 		}
