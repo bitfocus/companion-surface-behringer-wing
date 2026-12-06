@@ -152,6 +152,11 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		return this.#client.info
 	}
 
+	/** Whether `stop()` was called: the console emits nothing more, `lost` included. */
+	get stopped(): boolean {
+		return this.#stopped
+	}
+
 	get views(): readonly View[] {
 		return this.#views
 	}
