@@ -202,7 +202,13 @@ function gridOf(model: Model, raw: Raw): SurfaceGrid {
 
 export function randomScenario(rng: Rng): Scenario {
 	const model = rng.pick<Model>(['full', 'rack', 'compact'])
-	const raw: Raw = { ...defaultConnectionOptions(), model, address: '127.0.0.1', restoreOnClose: true }
+	const raw: Raw = {
+		...defaultConnectionOptions(),
+		eventSource: 'osc-subscription',
+		model,
+		address: '127.0.0.1',
+		restoreOnClose: true,
+	}
 	if (model === 'compact') {
 		raw.compactUser = rng.chance(0.85)
 		raw.compactDca = rng.chance(0.4)
@@ -1054,7 +1060,7 @@ describe.runIf(process.env.SOAK_SEED || process.env.SOAK_SEEDS || process.env.SO
 function scenarioOf(model: Model, raw: Raw, pages: Scenario['pages'], extra: Partial<Scenario> = {}): Scenario {
 	return {
 		model,
-		raw: { ...defaultConnectionOptions(), model, address: '127.0.0.1', ...raw },
+		raw: { ...defaultConnectionOptions(), eventSource: 'osc-subscription', model, address: '127.0.0.1', ...raw },
 		wing: {},
 		pages,
 		startPage: 1,

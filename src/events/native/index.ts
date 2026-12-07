@@ -1,10 +1,15 @@
 /**
- * EXPERIMENTAL: console change events over the WING native protocol (TCP 2222), without an OSC Subscription.
+ * Console change events over the WING native protocol (TCP 2222), without an OSC Subscription.
  *
- * NOT VERIFIED ON A REAL CONSOLE. It is built from the documentation and from libwing only, and has run only against
- * the fake server in `__tests__/`. Sources: WRP = "WING Remote Protocols" V3.0.5-1 (P.-G. Maillot), as bundled in
- * the libwing 1.0.6 crate (https://docs.rs/crate/libwing/latest/source/Wing-Remote-Protocols.pdf), cited by the
- * page number printed on the page. libwing = the libwing 1.0.6 crate (Rust).
+ * Built from the documentation and from libwing. Console check C2 (2026-12-07, WING Compact FW 3.1.1, see
+ * docs/console-session-runbook.md) confirmed on a real console, with the Behringer Wing module connected and holding
+ * the OSC Subscription: the connection opens (1, 3), custom control presses arrive as events without a subscription
+ * (5), the connection stays up after a minute with no input (4), and the Wing module keeps following the faders.
+ * The other assumptions were not checked one by one.
+ *
+ * Sources: WRP = "WING Remote Protocols" V3.0.5-1 (P.-G. Maillot), as bundled in the libwing 1.0.6 crate
+ * (https://docs.rs/crate/libwing/latest/source/Wing-Remote-Protocols.pdf), cited by the page number printed on the
+ * page. libwing = the libwing 1.0.6 crate (Rust).
  *
  * What this code assumes, and where each assumption comes from:
  * 1. Transport: TCP port 2222, at most 16 clients, and the console closes a connection after 10 s with nothing
@@ -39,8 +44,7 @@
  *    `…/bu|bd|enc` only while that control's mode is a MIDI mode (research doc §2.3; WRP p.89 on dynamic subtrees).
  *    So paths that do not resolve are retried, and all ids are resolved again after every reconnect.
  *
- * See docs/research-custom-control-surface.md §2.5–2.6 and Q1 for why this source exists, and its console
- * checklist (C2) for what to verify.
+ * See docs/research-custom-control-surface.md §2.5–2.6 and Q1 for why this source exists.
  */
 import EventEmitter from 'node:events'
 import net from 'node:net'
@@ -82,7 +86,6 @@ interface InflightRequest {
 	timer: NodeJS.Timeout
 }
 
-/** EXPERIMENTAL and unverified; see the file header. */
 export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> implements ControlEventSource {
 	readonly kind = 'native' as const
 
@@ -146,7 +149,7 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 	start(): void {
 		if (this.#started || this.#stopped) return
 		this.#started = true
-		this.#logger.info('Starting EXPERIMENTAL native event source (unverified on a real console)')
+		this.#logger.info('Starting native event source')
 		this.#connect()
 	}
 

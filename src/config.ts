@@ -76,7 +76,7 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	compactPageButtons: 'top',
 	compactOnlyUsed: false,
 	compactWingPage: true,
-	eventSource: 'osc-subscription',
+	eventSource: 'native',
 	midiChannel: 16,
 	restoreOnClose: true,
 }
@@ -365,12 +365,12 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		type: 'dropdown',
 		label: 'Receive presses via',
 		tooltip:
-			'OSC Subscription: reliable, but the WING allows only one, so turn off the Behringer Wing module connection to this console. ' +
-			'Native (experimental): works alongside the Wing module, not yet verified on a real console.',
+			'Native TCP: works alongside the Behringer Wing module. ' +
+			'OSC Subscription: a fallback; the WING allows only one, so turn off the Behringer Wing module connection to this console.',
 		default: DEFAULT_CONNECTION_CONFIG.eventSource,
 		choices: [
+			{ id: 'native', label: 'Native TCP' },
 			{ id: 'osc-subscription', label: 'OSC Subscription (exclusive)' },
-			{ id: 'native', label: 'Native TCP (experimental)' },
 		],
 		isVisibleExpression: IS_ADVANCED,
 	},
@@ -618,7 +618,7 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 			: d.compactPageButtons,
 		compactOnlyUsed: typeof raw.compactOnlyUsed === 'boolean' ? raw.compactOnlyUsed : d.compactOnlyUsed,
 		compactWingPage: typeof raw.compactWingPage === 'boolean' ? raw.compactWingPage : d.compactWingPage,
-		eventSource: raw.eventSource === 'native' ? 'native' : 'osc-subscription',
+		eventSource: raw.eventSource === 'osc-subscription' ? 'osc-subscription' : 'native',
 		midiChannel: int(raw.midiChannel, d.midiChannel, 1, 16),
 		restoreOnClose: typeof raw.restoreOnClose === 'boolean' ? raw.restoreOnClose : d.restoreOnClose,
 	}
