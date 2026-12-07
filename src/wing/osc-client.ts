@@ -209,9 +209,9 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	}
 
 	/** As `isEchoOfOwnSet`, for a source that reports every Set of ours, repeats included: never counted off. */
-	isReportOfOwnSet(path: string, value: string): boolean {
+	isReportOfOwnSet(path: string, value: string, withinMs = ECHO_WINDOW_MS): boolean {
 		const at = this.#sentToConsole.get(path)?.get(value)
-		return at !== undefined && Date.now() - at <= ECHO_WINDOW_MS
+		return at !== undefined && Date.now() - at <= withinMs
 	}
 
 	/**

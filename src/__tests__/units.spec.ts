@@ -6,7 +6,7 @@ import { compactBankColumn, compactPhysicalPosition, type CompactPhysicalPositio
 import { holdPage, MENU_PAGE, PageFollower, stepPage, WING_PAGE, type PageRange } from '../page-follower.js'
 import { parseInfoReply } from '../wing/info.js'
 import { toWingColor } from '../wing/palette.js'
-import { ControlInputDecoder } from '../events/decoder.js'
+import { BUTTON_LIT_VALUE, ControlInputDecoder } from '../events/decoder.js'
 import {
 	CONNECTION_CONFIG_FIELDS,
 	defaultConnectionOptions,
@@ -1236,6 +1236,15 @@ describe('ControlInputDecoder', () => {
 		expect(d.heldControls()).toHaveLength(1)
 		expect(d.decode(p, 0)).toMatchObject({ type: 'up' })
 		expect(d.decode('/$ctl/user/U1/1/bu/name', 1)).toBeNull()
+	})
+
+	it("takes the plugin's lit value neither for a press nor for a release", () => {
+		const d = new ControlInputDecoder(() => {})
+		const p = '/$ctl/user/U1/1/bu/val'
+		expect(d.decode(p, BUTTON_LIT_VALUE)).toBeNull()
+		expect(d.decode(p, 127)).toMatchObject({ type: 'down' })
+		expect(d.decode(p, BUTTON_LIT_VALUE)).toBeNull()
+		expect(d.decode(p, 0)).toMatchObject({ type: 'up' })
 	})
 
 	it('turns encoder values into deltas and re-centres near the ends', () => {

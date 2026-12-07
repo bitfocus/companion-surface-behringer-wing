@@ -36,6 +36,8 @@ export interface ColumnWritten {
 	unkeptNames?: Partial<Record<ControlPart, { asked: string; kept: string }>>
 	col?: number
 	led?: number
+	/** A button's `val`, which its LED shows; what the WING set it to on a press or release counts too */
+	vals?: Partial<Record<ControlPart, number>>
 }
 
 /** What Companion writes of a control: its label, and the colour and LED of its column. As last drawn. */
@@ -57,6 +59,8 @@ export interface TakeBackHost {
 	writeCompanion(bank: Bank, column: number, what: { parts: readonly ControlPart[]; colors: boolean }): void
 	/** `edit` is what was changed on the WING */
 	tookBack(takeBack: TakeBack, edit: WingEdit): void
+	/** A button in MIDI mode shows its `val`, not the column's `led`: the blink of the warning's buttons */
+	blinkButtons(bank: Bank, column: number, parts: ReadonlySet<ControlPart>, on: boolean): void
 	/** After the warning's end writes */
 	warningEnded(bank: Bank, column: number): void
 }
@@ -105,7 +109,11 @@ export class TakeBacks {
 	constructor(host: TakeBackHost) {
 		this.#host = host
 		this.#warnings = new TakeBackWarnings({
-			led: (bank, column, on) => host.client.set(`${columnPath(bank, column)}/led`, on ? 1 : 0),
+			led: (bank, column, on) => {
+				host.client.set(`${columnPath(bank, column)}/led`, on ? 1 : 0)
+				const parts = this.#warnings.parts(bank, column)
+				if (parts) host.blinkButtons(bank, column, parts, on)
+			},
 			ended: (bank, column) => {
 				this.endWarning(bank, column)
 				host.warningEnded(bank, column)

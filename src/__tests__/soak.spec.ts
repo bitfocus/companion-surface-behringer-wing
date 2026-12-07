@@ -670,10 +670,10 @@ export async function run(
 			return
 		}
 		physicallyHeld.add(path)
-		wing.consoleSet(`${path}/val`, 127)
+		wing.press(path)
 		await advance(holdMs)
 		physicallyHeld.delete(path)
-		wing.consoleSet(`${path}/val`, 0)
+		wing.release(path)
 	}
 
 	const checkStep = (step: number, setsBefore: number) => {
@@ -854,7 +854,8 @@ export async function run(
 				if (path && !action.down) physicallyHeld.delete(path)
 				// The WING reports a press only while the control is in a MIDI mode
 				if (path && /^MIDI/.test(wing.values.get(`${path}/mode`) ?? ''))
-					wing.consoleSet(`${path}/val`, action.down ? 127 : 0)
+					if (action.down) wing.press(path)
+					else wing.release(path)
 				await advance(20)
 				break
 			}

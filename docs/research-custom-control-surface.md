@@ -359,6 +359,12 @@ Installed version is 1.1.3. `latest` is 1.4.1. The README maps base 1.2 to Compa
   allow latch buttons.
 - **Q5.** `col` Set: does `,i 5` show palette entry 5 or 6? Does `,s "5"` show 5?
 - **Q6.** What does `led` light? With `led` = 1 and a MIDI mode set, does the console also light the LED on press?
+  **Answered (2026-12-07, WING Compact FW 3.1.1, DCA bank column 1 upper button):** in `MIDICCP` the button's
+  LED shows `val` and the column's `led` is ignored: `val` 127 with `led` 0 is lit; `val` 0 with `led` 0 or 1 is
+  off. With native events the WING reports `val` only when it changes: after the plugin wrote `val` 127, the
+  next press sent nothing and only its release (`0`) arrived. The plugin now lights a button with `val` 126 and
+  leaves it at 0 when unlit, so a press (127) is always a change (`BUTTON_LIT_VALUE` in `src/events/decoder.ts`).
+  Still to check: that 126 lights the LED like 127.
 - **Q7.** Do Sets to `name`, `col`, `led` or `mode` on a non-visible layer work, and does the LCD refresh when that
   layer is shown?
 - **Q8.** How does Companion map a 32-row (or 48-row with encoders) surface onto its pages? Is one surface per
@@ -388,8 +394,8 @@ Then enabled for C2.
       press change the stored value?
 - [ ] **C5. Colour:** Set `/$ctl/user/U1/1/col ,i 1`, then `,i 12`, then `,s "1"`. Record which colours show and
       what the Get returns (all three args).
-- [ ] **C6. LED:** Set `led` 0 and then 1 with a MIDI mode set. What lights? Does a press change it? Is an event
-      sent?
+- [x] **C6. LED:** Set `led` 0 and then 1 with a MIDI mode set. What lights? Does a press change it? Is an event
+      sent? The LED shows `val`; `led` is ignored (see Q6).
 - [ ] **C7. Label:** Set `bu/name` to 16 chars, then to `|ABC`. Check the LCD. Check that `$fname` is unchanged.
 - [ ] **C8. Snapshot:** save, change a name over OSC, and recall. Is a `name` event pushed? (This is the
       restore path.)
