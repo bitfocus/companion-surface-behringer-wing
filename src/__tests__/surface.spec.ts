@@ -706,6 +706,34 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		}
 	})
 
+	it('lights the LED of a black button while it is pressed, and of a coloured one always', async () => {
+		const { wing, surface, cleanup } = await setup({ compactPageButtons: 'none' })
+		const led = (path: string) => wing.values.get(`/$ctl/user/${path}/led`)
+		const draw = async (controlId: string, color: string | undefined, pressed: boolean) =>
+			surface.draw(signal, { controlId, pageNumber: 1, text: controlId, color, pressed })
+		try {
+			await draw('b1', '#000000', false)
+			await draw('b9', undefined, false)
+			await draw('b2', '#ff0000', false)
+			await waitFor(() => name(wing, 'U1/1') === 'b1' && name(wing, 'U1/2') === 'b9' && led('U1/3') === '1')
+			expect([led('U1/1'), led('U1/2')]).toEqual(['0', '0'])
+
+			await draw('b1', '#000000', true)
+			await draw('b9', undefined, true)
+			await draw('b2', '#ff0000', true)
+			await waitFor(() => led('U1/1') === '1' && led('U1/2') === '1')
+			expect(led('U1/3')).toBe('1')
+
+			await draw('b1', '#000000', false)
+			await draw('b9', undefined, false)
+			await draw('b2', '#ff0000', false)
+			await waitFor(() => led('U1/1') === '0' && led('U1/2') === '0')
+			expect(led('U1/3')).toBe('1')
+		} finally {
+			await cleanup()
+		}
+	})
+
 	it('flips pages with the bottom buttons, wrapping within the mode, and shows the page each goes to on its label', async () => {
 		const { wing, console_, surface, calls, cleanup } = await setup({
 			compactPageButtons: 'bottom',
