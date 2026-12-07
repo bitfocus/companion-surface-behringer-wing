@@ -128,7 +128,8 @@ page**, without sets).
   button colours to the WING** off, and stays on the Home layer while another layer is selected. It gives every
   control back when **Sets** is emptied and when the connection stops.
 - A Companion jump to a page of a set enters that set and selects its layer, as on any layer; a jump to any
-  other page while the Home layer is selected is pulled back to the menu.
+  other page while the Home layer is selected is pulled back to the menu. While the menu is shown, Companion is
+  kept on the current set's first page, so a jump to that page is no change and does not leave the menu.
 - The menu has room for 8 sets; further sets are left off it, with a warning, and Companion jumps still reach
   them.
 - The connection starts on the layer selected on the WING: the set menu, if that is the Home layer.
@@ -227,18 +228,19 @@ On the WING Compact, **Sets** and the set menu apply to **User mode** only. DCA 
   set's first page instead.
 - **Holding a page button:** everywhere except where it goes home, holding the left button works as without
   Sets: to the first page (or the WING page), or N pages back. Holding the right button works as before.
-- **The set menu:** home is a menu the plugin draws on the Compact itself; no
-  Companion page is involved. It is reached as home is: hold the left button on the set's WING page (or its first
-  page). The menu shows one button per set in reading order (left to right, then top to bottom), skipping the page
-  buttons, labelled with the set's name or `SET n`, in light grey, with the current set's light on. One press enters
-  that set at its first page. The right page button shows the current set's name (`Opener >`) and goes back to it;
-  the left one has no label and does nothing. The menu writes its labels and grey even with **Write button colours
-  to the WING** off. Every other button except the page buttons is blank on the menu: no label, neutral grey, light
-  off, and a press on it does nothing, so nothing of the WING's own shows through. The menu gives all its buttons
-  back when it is left and when the connection stops. A Companion jump to a page of a set enters that set; a jump to any other
-  page is pulled back to the menu. Without **Start on the WING's own buttons**, the connection starts on the menu.
-  The menu has room for 14 sets (16 with **Page buttons** None); further sets are left off it, with a warning, and
-  Companion jumps still reach them.
+- **The set menu:** home is a menu the plugin draws on the Compact itself; no Companion page is involved. It is
+  reached as home is: hold the left button on the set's WING page (or its first page). The menu shows one button per
+  set in reading order (left to right, then top to bottom), skipping the page buttons, labelled with the set's name
+  or `SET n`, in light grey, with the current set's light on. One press enters that set at its first page. The right
+  page button shows the current set's name (`Opener >`) and goes back to it; the left one has no label and does
+  nothing. The menu writes its labels and grey even with **Write button colours to the WING** off. Every other
+  button except the page buttons is blank on the menu: no label, neutral grey, light off, and a press on it does
+  nothing, so nothing of the WING's own shows through. The menu gives all its buttons back when it is left and when
+  the connection stops. A Companion jump to a page of a set enters that set; a jump to any other page is pulled back
+  to the menu. While the menu is shown, Companion is kept on the current set's first page, so a jump to that page is
+  no change and does not leave the menu; a jump to any other page of a set does. Without **Start on the WING's own
+  buttons**, the connection starts on the menu. The menu has room for 14 sets (16 with **Page buttons** None);
+  further sets are left off it, with a warning, and Companion jumps still reach them.
 
 Example: **Sets** `Opener 11-15, Headliner 21-25, Encore 40`, **Start on the WING's own buttons** ticked. The
 connection starts on Opener's WING page (`HOLD HOME`, `Opener >`). Holding the left button shows the set menu:
@@ -258,6 +260,7 @@ The plugin checks the settings for these problems:
 - **Sets** on a WING Compact with **Use User mode** off (they are ignored)
 - more sets than the set menu has buttons for (the extra sets are left off the menu)
 - on a WING or WING Rack, **Sets** without a **Home layer** (there is no set menu)
+- on a WING Compact, **Sets** with **Page buttons** None (the set menu can only be reached at start)
 - a part of **Layers** that is not a layer 1–16 or a range, such as `17` or `1000` (it is skipped)
 - layers whose page would be past page 99, such as layers `1-4` with **First page** `98` (they have no page)
 - a page setting stored past page 99, for example by an earlier version of the plugin (page 99 is used)

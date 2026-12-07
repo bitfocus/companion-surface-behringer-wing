@@ -156,7 +156,7 @@ export class WingSurface implements SurfaceInstance {
 		)
 		// Not after a network drop: the show goes on where it was
 		if (this.#console.reconnected) this.#resume()
-		else this.#startAtHome()
+		else this.#startCompactOnMenu()
 		this.#onViewChanged(this.#console.activeView)
 		if (!this.#console.reconnected) this.#console.showSetupWarning()
 	}
@@ -222,8 +222,7 @@ export class WingSurface implements SurfaceInstance {
 		this.#pages.remember(memory.pages)
 	}
 
-	/** WING and Rack start on the layer the WING shows. */
-	#startAtHome(): void {
+	#startCompactOnMenu(): void {
 		const config = this.#console.config
 		if (config.model !== 'compact') return
 		const user = config.views.indexOf(COMPACT_USER)
@@ -430,9 +429,9 @@ export class WingSurface implements SurfaceInstance {
 			}
 			return
 		}
-		if (this.#isOnMenu(index)) {
+		if (index !== null && this.#isOnMenu(index)) {
 			const control = { bankIndex, column: input.ref.column, part: input.ref.part }
-			if (input.type === 'down') this.#enterFromMenu(index ?? 0, control)
+			if (input.type === 'down') this.#enterFromMenu(index, control)
 			return
 		}
 		const id = this.#grid.idFor({ bankIndex, column: input.ref.column, part: input.ref.part })

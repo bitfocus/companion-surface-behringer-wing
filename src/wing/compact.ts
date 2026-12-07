@@ -99,7 +99,7 @@ export function compactBankColumn(position: CompactPhysicalPosition): { bankInde
 	return { bankIndex: Math.floor(position.row / 2), column: (position.row % 2) * 2 + position.set + 1 }
 }
 
-/** The buttons in reading order (left to right, then top to bottom), without the page buttons. */
+/** Without the page buttons. */
 export function compactReadingOrder(pageButtons: CompactPageButtons): Array<{ bankIndex: number; column: number }> {
 	const pageRow = compactPageButtonRow(pageButtons)
 	const buttons: Array<{ bankIndex: number; column: number }> = []

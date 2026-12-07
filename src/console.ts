@@ -445,7 +445,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const resumed = this.#claims !== null && this.#views.map((v) => v.id).join() === views.map((v) => v.id).join()
 		if (!resumed) {
 			this.#claims = new ControlClaims(this.#client, banks, this.config.midiChannel, (control) =>
-				this.#writesOf(control),
+				this.#restoreOptionsOf(control),
 			)
 			this.#onWingPage = new Set(hasWingPage(this.config) ? views.map((v) => v.id) : [])
 			this.#written.clear()
@@ -692,7 +692,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	}
 
 	/** The menu writes label and colour whatever the surface's settings say, so it restores both. */
-	#writesOf(control: ClaimedControl): DrawOptions {
+	#restoreOptionsOf(control: ClaimedControl): DrawOptions {
 		if (this.#menuPaths.has(control.path) || this.#leavingMenu.has(control.path)) return { names: true, colors: true }
 		return this.#drawOptionsOf(control.bank, control.column, control.part)
 	}

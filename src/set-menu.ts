@@ -1,33 +1,31 @@
+import type { ViewControl } from './grid.js'
 import { COLUMN_COUNT, type ControlPart } from './wing/banks.js'
 import type { PartDisplay } from './wing/display.js'
 import { compactReadingOrder, type CompactPageButtons } from './wing/compact.js'
 
-export interface MenuSlot {
-	bankIndex: number
-	column: number
-	part: ControlPart
-}
-
-export interface MenuButton extends MenuSlot {
+export interface MenuButton extends ViewControl {
 	/** undefined: a free slot */
 	set: number | undefined
 	display: PartDisplay
 }
 
-/** The WING's light grey, as the page buttons */
+/** LED on, as the page buttons */
 const MENU_COLOR = '#ffffff'
-/** Black is written as the WING's neutral light grey, LED off */
+/** LED off. On the WING both colours show as the same light grey */
 const FREE_COLOR = '#000000'
+
+const sameColumn = (a: ViewControl, b: ViewControl | undefined) => a.bankIndex === b?.bankIndex && a.column === b.column
+const sameControl = (a: ViewControl, b: ViewControl) => sameColumn(a, b) && a.part === b.part
 
 /**
  * The set menu, drawn by the plugin: one button per set, in the order of `slots`. Sets past the last slot are left
  * off. Slots without a set, and the `blank` ones, are blank, so nothing of the WING's own shows through.
  */
 export class SetMenu {
-	readonly #slots: readonly MenuSlot[]
-	readonly #blank: readonly MenuSlot[]
+	readonly #slots: readonly ViewControl[]
+	readonly #blank: readonly ViewControl[]
 
-	constructor(slots: readonly MenuSlot[], blank: readonly MenuSlot[] = []) {
+	constructor(slots: readonly ViewControl[], blank: readonly ViewControl[] = []) {
 		this.#slots = slots
 		this.#blank = blank
 	}
@@ -37,10 +35,9 @@ export class SetMenu {
 	}
 
 	buttons(setNames: readonly string[], current: number): MenuButton[] {
-		const sameColumn = (a: MenuSlot, b: MenuSlot | undefined) => a.bankIndex === b?.bankIndex && a.column === b.column
 		// A WING column has one LED for both its buttons
-		const lit = (slot: MenuSlot) => current < setNames.length && sameColumn(slot, this.#slots[current])
-		const free = (slot: MenuSlot): MenuButton => ({
+		const lit = (slot: ViewControl) => current < setNames.length && sameColumn(slot, this.#slots[current])
+		const free = (slot: ViewControl): MenuButton => ({
 			...slot,
 			set: undefined,
 			display: { text: '', color: FREE_COLOR, led: false },
@@ -56,10 +53,8 @@ export class SetMenu {
 	}
 
 	/** undefined: not a set's button */
-	setAt(control: MenuSlot, setCount: number): number | undefined {
-		const index = this.#slots.findIndex(
-			(slot) => slot.bankIndex === control.bankIndex && slot.column === control.column && slot.part === control.part,
-		)
+	setAt(control: ViewControl, setCount: number): number | undefined {
+		const index = this.#slots.findIndex((slot) => sameControl(slot, control))
 		return index < 0 || index >= setCount ? undefined : index
 	}
 }
@@ -71,6 +66,6 @@ export function compactSetMenu(pageButtons: CompactPageButtons): SetMenu {
 /** The Home layer of a WING or Rack: the upper buttons, then the lower ones. The encoders are blank. */
 export function layerSetMenu(): SetMenu {
 	const row = (part: ControlPart) =>
-		Array.from({ length: COLUMN_COUNT }, (_, i): MenuSlot => ({ bankIndex: 0, column: i + 1, part }))
+		Array.from({ length: COLUMN_COUNT }, (_, i): ViewControl => ({ bankIndex: 0, column: i + 1, part }))
 	return new SetMenu([...row('bu'), ...row('bd')], row('enc'))
 }

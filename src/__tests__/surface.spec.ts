@@ -694,10 +694,10 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 	const signal = new AbortController().signal
 	const name = (wing: FakeWing, path: string) => wing.values.get(`/$ctl/user/${path}/bu/name`)
 
-	it('writes button text as WING labels even when a stored setting turned labels off', async () => {
+	it('writes button text as WING labels even with Write button colours off', async () => {
 		const { wing, surface, cleanup } = await setup({ compactPageButtons: 'none' })
 		try {
-			await surface.updateConfig({ writeNames: false, writeColors: false })
+			await surface.updateConfig({ writeColors: false })
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', color: '#ff0000', pressed: false })
 			await waitFor(() => name(wing, 'U1/1') === 'One')
 			expect(wing.setsTo('/$ctl/user/U1/1/col')).toEqual([])

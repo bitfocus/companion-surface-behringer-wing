@@ -162,7 +162,7 @@ export function setMenuOf(config: ConnectionConfig): SetMenu {
 }
 
 export function setOf(config: ConnectionConfig, page: number): number | undefined {
-	const index = config.sets.findIndex((a) => page >= a.first && page <= a.last)
+	const index = config.sets.findIndex((set) => page >= set.first && page <= set.last)
 	return index < 0 ? undefined : index
 }
 
@@ -654,6 +654,9 @@ export function setupProblems(config: ConnectionConfig): string[] {
 	if (config.model === 'compact') {
 		if (config.sets.length + config.ignoredSets.length > 0 && !config.views.includes(COMPACT_USER)) {
 			problems.push('"Sets" apply to User mode only, and "Use User mode" is off, so the sets are ignored.')
+		}
+		if (hasSetMenu(config) && config.compactPageButtons === 'none') {
+			problems.push('Sets need page buttons on the Compact to reach the set menu, so it shows only at start.')
 		}
 		const user = config.compactPages[COMPACT_USER]
 		const userPages = user.last === null ? `${user.first} and on` : `${user.first}-${user.last}`
