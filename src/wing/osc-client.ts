@@ -208,6 +208,12 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 		return this.#reportsOwnSets
 	}
 
+	/** As `isEchoOfOwnSet`, for a source that reports every Set of ours, repeats included: never counted off. */
+	isReportOfOwnSet(path: string, value: string): boolean {
+		const at = this.#sentToConsole.get(path)?.get(value)
+		return at !== undefined && Date.now() - at <= ECHO_WINDOW_MS
+	}
+
 	/**
 	 * After the console was lost: send again the Sets that may not have reached it, each path's latest, unless the
 	 * path was set again since it answers. A short drop sends them again by itself.
