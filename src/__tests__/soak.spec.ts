@@ -744,7 +744,7 @@ export async function run(
 				for (const part of bank.parts) {
 					const mode = wing.values.get(`${base}/${part}/mode`) ?? ''
 					if (!MIDI_MODE.test(mode)) continue
-					const name = wing.values.get(`${base}/${part}/name`)
+					const name = wing.shownName(`${base}/${part}`)
 					if (part === 'bu' && pageButtonKeys.has(`${bankIndex}/${column}`)) {
 						const led = wing.values.get(`${base}/led`)
 						if (led !== '0') fail('page-button-led', step, `page button ${base} LED is ${led} while not held`)
@@ -754,7 +754,7 @@ export async function run(
 					if (!id) continue
 					const want = toWingName(host.button(host.page, id).text)
 					// On the set menu, its buttons show the sets instead
-					if (name !== want && menuLabels(c, bank.id, bankIndex, column, part).includes(name ?? '')) continue
+					if (name !== want && menuLabels(c, bank.id, bankIndex, column, part).includes(name)) continue
 					if (name !== want)
 						fail(
 							`label-mismatch`,

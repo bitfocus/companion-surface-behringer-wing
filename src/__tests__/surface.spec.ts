@@ -755,7 +755,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			// DCA mode has no limit: on its first page the previous button goes nowhere, so it has no label and no light
 			wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
 			await waitFor(() => name(wing, 'D4/4') === 'PAGE 2 >')
-			expect(name(wing, 'D4/3')).toBe('')
+			expect(name(wing, 'D4/3')).toBe(' ')
 			await waitFor(() => Number(wing.values.get('/$ctl/user/D4/3/led')) === 0)
 			expect(Number(wing.values.get('/$ctl/user/D4/4/led'))).toBe(0)
 
@@ -787,7 +787,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			// On the first page: previous goes nowhere
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
 			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2 >')
-			expect(name(wing, 'U4/3')).toBe('')
+			expect(name(wing, 'U4/3')).toBe(' ')
 			await waitFor(() => led('U4/3') === 0)
 			wing.press('/$ctl/user/U4/3/bu')
 			wing.release('/$ctl/user/U4/3/bu')
@@ -801,7 +801,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await waitFor(() => pageCalls().length === 1)
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
 			await waitFor(() => name(wing, 'U4/3') === '< PAGE 1')
-			expect(name(wing, 'U4/4')).toBe('')
+			expect(name(wing, 'U4/4')).toBe(' ')
 			await waitFor(() => led('U4/4') === 0)
 			expect(led('U4/3')).toBe(0)
 			wing.press('/$ctl/user/U4/4/bu')
@@ -855,7 +855,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await waitFor(() => mode('U1/1') === 'MIDICCP' && mode('U4/3') === 'MIDICCP')
 			expect(name(wing, 'U1/1')).toBe('One')
 			expect(mode('U4/4')).toBe('MIDICCP')
-			expect(name(wing, 'U4/3')).toBe('')
+			expect(name(wing, 'U4/3')).toBe(' ')
 			expect(mode('U1/2')).toBe('MUTE')
 			expect(name(wing, 'U1/2')).toBe('Orig 2')
 			expect(wing.received.some((m) => m.address.startsWith('/$ctl/user/U1/2/') && m.args.length > 0)).toBe(false)
@@ -883,7 +883,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await waitFor(() => mode('U1/1') === 'MIDICCP' && name(wing, 'U1/1') === 'Two')
 			await waitFor(() => mode('U1/2') === 'MUTE' && name(wing, 'U1/2') === 'Orig 2')
 			await waitFor(() => name(wing, 'U4/3') === '< PAGE 1')
-			expect(name(wing, 'U4/4')).toBe('')
+			expect(name(wing, 'U4/4')).toBe(' ')
 			expect(mode('U4/3')).toBe('MIDICCP')
 			expect(mode('U4/4')).toBe('MIDICCP')
 		} finally {
@@ -907,7 +907,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		try {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
 			await surface.draw(signal, { controlId: 'b9', pageNumber: 1, text: '', color: '#000000', pressed: false })
-			await waitFor(() => name(wing, 'U1/1') === 'One' && name(wing, 'U1/2') === '')
+			await waitFor(() => name(wing, 'U1/1') === 'One' && name(wing, 'U1/2') === ' ')
 			expect(mode('D1/1')).toBe('MIDICCP')
 
 			// Ticked: the empty buttons, and those of the mode not shown, get their own function back
@@ -922,7 +922,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			// Unticked: every button of the used modes is Companion's again
 			expect(console_.updateConfig(config(false))).toBe(true)
 			await waitFor(() => mode('U1/2') === 'MIDICCP' && mode('D1/1') === 'MIDICCP' && mode('U2/1') === 'MIDICCP')
-			await waitFor(() => name(wing, 'U1/2') === '')
+			await waitFor(() => name(wing, 'U1/2') === ' ')
 			expect(name(wing, 'U1/1')).toBe('One')
 		} finally {
 			await cleanup()
@@ -1121,7 +1121,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			wing.release('/$ctl/user/U4/3/bu')
 			wing.press('/$ctl/user/U4/3/bu')
 			wing.release('/$ctl/user/U4/3/bu')
-			await waitFor(() => name(wing, 'U4/3') === '')
+			await waitFor(() => name(wing, 'U4/3') === ' ')
 			configure({ compactWrap: false, compactHold: 'ends' })
 			const before = pageCalls().length
 			wing.press('/$ctl/user/U4/3/bu')
@@ -1191,7 +1191,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 
 			wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
 			await waitFor(() => name(wing, 'D4/4') === 'PAGE 1 >')
-			expect(name(wing, 'D4/3')).toBe('')
+			expect(name(wing, 'D4/3')).toBe(' ')
 			expect(mode('D1/1')).toBe('MUTE')
 
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 10, text: 'DCA', pressed: false })
@@ -1239,7 +1239,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await waitFor(() => mode('U1/1') === 'MUTE')
 			expect(console_.updateConfig(config(false))).toBe(true)
 			await waitFor(() => mode('U1/1') === 'MIDICCP' && name(wing, 'U1/1') === 'One')
-			await waitFor(() => name(wing, 'U4/3') === '')
+			await waitFor(() => name(wing, 'U4/3') === ' ')
 			expect(console_.updateConfig(config(true))).toBe(true)
 			await waitFor(() => name(wing, 'U4/3') === '< WING')
 			expect(mode('U1/1')).toBe('MIDICCP')
@@ -1253,7 +1253,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		try {
 			await top.surface.draw(signal, { controlId: 'b2', pageNumber: 4, text: 'x', pressed: false })
 			await waitFor(() => name(top.wing, 'U1/2') === 'PAGE 2 >')
-			expect(name(top.wing, 'U1/1')).toBe('')
+			expect(name(top.wing, 'U1/1')).toBe(' ')
 			top.wing.press('/$ctl/user/U1/2/bu')
 			await waitFor(() => top.calls.includes('page+'))
 			top.wing.press('/$ctl/user/U4/4/bu')
@@ -1410,12 +1410,12 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 		await settle()
 		await holdBack()
 		await waitFor(() => name('U1/1') === 'Opener' && name('U1/2') === 'SET 2')
-		expect(labels().join()).toBe(',Opener >')
+		expect(labels().join()).toBe(' ,Opener >')
 		expect(value('U1/1/col')).toBe(value('U4/4/col'))
 		expect(value('U1/2/col')).toBe(value('U4/4/col'))
 		expect(value('U1/1/led')).toBe('1')
 		expect(value('U1/2/led')).toBe('0')
-		await waitFor(() => name('U1/3') === '' && name('U2/4') === '')
+		await waitFor(() => name('U1/3') === ' ' && name('U2/4') === ' ')
 		for (const free of ['U1/3', 'U2/4', 'U4/2']) {
 			expect(value(`${free}/bu/mode`), free).toBe('MIDICCP')
 			expect(value(`${free}/col`), free).toBe('18')
@@ -1503,13 +1503,20 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 
 	it('without the WING page, starts on the menu', async () => {
 		await start({ compactWingPage: false })
-		await waitFor(() => name('U1/1') === 'Opener' && labels().join() === ',Opener >')
+		await waitFor(() => name('U1/1') === 'Opener' && labels().join() === ' ,Opener >')
 		expect(companion.page).toBe(21)
+	}, 10000)
+
+	it('writes a space to back, which goes nowhere, and to a free button, so the WING shows them blank', async () => {
+		await start({ compactWingPage: false })
+		await waitFor(() => name('U1/1') === 'Opener' && name('U4/3') === ' ' && name('U1/3') === ' ')
+		expect(wing.shownName('/$ctl/user/U4/3/bu')).toBe('')
+		expect(wing.shownName('/$ctl/user/U1/3/bu')).toBe('')
 	}, 10000)
 
 	it('ignores a stored Home page: the menu is still home', async () => {
 		await start({ compactWingPage: false, homePage: '1' })
-		await waitFor(() => name('U1/1') === 'Opener' && labels().join() === ',Opener >')
+		await waitFor(() => name('U1/1') === 'Opener' && labels().join() === ' ,Opener >')
 		expect(companion.page).not.toBe(1)
 	}, 10000)
 })
@@ -1572,7 +1579,7 @@ describe('WingSurface on a fake WING Compact, flipping from a full page to an em
 	])('writes empty names with Take over only used buttons unticked (%s)', async (_label, empty) => {
 		const shown = await flipToEmpty(false, empty)
 		for (const control of Object.values(shown)) {
-			expect(control).toEqual({ name: '', mode: 'MIDICCP', col: '18', led: '0' })
+			expect(control).toEqual({ name: ' ', mode: 'MIDICCP', col: '18', led: '0' })
 		}
 	})
 
@@ -1731,7 +1738,7 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 		await start('8', { sets: '21-23, Headliner 31-33, 41, 42, 43, 44' })
 		await waitFor(() => value('8/1/bu/name') === '|SET 1' && value('8/1/bd/name') === 'SET 5')
 		expect([1, 2, 3, 4].map((c) => value(`8/${c}/bu/name`))).toEqual(['|SET 1', 'Headliner', 'SET 3', 'SET 4'])
-		expect([1, 2, 3, 4].map((c) => value(`8/${c}/bd/name`))).toEqual(['SET 5', 'SET 6', '', ''])
+		expect([1, 2, 3, 4].map((c) => value(`8/${c}/bd/name`))).toEqual(['SET 5', 'SET 6', ' ', ' '])
 		for (const column of [1, 2, 3, 4]) expect(value(`8/${column}/led`)).toBe('0')
 		expect(value('8/1/col')).toBe('18')
 		for (const column of [3, 4]) expect(value(`8/${column}/bd/mode`)).toBe('MIDICCP')
@@ -1778,7 +1785,7 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 	it('free buttons and the encoders are blank, and their presses and turns are ignored', async () => {
 		await onMenu()
 		for (const column of [1, 2, 3, 4]) {
-			expect(value(`8/${column}/enc/name`)).toBe('')
+			expect(value(`8/${column}/enc/name`)).toBe(' ')
 			expect(value(`8/${column}/enc/mode`)).toBe('MIDICC')
 		}
 		tap('8/3/bu')
