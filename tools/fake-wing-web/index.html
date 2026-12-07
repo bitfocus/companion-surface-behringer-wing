@@ -438,6 +438,12 @@
 				return { rgb, lit, index: entry?.index, name: entry ? entry.name : `col ${v(colPath) ?? '?'}` }
 			}
 
+			/** A button in a MIDI CC mode shows its `val` and ignores the column's `led` (real Compact, FW 3.1.1). */
+			function buttonLit(partPath, columnPath) {
+				if (['MIDICCP', 'MIDICCT'].includes(v(`${partPath}/mode`))) return Number(v(`${partPath}/val`) ?? 0) > 0
+				return v(`${columnPath}/led`) === '1'
+			}
+
 			/** A column with no known `col` shows white/grey on the real display. */
 			function compactTextCss(c) {
 				return c.index === undefined ? '#d9dce2' : rgbCss(c.rgb, 1)
@@ -755,6 +761,7 @@
 				}
 				for (const e of main.querySelectorAll('[data-colour]')) {
 					const c = colour(`${e.dataset.colour}/col`, `${e.dataset.colour}/led`)
+					if (e.dataset.button) c.lit = buttonLit(e.dataset.button, e.dataset.colour)
 					e.style.background = c.lit ? rgbCss(c.rgb, 1) : ''
 					if (e.classList.contains('hw-btn')) {
 						e.style.boxShadow = c.lit ? `0 0 14px ${rgbCss(c.rgb, 0.7)}, 0 3px 0 #111` : ''
@@ -762,7 +769,7 @@
 					}
 				}
 				for (const e of main.querySelectorAll('[data-led]')) {
-					const lit = v(`${e.dataset.led}/led`) === '1'
+					const lit = buttonLit(e.dataset.button, e.dataset.led)
 					e.classList.toggle('lit', lit)
 					e.title = `${e.dataset.name ?? e.dataset.button}, LED ${lit ? 'on' : 'off'}`
 				}

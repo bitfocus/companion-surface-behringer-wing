@@ -1444,7 +1444,7 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 		expect(value('U1/2/col')).toBe(value('U4/4/col'))
 		expect(value('U1/1/led')).toBe('1')
 		expect(value('U1/2/led')).toBe('0')
-		await waitFor(() => name('U1/3') === ' ' && name('U2/4') === ' ')
+		await waitFor(() => ['U1/3', 'U2/4', 'U4/2'].every((free) => name(free) === ' '))
 		for (const free of ['U1/3', 'U2/4', 'U4/2']) {
 			expect(value(`${free}/bu/mode`), free).toBe('MIDICCP')
 			expect(value(`${free}/col`), free).toBe('18')

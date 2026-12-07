@@ -463,13 +463,14 @@ fit the other:
   over are written back when the connection stops: when it is removed or disabled, when a **Save** restarts it
   (see "Saving changes"), or when Companion shuts down cleanly. Colours are written back only while
   their surface setting is on. After a crash nothing is written back.
-- The WING has one colour and LED per column, not per button. The colour of the upper button is used if it is
+- The WING has one colour per column, not per button. The colour of the upper button is used if it is
   taken over, else that of the lower button, else that of the encoder. When none of them is taken over, the
-  column keeps its own colour and LED. Black turns the LED off and the column light grey (WING colour
-  18), which looks neutral on the display.
-- A column's LED lights while the button that gives its colour is pressed, or when that button's background
+  column keeps its own colour. Black turns the column light grey (WING colour 18), which looks neutral on the
+  display.
+- Each button taken over has its own LED. It lights while the button is pressed, or when the button's background
   colour is not black. A black button that is not pressed has its LED off. To light the LED from a feedback,
-  leave the button's background black and let the feedback set a colour.
+  leave the button's background black and let the feedback set a colour. (In the MIDI mode that the plugin
+  uses, the WING shows a button's MIDI value on its LED, so the plugin lights the LED through that value.)
 
 ## Receiving presses
 

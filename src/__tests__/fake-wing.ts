@@ -3,6 +3,8 @@ import EventEmitter from 'node:events'
 import osc from 'osc'
 import type { ControlEventSource, ControlEventSourceEvents } from '../events/source.js'
 
+const MIDI_CC_BUTTON_MODES = new Set(['MIDICCP', 'MIDICCT'])
+
 /**
  * A minimal stand-in for a WING's OSC side, for tests only. It is NOT the emulator from the Wing module repo;
  * see docs/emulator-request-cc-buttons.md for that.
@@ -95,12 +97,29 @@ export class FakeWing {
 		this.#send({ address: twin, args: [arg] }, this.#holder)
 	}
 
+	/** A press sets `val` 127 and reports it only if that is a change (real Compact, FW 3.1.1, native events). */
 	press(controlPath: string): void {
-		this.consoleSet(`${controlPath}/val`, 127)
+		this.#setOnChange(`${controlPath}/val`, 127)
 	}
 
 	release(controlPath: string): void {
-		this.consoleSet(`${controlPath}/val`, 0)
+		this.#setOnChange(`${controlPath}/val`, 0)
+	}
+
+	#setOnChange(path: string, value: number): void {
+		if (this.values.get(path) === String(value)) return
+		this.consoleSet(path, value)
+	}
+
+	/**
+	 * A button in a MIDI CC mode shows its `val` and ignores the column's `led` (real Compact, FW 3.1.1). Any
+	 * other `val` above 0 lights it here too: only 0 and 127 were seen on the console.
+	 */
+	ledLit(controlPath: string): boolean {
+		if (MIDI_CC_BUTTON_MODES.has(this.values.get(`${controlPath}/mode`) ?? '')) {
+			return Number(this.values.get(`${controlPath}/val`) ?? 0) > 0
+		}
+		return this.values.get(`${controlPath.replace(/\/[^/]+$/, '')}/led`) === '1'
 	}
 
 	#handle(address: string, args: osc.MetaArgument[], from: dgram.RemoteInfo): void {

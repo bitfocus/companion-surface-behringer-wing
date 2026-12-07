@@ -19,8 +19,8 @@
  *   GET  /              the page
  *   GET  /events        Server-Sent Events: one `snapshot`, then `patch` messages batched every 50 ms
  *   GET  /api/state     the snapshot as JSON
- *   POST /api/press     {"path": "/$ctl/user/U1/1/bu"}  sets …/val 127 and pushes it to the /*S holder
- *   POST /api/release   {"path": "/$ctl/user/U1/1/bu"}  sets …/val 0
+ *   POST /api/press     {"path": "/$ctl/user/U1/1/bu"}  sets …/val 127 and pushes it to the /*S holder if it changed
+ *   POST /api/release   {"path": "/$ctl/user/U1/1/bu"}  sets …/val 0, likewise
  *   POST /api/turn      {"path": "/$ctl/user/1/1/enc", "delta": 1}  moves …/val, clamped 0..127
  *   POST /api/sel       {"layer": 3}  sets /$ctl/user/sel, like choosing a user layer on the console
  *   POST /api/cscmode   {"mode": "DCA"}  sets /$ctl/cfg/cscmode (USER, DCA or MAIN), the Compact's custom control view
@@ -113,8 +113,8 @@ if (flags.snapshot) {
 const wing = new FakeWing(modelString, initialValues, flags.serial)
 let lastSubscribe = 0
 /**
- * Buttons held down in the browser. Not read from `…/val`: a claimed button's `val` is its configured press value
- * (127), so it says nothing about whether the button is down.
+ * Buttons held down in the browser. Not read from `…/val`: the plugin writes a claimed button's `val` to light
+ * its LED, so it says nothing about whether the button is down.
  */
 const held = new Set<string>()
 

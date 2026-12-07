@@ -16,7 +16,13 @@ import { toWingColor } from './wing/palette.js'
 import { colorSource } from './wing/column.js'
 import { isUsedDisplay, toWingName, type PartDisplay } from './wing/display.js'
 import { ControlClaims, type ClaimedControl, type WingEdit } from './claims.js'
-import { ControlInputDecoder, ENCODER_CENTRE, type ControlInput } from './events/decoder.js'
+import {
+	BUTTON_LIT_VALUE,
+	BUTTON_UNLIT_VALUE,
+	ControlInputDecoder,
+	ENCODER_CENTRE,
+	type ControlInput,
+} from './events/decoder.js'
 import type { ControlEventSource } from './events/source.js'
 import { hasWingPage, sameSetup, setupProblems, type ConnectionConfig } from './config.js'
 import { PAGE_LOCK_WARNING_NAME, SETUP_WARNING_NAME, WARNING_COLOR } from './warning.js'
@@ -30,6 +36,11 @@ const VERIFY_INTERVAL = 10000
  */
 const VIEW_POLL_INTERVAL = 1000
 const CONSOLE_WARNING_COLUMN = 1
+/** ms */
+const HELD_ECHO_WINDOW_MS = 100
+/** ms. After Companion's redraw that follows a release. */
+const RELIGHT_FALLBACK_MS = 300
+const BUTTON_PRESSED_VALUE = 127
 
 const LIVE_SETTINGS: ReadonlyArray<keyof ConnectionConfig> = [
 	'startPage',
@@ -98,6 +109,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#onWingPage = new Set<string>()
 	#claimedValPaths = new Set<string>()
 	readonly #confirmingHeld = new Set<string>()
+	readonly #relightTimers = new Set<NodeJS.Timeout>()
 	/** Controls taken over for the setup warning whether Companion uses them or not, by path */
 	#setupHolds = new Set<string>()
 	/** The set menu's buttons, by path: the plugin's own while it is shown, as the page buttons */
@@ -132,6 +144,12 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			writeCompanion: (bank, column, what) =>
 				this.#writeColumn(bank, column, { names: true, colors: what.colors, force: true, parts: what.parts }),
 			tookBack: (takeBack, edit) => this.#onTakenBack(takeBack, edit),
+			blinkButtons: (bank, column, parts, on) => {
+				for (const part of parts) {
+					if (part === 'enc' || !this.#claims?.takenParts(bank, column).includes(part)) continue
+					this.#writeVal(bank, column, part, on ? BUTTON_LIT_VALUE : BUTTON_UNLIT_VALUE)
+				}
+			},
 			warningEnded: (bank, column) => this.#releaseSetupHolds(bank, column),
 		})
 
@@ -468,6 +486,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		if (this.#stopped) return
 		if (resumed) this.#takeBacks.endStoppedWarnings()
 		else this.#takeBacks.forgetStoppedWarnings()
+		this.#relight()
 		if (this.#takesOverControlByControl) {
 			this.#reconcile()
 			this.#reconcileControls((control) => claims.isUnreadable(control))
@@ -493,6 +512,17 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 		this.#readyCount++
 		this.emit('ready', info, views)
+	}
+
+	/** The claim left every button unlit: light those Companion shows lit. */
+	#relight(): void {
+		const claims = this.#claims
+		if (!claims) return
+		const columns = new Map(claims.taken.map((c) => [columnPath(c.bank, c.column), c]))
+		for (const [path, { bank, column }] of columns) {
+			delete this.#written.get(path)?.vals
+			this.#writeColumn(bank, column, { names: false, colors: false })
+		}
 	}
 
 	/**
@@ -640,6 +670,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#clearTimers(): void {
 		clearInterval(this.#verifyTimer)
 		clearInterval(this.#viewTimer)
+		for (const timer of this.#relightTimers) clearTimeout(timer)
+		this.#relightTimers.clear()
 		this.#verifyTimer = undefined
 		this.#viewTimer = undefined
 	}
@@ -658,6 +690,8 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 				if (this.#stopped || claims !== this.#claims) return
 				if (changed) this.#onTakenChanged()
 				const path = columnPath(control.bank, control.column)
+				// A takeover leaves the button unlit (see `ControlClaims`), a give-back the engineer's `val`
+				if (changed) delete this.#written.get(path)?.vals?.[control.part]
 				if (!claims.isTaken(control)) delete this.#written.get(path)?.names[control.part]
 				if (!claims.isColumnTaken(control.bank, control.column)) this.#written.delete(path)
 				if (warningEnded) this.#takeBacks.endWarning(control.bank, control.column)
@@ -737,22 +771,52 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}
 		if (this.#takeBacks.onValue(path, text)) return
 		if (Number.isNaN(value)) return
-		// A WING that reports our Sets back would turn the takeover's `val` 127 into a press. The native stream always
+		// A WING that reports our Sets back would turn our own `val` writes into presses. The native stream always
 		// does, and repeats the `val` while the console rebuilds the control (real Compact, FW 3.1.1: +10, +31, +44 ms)
+		const heldWindow = this.#heldEchoWindow(path, value)
 		const ownSet =
 			this.#source?.kind === 'native'
-				? this.#client.isReportOfOwnSet(path, String(value))
-				: this.#client.isEchoOfOwnSet(path, String(value))
+				? this.#client.isReportOfOwnSet(path, String(value), heldWindow)
+				: (heldWindow === undefined || this.#client.isReportOfOwnSet(path, String(value), heldWindow)) &&
+					this.#client.isEchoOfOwnSet(path, String(value))
 		if (ownSet) return
 		// The Subscription reports every control; a control that is not claimed (or nothing, when nothing is) is
 		// someone else's, and must not be decoded, let alone re-centred
 		if (!this.#claimedValPaths.has(path)) return
 		const input = this.#decoder.decode(path, value)
-		if (!input || !this.#listener) return
+		if (!input) return
 		const control = this.#claims?.taken.find((c) => `${c.path}/val` === path)
+		if (control && input.type !== 'rotate') this.#onButtonMoved(control, input.type === 'down')
+		if (!this.#listener) return
 		if (control && this.#isBorrowed(control)) return
 		this.#logger.debug(`${input.type} ${path}${input.type === 'rotate' ? ` ${input.delta}` : ''}`)
 		this.#listener.onInput(input)
+	}
+
+	/**
+	 * We never write a held button's `val`, so while it is held a report of our unlit value is the release, unless
+	 * it is the echo of a Set sent just before the press (real Compact: within 50 ms).
+	 */
+	#heldEchoWindow(path: string, value: number): number | undefined {
+		if (value !== BUTTON_UNLIT_VALUE || !this.#decoder.heldValPaths.includes(path)) return undefined
+		return HELD_ECHO_WINDOW_MS
+	}
+
+	/**
+	 * The WING set the button's `val` to 127 or 0 itself. After a release, Companion's next draw (or, failing one,
+	 * the fallback) lights the LED again if it should be: not at once, as the draw still shows the button pressed.
+	 */
+	#onButtonMoved(control: ClaimedControl, down: boolean): void {
+		const { bank, column, part } = control
+		const vals = this.#written.get(columnPath(bank, column))?.vals
+		if (vals) vals[part] = down ? BUTTON_PRESSED_VALUE : BUTTON_UNLIT_VALUE
+		if (down) return
+		const timer = setTimeout(() => {
+			this.#relightTimers.delete(timer)
+			if (this.#stopped || !this.#claims?.isTaken(control)) return
+			this.#writeColumn(bank, column, { names: false, colors: false })
+		}, RELIGHT_FALLBACK_MS)
+		this.#relightTimers.add(timer)
 	}
 
 	/**
@@ -810,5 +874,27 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 				this.#client.set(`${path}/led`, led)
 			}
 		}
+
+		for (const part of taken) {
+			if (part === 'enc' || warning?.has(part)) continue
+			const display = this.#display.get(partPath(bank, column, part))
+			const val = (display?.led ?? toWingColor(display?.color).on) ? BUTTON_LIT_VALUE : BUTTON_UNLIT_VALUE
+			this.#writeVal(bank, column, part, val, options.force)
+		}
+	}
+
+	/**
+	 * Never while the button is held: the WING's own release from 127 to 0 must stay the only `val` change until
+	 * then, or a change of ours could hide it.
+	 */
+	#writeVal(bank: Bank, column: number, part: ControlPart, val: number, force = false): void {
+		const valPath = `${partPath(bank, column, part)}/val`
+		if (this.#decoder.heldValPaths.includes(valPath)) return
+		const written = this.#written.get(columnPath(bank, column))
+		if (!written) return
+		const vals = (written.vals ??= {})
+		if (!force && vals[part] === val) return
+		vals[part] = val
+		this.#client.set(valPath, val)
 	}
 }

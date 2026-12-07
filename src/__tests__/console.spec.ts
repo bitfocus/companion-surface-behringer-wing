@@ -5,7 +5,7 @@ import { DEFAULT_CONNECTION_CONFIG, type ConnectionConfig } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import type { ControlInput } from '../events/decoder.js'
 import { banksForModel, type Bank, type View } from '../wing/banks.js'
-import { compactBankValues, fakeInitialValues, FakeWing } from './fake-wing.js'
+import { compactBankValues, fakeInitialValues, FakeNativeSource, FakeWing } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
 	const start = performance.now()
@@ -65,7 +65,8 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 		expect(console_.activeView).toBe(0)
 		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')
 		expect(wing.values.get('/$ctl/user/U1/1/bu/ch')).toBe('16')
-		expect(wing.values.get('/$ctl/user/U1/1/bu/val')).toBe('127')
+		// Unlit: nothing is drawn yet
+		expect(wing.values.get('/$ctl/user/U1/1/bu/val')).toBe('0')
 		expect(wing.values.get('/$ctl/user/D1/4/bu/mode')).toBe('MIDICCP')
 		// Mode before children, because the children only exist in a MIDI mode
 		const order = wing.received.filter((m) => m.address.startsWith('/$ctl/user/U1/1/bu/') && m.args.length > 0)
@@ -569,7 +570,8 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
 		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP')
 		expect(wing.values.get('/$ctl/user/1/1/bu/ch')).toBe('16')
-		expect(wing.values.get('/$ctl/user/1/1/bu/val')).toBe('127')
+		// The LED blinks the take-back warning
+		expect(['0', '126']).toContain(wing.values.get('/$ctl/user/1/1/bu/val'))
 	})
 
 	it("writes Companion's label, colour and LED again when they change on the WING", async () => {
@@ -748,6 +750,7 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 	const NAME = '/$ctl/user/1/1/bu/name'
 	const COL = '/$ctl/user/1/1/col'
 	const LED = '/$ctl/user/1/1/led'
+	const VAL = '/$ctl/user/1/1/bu/val'
 
 	async function connect(options: { echo?: boolean; draw?: { names: boolean; colors: boolean } } = {}) {
 		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
@@ -782,10 +785,12 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		wing.consoleSet(NAME, 'Talk')
 		await waitFor(() => wing.values.get(NAME) === 'COMPANION' && wing.values.get(COL) === '9')
 		const ledSets = wing.setsTo(LED).length
+		const valSets = wing.setsTo(VAL).length
 		await vi.advanceTimersByTimeAsync(2000)
 		const blinks = wing.setsTo(LED).slice(ledSets)
 		expect(blinks).toContain('0')
 		expect(blinks).toContain('1')
+		expect(new Set(wing.setsTo(VAL).slice(valSets))).toEqual(new Set(['0', '126']))
 		// About twice a second, not a flood
 		expect(blinks.length).toBeGreaterThanOrEqual(6)
 		expect(blinks.length).toBeLessThanOrEqual(10)
@@ -795,6 +800,7 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		await waitFor(() => wing.values.get(NAME) === 'Go')
 		expect(wing.values.get(COL)).toBe('14')
 		expect(wing.values.get(LED)).toBe('1')
+		expect(wing.ledLit('/$ctl/user/1/1/bu')).toBe(true)
 		const after = wing.setsTo(LED).length
 		await vi.advanceTimersByTimeAsync(2000)
 		expect(wing.setsTo(LED).length).toBe(after)
@@ -1443,4 +1449,186 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.values.get('/$ctl/user/1/2/col')).toBe('3')
 		expect(wing.values.get('/$ctl/user/1/2/led')).toBe('0')
 	}, 25000)
+})
+
+describe.each([
+	['OSC Subscription', false],
+	['native events', true],
+])('WingConsole on a fake Compact: a button LED shows its val (%s)', (_name, native) => {
+	const B1 = '/$ctl/user/U1/1/bu'
+	const B2 = '/$ctl/user/U1/2/bu'
+	const opts = { names: true, colors: true }
+	const red = { text: 'Go', color: '#ff0000' }
+	const black = { text: 'Go', color: '#000000' }
+	let wing: FakeWing
+	let console_: WingConsole
+	let bank: Bank
+	const inputs: ControlInput[] = []
+	const settle = async (ms = 120) => new Promise((r) => setTimeout(r, ms))
+
+	beforeEach(async () => {
+		wing = new FakeWing('wing-compact', { ...compactBankValues('U1'), '/$ctl/cfg/cscmode': 'USER' })
+		wing.echoRemoteSets = true
+		await wing.start()
+		inputs.length = 0
+		let ready: View[] | null = null
+		console_ = new WingConsole(
+			{
+				...DEFAULT_CONNECTION_CONFIG,
+				model: 'compact',
+				address: '127.0.0.1',
+				oscPort: wing.port,
+				views: ['U'],
+				compactWingPage: false,
+			},
+			(_config, client) => (native ? new FakeNativeSource(wing) : new OscSubscriptionSource(client)),
+		)
+		console_.on('ready', (_info, v) => (ready = v))
+		console_.attach({ onInput: (i) => inputs.push(i) })
+		console_.start()
+		await waitFor(() => ready !== null)
+		bank = ready![0].banks[0]
+	})
+
+	afterEach(async () => {
+		await console_.stop()
+		wing.stop()
+	})
+
+	it('leaves the LED of a black button off, and lights a coloured one', async () => {
+		console_.draw(bank, 1, 'bu', black, opts)
+		console_.draw(bank, 2, 'bu', red, opts)
+		await waitFor(() => wing.values.get(`${B2}/name`) === 'Go')
+		await settle()
+		expect(wing.ledLit(B1)).toBe(false)
+		expect(wing.ledLit(B2)).toBe(true)
+		console_.draw(bank, 2, 'bu', black, opts)
+		await waitFor(() => !wing.ledLit(B2))
+		expect(inputs).toEqual([])
+	})
+
+	it('lights a black button while it is held, and leaves the release to the WING', async () => {
+		console_.draw(bank, 1, 'bu', black, opts)
+		await waitFor(() => wing.values.get(`${B1}/name`) === 'Go')
+		await settle()
+		const valSets = wing.setsTo(`${B1}/val`).length
+		wing.press(B1)
+		await waitFor(() => inputs.length === 1)
+		expect(wing.ledLit(B1)).toBe(true)
+		console_.draw(bank, 1, 'bu', { ...black, led: true }, opts)
+		wing.release(B1)
+		await waitFor(() => inputs.length === 2)
+		console_.draw(bank, 1, 'bu', black, opts)
+		await settle(400)
+		expect(wing.ledLit(B1)).toBe(false)
+		expect(wing.setsTo(`${B1}/val`).length).toBe(valSets)
+		expect(inputs.map((i) => i.type)).toEqual(['down', 'up'])
+	})
+
+	it('sees every press of a coloured button, and lights it again after each release', async () => {
+		console_.draw(bank, 2, 'bu', red, opts)
+		await waitFor(() => wing.ledLit(B2))
+		await settle()
+		for (let press = 1; press <= 3; press++) {
+			wing.press(B2)
+			await waitFor(() => inputs.length === press * 2 - 1)
+			console_.draw(bank, 2, 'bu', { ...red, led: true }, opts)
+			await settle(30)
+			wing.release(B2)
+			await waitFor(() => inputs.length === press * 2)
+			console_.draw(bank, 2, 'bu', red, opts)
+			await waitFor(() => wing.ledLit(B2))
+		}
+		await settle()
+		expect(inputs.map((i) => i.type)).toEqual(['down', 'up', 'down', 'up', 'down', 'up'])
+	})
+
+	it('lights a coloured button again after a release even if Companion does not draw it again', async () => {
+		console_.draw(bank, 2, 'bu', red, opts)
+		await waitFor(() => wing.ledLit(B2))
+		await settle()
+		wing.press(B2)
+		await waitFor(() => inputs.length === 1)
+		wing.release(B2)
+		await waitFor(() => inputs.length === 2)
+		expect(wing.ledLit(B2)).toBe(false)
+		await waitFor(() => wing.ledLit(B2))
+	})
+
+	it('never takes its own LED writes for presses', async () => {
+		for (let i = 0; i < 4; i++) {
+			console_.draw(bank, 2, 'bu', red, opts)
+			await settle(20)
+			console_.draw(bank, 2, 'bu', black, opts)
+			await settle(20)
+		}
+		console_.draw(bank, 2, 'bu', red, opts)
+		await settle(400)
+		expect(wing.ledLit(B2)).toBe(true)
+		expect(inputs).toEqual([])
+	})
+
+	it('sees a press right after it lit the button, and a quick tap soon after it unlit it', async () => {
+		await settle(150)
+		console_.draw(bank, 2, 'bu', red, opts)
+		await waitFor(() => wing.ledLit(B2))
+		wing.press(B2)
+		await waitFor(() => inputs.length === 1)
+		wing.release(B2)
+		await waitFor(() => inputs.length === 2)
+		console_.draw(bank, 2, 'bu', red, opts)
+		await waitFor(() => wing.ledLit(B2))
+		console_.draw(bank, 2, 'bu', black, opts)
+		await waitFor(() => !wing.ledLit(B2))
+		// Past the echoes of the write, but within the native source's 250 ms for reports of our own Sets
+		await settle(120)
+		wing.press(B2)
+		await waitFor(() => inputs.length === 3)
+		wing.release(B2)
+		await waitFor(() => inputs.length === 4)
+		expect(inputs.map((i) => i.type)).toEqual(['down', 'up', 'down', 'up'])
+	})
+})
+
+describe('WingConsole on a fake Compact: restores a button that was in MIDI CC mode', () => {
+	it("puts back the engineer's val and LED on close", async () => {
+		const B1 = '/$ctl/user/U1/1/bu'
+		const wing = new FakeWing('wing-compact', {
+			...compactBankValues('U1'),
+			'/$ctl/cfg/cscmode': 'USER',
+			'/$ctl/user/U1/1/led': '1',
+			[`${B1}/mode`]: 'MIDICCP',
+			[`${B1}/ch`]: '2',
+			[`${B1}/cc`]: '7',
+			[`${B1}/val`]: '100',
+		})
+		await wing.start()
+		let ready: View[] | null = null
+		const console_ = new WingConsole(
+			{
+				...DEFAULT_CONNECTION_CONFIG,
+				model: 'compact',
+				address: '127.0.0.1',
+				oscPort: wing.port,
+				views: ['U'],
+				compactWingPage: false,
+			},
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', (_info, v) => (ready = v))
+		console_.attach({ onInput: () => {} })
+		console_.start()
+		await waitFor(() => ready !== null)
+		console_.draw(ready![0].banks[0], 1, 'bu', { text: 'Go', color: '#ff0000' }, { names: true, colors: true })
+		await waitFor(() => wing.values.get(`${B1}/name`) === 'Go')
+		wing.press(B1)
+		wing.release(B1)
+		await new Promise((r) => setTimeout(r, 100))
+		await console_.stop()
+		wing.stop()
+		expect(wing.values.get(`${B1}/mode`)).toBe('MIDICCP')
+		expect(wing.values.get(`${B1}/val`)).toBe('100')
+		expect(wing.values.get('/$ctl/user/U1/1/led')).toBe('1')
+		expect(wing.ledLit(B1)).toBe(true)
+	})
 })

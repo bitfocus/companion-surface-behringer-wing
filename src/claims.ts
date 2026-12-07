@@ -1,6 +1,6 @@
 import { createModuleLogger } from '@companion-surface/base'
 import { columnPath, COLUMN_COUNT, partPath, type Bank, type ControlPart } from './wing/banks.js'
-import { ENCODER_CENTRE } from './events/decoder.js'
+import { BUTTON_UNLIT_VALUE, ENCODER_CENTRE } from './events/decoder.js'
 import type { WingOscClient } from './wing/osc-client.js'
 import type { DrawOptions } from './takeback.js'
 
@@ -8,7 +8,6 @@ import type { DrawOptions } from './takeback.js'
 export const BUTTON_MODE = 'MIDICCP'
 /** MIDI CC (WRP p.131) */
 export const ENCODER_MODE = 'MIDICC'
-export const BUTTON_PRESS_VALUE = 127
 
 const MIDI_MODES = new Set(['MIDICCT', 'MIDICCP', 'MIDINT', 'MIDINP', 'MIDICC'])
 
@@ -319,7 +318,8 @@ export class ControlClaims {
 		this.#client.set(`${control.path}/mode`, modeFor(control.part))
 		this.#client.set(`${control.path}/ch`, this.#midiChannel)
 		this.#client.set(`${control.path}/cc`, control.cc)
-		this.#client.set(`${control.path}/val`, control.part === 'enc' ? ENCODER_CENTRE : BUTTON_PRESS_VALUE)
+		// A button's LED shows its `val`: unlit until the console writes what Companion draws
+		this.#client.set(`${control.path}/val`, control.part === 'enc' ? ENCODER_CENTRE : BUTTON_UNLIT_VALUE)
 	}
 }
 
