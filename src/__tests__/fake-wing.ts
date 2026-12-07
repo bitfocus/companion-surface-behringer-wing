@@ -1,5 +1,7 @@
 import dgram from 'node:dgram'
+import EventEmitter from 'node:events'
 import osc from 'osc'
+import type { ControlEventSource, ControlEventSourceEvents } from '../events/source.js'
 
 /**
  * A minimal stand-in for a WING's OSC side, for tests only. It is NOT the emulator from the Wing module repo;
@@ -70,12 +72,13 @@ export class FakeWing {
 	 */
 	shownName(partPath: string): string {
 		const name = this.values.get(`${partPath}/name`) ?? ''
-		return name === '' ? (this.values.get(`${partPath}/$fname`) ?? defaultName(partPath)) : name.trim()
+		return name === '' ? (this.values.get(`${partPath}/$fname`) ?? defaultName(this.values, partPath)) : name.trim()
 	}
 
 	consoleSet(path: string, value: number | string): void {
 		this.values.set(path, String(value))
 		this.onChange?.(path, String(value), 'console')
+		this.#followDefaultName(path, 'console')
 		this.#push(path, typeof value === 'number' ? { type: 'i', value } : { type: 's', value })
 	}
 
@@ -123,7 +126,16 @@ export class FakeWing {
 		}
 		this.values.set(address, String(args[0].value))
 		this.onChange?.(address, String(args[0].value), 'remote')
+		this.#followDefaultName(address, 'remote')
 		if (this.echoRemoteSets) this.#push(address, args[0])
+	}
+
+	#followDefaultName(path: string, source: 'remote' | 'console'): void {
+		const part = /^(.*)\/(?:ch|cc)$/.exec(path)?.[1]
+		if (!part) return
+		const label = defaultName(this.values, part)
+		this.values.set(`${part}/$fname`, label)
+		this.onChange?.(`${part}/$fname`, label, source)
 	}
 
 	#send(msg: osc.OscMessage, to: { address: string; port: number }): void {
@@ -133,12 +145,46 @@ export class FakeWing {
 }
 
 /**
- * An approximation of the WING's default label for a custom control (`CC U1.1`): the real Compact shows `CC…`, but
- * its exact form is unverified.
+ * The native TCP stream as a real Compact (FW 3.1.1) sent it: every change, our own Sets included, and the
+ * takeover's `val` again while the console rebuilds the control (10, 31 and 44 ms after the Set). Text is NaN.
  */
-export function defaultName(partPath: string): string {
-	const [bank, column] = partPath.split('/').slice(-3, -1)
-	return `CC ${bank}.${column}`
+export class FakeNativeSource extends EventEmitter<ControlEventSourceEvents> implements ControlEventSource {
+	readonly kind = 'native' as const
+	readonly #wing: FakeWing
+	readonly #timers = new Set<NodeJS.Timeout>()
+
+	constructor(wing: FakeWing) {
+		super()
+		this.#wing = wing
+	}
+
+	start(): void {
+		this.#wing.onChange = (path, value, from) => {
+			const delays = from === 'console' ? [0] : path.endsWith('/val') ? [10, 31, 44] : [10]
+			const reported = value.trim() === '' ? NaN : Number(value)
+			for (const ms of delays) {
+				const timer = setTimeout(() => {
+					this.#timers.delete(timer)
+					this.emit('value', path, reported)
+				}, ms)
+				this.#timers.add(timer)
+			}
+		}
+	}
+
+	stop(): void {
+		this.#wing.onChange = null
+		for (const timer of this.#timers) clearTimeout(timer)
+		this.#timers.clear()
+	}
+
+	setWatchedPaths(): void {}
+}
+
+/** As the real Compact (FW 3.1.1) labels a MIDI control with an empty name: `CC 16:2` for channel 16, CC 2. */
+export function defaultName(values: ReadonlyMap<string, string>, partPath: string): string {
+	const [ch, cc] = [values.get(`${partPath}/ch`), values.get(`${partPath}/cc`)]
+	return ch === undefined || cc === undefined ? 'CC' : `CC ${ch}:${cc}`
 }
 
 /** In the console's shape: `,sfi` for an int, `,sff` for a float, `,s` for text, with the ascii text first. */

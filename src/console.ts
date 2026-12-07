@@ -737,8 +737,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}
 		if (this.#takeBacks.onValue(path, text)) return
 		if (Number.isNaN(value)) return
-		// A WING that reports our Sets back would turn the takeover's `val` 127 into a press
-		if (this.#client.isEchoOfOwnSet(path, String(value))) return
+		// A WING that reports our Sets back would turn the takeover's `val` 127 into a press. The native stream always
+		// does, and repeats the `val` while the console rebuilds the control (real Compact, FW 3.1.1: +10, +31, +44 ms)
+		const ownSet =
+			this.#source?.kind === 'native'
+				? this.#client.isReportOfOwnSet(path, String(value))
+				: this.#client.isEchoOfOwnSet(path, String(value))
+		if (ownSet) return
 		// The Subscription reports every control; a control that is not claimed (or nothing, when nothing is) is
 		// someone else's, and must not be decoded, let alone re-centred
 		if (!this.#claimedValPaths.has(path)) return

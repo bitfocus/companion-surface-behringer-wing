@@ -91,7 +91,10 @@ const initialValues = fakeInitialValues(modelString)
 // The page shows `$fname` for an empty name, as the WING shows its own label there; a space shows blank
 for (const path of Object.keys(initialValues))
 	if (path.endsWith('/name'))
-		initialValues[path.replace(/name$/, '$fname')] = defaultName(path.slice(0, -'/name'.length))
+		initialValues[path.replace(/name$/, '$fname')] = defaultName(
+			new Map(Object.entries(initialValues)),
+			path.slice(0, -'/name'.length),
+		)
 if (model === 'compact') initialValues[CSCMODE_PATH] = 'USER'
 if (flags.snapshot) {
 	try {

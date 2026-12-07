@@ -6,7 +6,7 @@ import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import { createGrid } from '../grid.js'
 import { WingSurface } from '../surface.js'
 import type { SetTimer } from '../page-follower.js'
-import { fakeInitialValues, FakeWing } from './fake-wing.js'
+import { FakeNativeSource, fakeInitialValues, FakeWing } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
 	const start = Date.now()
@@ -1363,6 +1363,7 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 	let console_: WingConsole
 	let surface: WingSurface
 	let companion: FakeCompanion
+	let native = false
 	const holds = new Set<() => void>()
 	const holdTimer: SetTimer = (fn) => {
 		holds.add(fn)
@@ -1401,9 +1402,8 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 	async function start(extra: Record<string, unknown> = {}, surfaceConfig: Record<string, unknown> = {}) {
 		wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
 		await wing.start()
-		console_ = new WingConsole(
-			parseConnectionConfig({ ...raw, ...extra, oscPort: wing.port }),
-			(_config, client) => new OscSubscriptionSource(client),
+		console_ = new WingConsole(parseConnectionConfig({ ...raw, ...extra, oscPort: wing.port }), (_config, client) =>
+			native ? new FakeNativeSource(wing) : new OscSubscriptionSource(client),
 		)
 		let ready = false
 		console_.on('ready', () => (ready = true))
@@ -1426,6 +1426,7 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 	}
 
 	afterEach(async () => {
+		native = false
 		holds.clear()
 		await surface.close()
 		await console_.stop()
@@ -1479,6 +1480,26 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 		await settle()
 		tap('U1/1')
 		await waitFor(() => companion.calls.includes('down b1'))
+	}, 15000)
+
+	it('with native events, which report the takeover back: the menu stays up past the release, and a set press enters it', async () => {
+		native = true
+		await start()
+		await waitFor(() => companion.page === 21 && labels().join() === 'HOLD HOME,Opener >')
+		await settle()
+		wing.press('/$ctl/user/U4/3/bu')
+		await waitFor(() => holds.size > 0)
+		fireHolds()
+		await waitFor(() => wing.setsTo('/$ctl/user/U1/2/bu/name').includes('SET 2'))
+		await new Promise((r) => setTimeout(r, 600))
+		wing.release('/$ctl/user/U4/3/bu')
+		await settle()
+		expect([name('U1/1'), name('U1/2'), value('U1/3/bu/mode')]).toEqual(['Opener', 'SET 2', 'MIDICCP'])
+		expect(labels().join()).toBe(' ,Opener >')
+		tap('U1/2')
+		await waitFor(() => companion.page === 31 && labels().join() === '< WING,PAGE 2 >')
+		await waitFor(() => name('U1/1') === 'P31' && name('U1/2') === 'Orig 2')
+		expect(companion.calls.filter((c) => c.startsWith('down') || c.startsWith('up'))).toEqual([])
 	}, 15000)
 
 	it('forward on the menu names the current set and goes back to it; back is blank and does nothing', async () => {
