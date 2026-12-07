@@ -49,7 +49,7 @@ See [docs/research-custom-control-surface.md](./docs/research-custom-control-sur
 - `src/claims.ts`: takes controls over (MIDI CC mode) one at a time, records and restores their originals, and re-claims them after a snapshot recall. WING and Rack take over only the controls whose Companion button is used; the Compact takes over every button of the shown mode on its Companion pages, or only the used ones with Take over only used buttons.
 - `src/takeback.ts`: notices a control changed on the WING and takes it back.
 - `src/warning.ts`: the 6 s warnings on the console (COMPANION, SETUP?, PAGE LOCK?) and the take-back log lines.
-- `src/events/`: where presses come from. `osc-subscription.ts` holds `/*S` (exclusive with the Wing module). `native/` uses the native TCP protocol (experimental). `decoder.ts` turns `…/val` changes into presses and turns.
+- `src/events/`: where presses come from. `osc-subscription.ts` holds `/*S` (exclusive with the Wing module). `native/` uses the native TCP protocol (the default). `decoder.ts` turns `…/val` changes into presses and turns.
 - `src/wing/`: OSC client, discovery, banks per model, colour palette.
 
 Not yet verified on a real console: see the checklist in the research doc (§5). [docs/emulator-request-cc-buttons.md](./docs/emulator-request-cc-buttons.md) is a brief for extending the Wing module's emulator, so the surface can be tested end to end.

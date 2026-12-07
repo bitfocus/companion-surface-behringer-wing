@@ -13,7 +13,7 @@ export interface ControlEventSourceEvents {
  * The WING reports a custom control press only as a change of `…/bu|bd|enc/val` while that control is in a MIDI
  * mode (see docs/research-custom-control-surface.md §2.3). How those changes reach us is pluggable:
  * - `osc-subscription`: the surface holds the single OSC Subscription (`/*S`). Exclusive with the Wing module.
- * - `native`: a native TCP connection on port 2222, which gets console changes without a subscription. Experimental.
+ * - `native`: a native TCP connection on port 2222, which gets console changes without a subscription.
  */
 export interface ControlEventSource extends EventEmitter<ControlEventSourceEvents> {
 	readonly kind: ControlEventSourceKind

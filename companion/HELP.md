@@ -472,10 +472,10 @@ fit the other:
 
 Choose with **Receive presses via** (under **Show advanced settings**).
 
-- **OSC Subscription (exclusive)**: reliable. The WING allows only one OSC subscriber, so **disable the
+- **Native TCP** (the default): uses the WING's native protocol (port 2222) and works alongside the Behringer
+  Wing module connection to the same console.
+- **OSC Subscription (exclusive)**: a fallback. The WING allows only one OSC subscriber, so **disable the
   Behringer Wing module's connection to the same console**, or both will miss events.
-- **Native TCP (experimental)**: uses the WING's native protocol (port 2222) and can run alongside the Wing
-  module. It is not yet verified on a real console.
 
 ## Known limits
 

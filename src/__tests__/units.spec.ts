@@ -791,6 +791,23 @@ describe("Companion's last page, 99", () => {
 	})
 })
 
+describe('how presses are received', () => {
+	it('uses native TCP for a new connection', () => {
+		expect(parseConnectionConfig(defaultConnectionOptions()).eventSource).toBe('native')
+		expect(parseConnectionConfig({}).eventSource).toBe('native')
+	})
+
+	it('keeps the OSC Subscription for a connection that chose it', () => {
+		expect(parseConnectionConfig({ eventSource: 'osc-subscription' }).eventSource).toBe('osc-subscription')
+	})
+
+	it('offers the OSC Subscription only under the advanced settings', () => {
+		const field = CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'eventSource')
+		expect(field).toMatchObject({ isVisibleExpression: expect.stringContaining('showAdvanced') })
+		expect(field && 'choices' in field ? field.choices.map((c) => c.id) : []).toEqual(['native', 'osc-subscription'])
+	})
+})
+
 describe('toWingColor', () => {
 	const PICKER: Array<[number, string]> = [
 		[1, '#F2B84A'],
@@ -1251,7 +1268,7 @@ describe('parseConnectionConfig', () => {
 		expect(parseConnectionConfig({ address: ' 10.0.0.2 ', midiChannel: 40, eventSource: 'nope' })).toMatchObject({
 			address: '10.0.0.2',
 			midiChannel: 16,
-			eventSource: 'osc-subscription',
+			eventSource: 'native',
 			oscPort: 2223,
 			restoreOnClose: true,
 		})

@@ -17,7 +17,7 @@ Only a person runs this session. Agents do not connect to the console.
 2. **Companion 5.1 or later.** Set the log level to **debug**. The plugin writes these log lines:
    - `down <path>` and `up <path>` for each press and release it decodes (`#onValue` in `src/console.ts`).
    - `The console shows <view>` when the view on the console changes (`readActiveViewNow` in `src/console.ts`).
-   - `Starting EXPERIMENTAL native event source …` and `Resolved <path> to <id>` from the native source
+   - `Starting native event source` and `Resolved <path> to <id>` (debug level) from the native source
      (`src/events/native/index.ts`).
 3. **An OSC tool** that can send a Get (an address with no arguments) to UDP 2223 and show the reply, for
    example `tools/wing-probe.mjs` in the `companion-module-behringer-wing` repo. In this runbook, "Get `X`" means:
@@ -67,7 +67,7 @@ Only a person runs this session. Agents do not connect to the console.
 | C9    | `OSC Subscription (exclusive)` | disabled                         |
 | C5    | `OSC Subscription (exclusive)` | disabled                         |
 | C13   | `OSC Subscription (exclusive)` | disabled                         |
-| C2/Q1 | `Native TCP (experimental)`    | enabled, connected to the WING   |
+| C2/Q1 | `Native TCP`                   | enabled, connected to the WING   |
 
 Do C1, C3, C9, C5 and C13 first. Do C2 last, because it needs a different setup.
 
@@ -223,10 +223,10 @@ If the result is different:
 Setup: enable the Behringer Wing module connection to `192.168.1.10`, and check that it is connected. Move a fader
 on the console and check that the Wing module shows the new value: this shows that the module holds the `/*S`
 subscription. In the
-surface connection, set **Receive presses via** to `Native TCP (experimental)`. Keep **Native port** at
+surface connection, set **Receive presses via** to `Native TCP`. Keep **Native port** at
 `2222`.
 
-1. Check the log for `Starting EXPERIMENTAL native event source`, `Connected`, and `Resolved
+1. Check the log for `Starting native event source`, `Connected`, and (at debug level) `Resolved
 /$ctl/user/U1/1/bu/val to …`.
 2. Press and release the button that shows `U1/1`. Write down the `down` / `up` log lines.
 3. Do step 2 again two more times.
@@ -255,18 +255,18 @@ If the result is different:
 
 ## Results
 
-| Check      | Result (pass / differs / not done) | What you saw                                       | Follow-up area if it differs                                                            |
-| ---------- | ---------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| C1         |                                    |                                                    | `parseValPath` (`src/wing/banks.ts`), `src/events/decoder.ts`, HELP "Receiving presses" |
-| C1 ×3      |                                    | `val` after presses 1/2/3:                         | `src/claims.ts` (`#applyMode`), `#onValue` in `src/console.ts`, HELP "Known limits"     |
-| C3 U       |                                    | paths for left top, right top, left 2nd, left 3rd: | `compactPhysicalPosition` (`src/wing/compact.ts`), HELP "The grid"                      |
-| C3 D       |                                    |                                                    | `COMPACT_VIEWS`, `compactViewForMode` (`src/wing/banks.ts`), HELP "Setup"               |
-| C3 MM      |                                    |                                                    | `COMPACT_VIEWS`, `compactViewForMode` (`src/wing/banks.ts`), HELP "Setup"               |
-| C3 `dcacc` |                                    | value, and effect:                                 | `readActiveViewNow` (`src/console.ts`), `src/config.ts`, HELP "Setup"                   |
-| C2/Q1      |                                    |                                                    | `src/events/native/`, `eventSource` in `src/config.ts`, HELP "Receiving presses"        |
-| C9         |                                    |                                                    | `readActiveViewNow`, `#writeColumn` (`src/console.ts`)                                  |
-| C5         |                                    | colour per `col` 1..18:                            | `PALETTE` (`src/wing/palette.ts`), HELP "Known limits"                                  |
-| C13        |                                    | LCD and Get for `◀ ▶ ← → « » ä é < >`:             | `pageButtonDisplay`, `toWingName` (`src/wing/display.ts`), HELP "Known limits"          |
+| Check      | Result (pass / differs / not done)       | What you saw                                                                                                                                                                            | Follow-up area if it differs                                                            |
+| ---------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| C1         |                                          |                                                                                                                                                                                         | `parseValPath` (`src/wing/banks.ts`), `src/events/decoder.ts`, HELP "Receiving presses" |
+| C1 ×3      |                                          | `val` after presses 1/2/3:                                                                                                                                                              | `src/claims.ts` (`#applyMode`), `#onValue` in `src/console.ts`, HELP "Known limits"     |
+| C3 U       |                                          | paths for left top, right top, left 2nd, left 3rd:                                                                                                                                      | `compactPhysicalPosition` (`src/wing/compact.ts`), HELP "The grid"                      |
+| C3 D       |                                          |                                                                                                                                                                                         | `COMPACT_VIEWS`, `compactViewForMode` (`src/wing/banks.ts`), HELP "Setup"               |
+| C3 MM      |                                          |                                                                                                                                                                                         | `COMPACT_VIEWS`, `compactViewForMode` (`src/wing/banks.ts`), HELP "Setup"               |
+| C3 `dcacc` |                                          | value, and effect:                                                                                                                                                                      | `readActiveViewNow` (`src/console.ts`), `src/config.ts`, HELP "Setup"                   |
+| C2/Q1      | pass (2026-12-07, WING Compact FW 3.1.1) | Wing module connected: native connected at once, presses fired, still up after 1 min idle, Wing module kept following the faders. No `Resolved …` line in the log excerpt (debug level) | `src/events/native/`, `eventSource` in `src/config.ts`, HELP "Receiving presses"        |
+| C9         |                                          |                                                                                                                                                                                         | `readActiveViewNow`, `#writeColumn` (`src/console.ts`)                                  |
+| C5         |                                          | colour per `col` 1..18:                                                                                                                                                                 | `PALETTE` (`src/wing/palette.ts`), HELP "Known limits"                                  |
+| C13        |                                          | LCD and Get for `◀ ▶ ← → « » ä é < >`:                                                                                                                                                  | `pageButtonDisplay`, `toWingName` (`src/wing/display.ts`), HELP "Known limits"          |
 
 Also write down: the date, the build you tested (`.tgz` version or commit), the Companion version and the console
 firmware.
