@@ -44,6 +44,9 @@ const LIVE_SETTINGS: ReadonlyArray<keyof ConnectionConfig> = [
 	'compactHoldPages',
 ]
 
+// The WING shows an empty name as its own `CC…` label; a space shows blank and is kept as written
+const BLANK_NAME = ' '
+
 /** Full and Rack: the selected user layer. A Get answers the ascii 1..16 (WRP p.72 fn 66). */
 export const LAYER_SELECT_PATH = '/$ctl/user/sel'
 /** Compact: the mode of the 16 buttons, USER/DCA/MAIN/BUS (WRP p.64). */
@@ -774,7 +777,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 				const name =
 					warningName !== undefined && warning?.has(part)
 						? warningName
-						: toWingName(this.#display.get(partPath(bank, column, part))?.text)
+						: toWingName(this.#display.get(partPath(bank, column, part))?.text) || BLANK_NAME
 				const unkept = written.unkeptNames?.[part]
 				const kept = unkept?.asked === name ? unkept.kept : name
 				if (options.force || written.names[part] !== kept) {

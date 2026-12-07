@@ -64,6 +64,15 @@ export class FakeWing {
 		return this.received.filter((m) => m.address === path && m.args.length > 0).map((m) => String(m.args[0].value))
 	}
 
+	/**
+	 * The label a part (`/$ctl/user/U1/1/bu`) shows: the WING shows an empty name as its own default label, and a
+	 * name of spaces as blank.
+	 */
+	shownName(partPath: string): string {
+		const name = this.values.get(`${partPath}/name`) ?? ''
+		return name === '' ? (this.values.get(`${partPath}/$fname`) ?? defaultName(partPath)) : name.trim()
+	}
+
 	consoleSet(path: string, value: number | string): void {
 		this.values.set(path, String(value))
 		this.onChange?.(path, String(value), 'console')
@@ -121,6 +130,15 @@ export class FakeWing {
 		const data = osc.writePacket(msg, { metadata: true })
 		this.#socket?.send(data, to.port, to.address)
 	}
+}
+
+/**
+ * An approximation of the WING's default label for a custom control (`CC U1.1`): the real Compact shows `CC…`, but
+ * its exact form is unverified.
+ */
+export function defaultName(partPath: string): string {
+	const [bank, column] = partPath.split('/').slice(-3, -1)
+	return `CC ${bank}.${column}`
 }
 
 /** In the console's shape: `,sfi` for an int, `,sff` for a float, `,s` for text, with the ascii text first. */
