@@ -467,6 +467,9 @@ fit the other:
   taken over, else that of the lower button, else that of the encoder. When none of them is taken over, the
   column keeps its own colour and LED. Black turns the LED off and the column light grey (WING colour
   18), which looks neutral on the display.
+- A column's LED lights while the button that gives its colour is pressed, or when that button's background
+  colour is not black. A black button that is not pressed has its LED off. To light the LED from a feedback,
+  leave the button's background black and let the feedback set a colour.
 
 ## Receiving presses
 

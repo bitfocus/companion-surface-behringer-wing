@@ -188,7 +188,8 @@ export class WingSurface implements SurfaceInstance {
 
 	async draw(signal: AbortSignal, props: SurfaceDrawProps): Promise<void> {
 		if (signal.aborted) return
-		const display = { text: props.text, color: props.color }
+		// Only `true`: `led: false` would override the colour's own LED
+		const display: PartDisplay = { text: props.text, color: props.color, ...(props.pressed && { led: true }) }
 		let page = this.#drawn.get(props.pageNumber)
 		if (!page) this.#drawn.set(props.pageNumber, (page = new Map()))
 		page.set(props.controlId, display)
