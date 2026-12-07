@@ -1,6 +1,6 @@
 import type { ViewControl } from './grid.js'
-import { COLUMN_COUNT, type ControlPart } from './wing/banks.js'
-import type { PartDisplay } from './wing/display.js'
+import { COLUMN_COUNT, MAX_NAME_LENGTH, type ControlPart } from './wing/banks.js'
+import { toWingName, type PartDisplay } from './wing/display.js'
 import { compactReadingOrder, type CompactPageButtons } from './wing/compact.js'
 
 export interface MenuButton extends ViewControl {
@@ -14,6 +14,12 @@ const MENU_COLOR = '#ffffff'
 /** LED off. On the WING both colours show as the same light grey */
 const FREE_COLOR = '#000000'
 
+/**
+ * `inverted`: the current set's label is inverted and every LED is off, as a WING column has one LED for both its
+ * buttons, which would light the set above or below it too.
+ */
+export type CurrentSetMark = 'led' | 'inverted'
+
 const sameColumn = (a: ViewControl, b: ViewControl | undefined) => a.bankIndex === b?.bankIndex && a.column === b.column
 const sameControl = (a: ViewControl, b: ViewControl) => sameColumn(a, b) && a.part === b.part
 
@@ -24,10 +30,12 @@ const sameControl = (a: ViewControl, b: ViewControl) => sameColumn(a, b) && a.pa
 export class SetMenu {
 	readonly #slots: readonly ViewControl[]
 	readonly #blank: readonly ViewControl[]
+	readonly #mark: CurrentSetMark
 
-	constructor(slots: readonly ViewControl[], blank: readonly ViewControl[] = []) {
+	constructor(slots: readonly ViewControl[], blank: readonly ViewControl[] = [], mark: CurrentSetMark = 'led') {
 		this.#slots = slots
 		this.#blank = blank
+		this.#mark = mark
 	}
 
 	get capacity(): number {
@@ -35,8 +43,13 @@ export class SetMenu {
 	}
 
 	buttons(setNames: readonly string[], current: number): MenuButton[] {
-		// A WING column has one LED for both its buttons
-		const lit = (slot: ViewControl) => current < setNames.length && sameColumn(slot, this.#slots[current])
+		const lit = (slot: ViewControl) =>
+			this.#mark === 'led' && current < setNames.length && sameColumn(slot, this.#slots[current])
+		// The WING's `|` name prefix inverts the label
+		const label = (set: number) =>
+			this.#mark === 'inverted' && set === current
+				? `|${toWingName(setNames[set], MAX_NAME_LENGTH - 1)}`
+				: setNames[set]
 		const free = (slot: ViewControl): MenuButton => ({
 			...slot,
 			set: undefined,
@@ -45,7 +58,7 @@ export class SetMenu {
 		return [
 			...this.#slots.map((slot, set) =>
 				set < setNames.length
-					? { ...slot, set, display: { text: setNames[set], color: MENU_COLOR, led: lit(slot) } }
+					? { ...slot, set, display: { text: label(set), color: MENU_COLOR, led: lit(slot) } }
 					: free(slot),
 			),
 			...this.#blank.map(free),
@@ -67,5 +80,5 @@ export function compactSetMenu(pageButtons: CompactPageButtons): SetMenu {
 export function layerSetMenu(): SetMenu {
 	const row = (part: ControlPart) =>
 		Array.from({ length: COLUMN_COUNT }, (_, i): ViewControl => ({ bankIndex: 0, column: i + 1, part }))
-	return new SetMenu([...row('bu'), ...row('bd')], row('enc'))
+	return new SetMenu([...row('bu'), ...row('bd')], row('enc'), 'inverted')
 }

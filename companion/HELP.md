@@ -120,8 +120,9 @@ page**, without sets).
 
 - **The set menu:** selecting the Home layer on the WING shows a menu the plugin draws on the layer itself; no
   Companion page is involved. It shows one button per set, the 4 upper buttons first, then the 4 lower ones,
-  labelled with the set's name or `SET n`, in light grey. The WING has one light per column, so the column of
-  the current set is lit. One press enters that set at its first page and selects the first chosen layer.
+  labelled with the set's name or `SET n`, in light grey. All lights on the menu are off, because the WING
+  has one light per column, which would also light the set above or below. The current set's label is shown
+  inverted instead; when the current set changes, its old label goes back to normal. One press enters that set at its first page and selects the first chosen layer.
   Selecting any other layer leaves the menu.
 - Everything else on the Home layer is blank: the spare buttons and the 4 encoders have no label, neutral grey
   and no light, and presses and turns on them do nothing. The menu writes its labels and grey even with **Write
@@ -137,7 +138,7 @@ page**, without sets).
 - **Sets** without a **Home layer** warn that there is no set menu; Companion jumps to set pages still work.
 
 Example: layers `1-3`, Sets `Opener 21-23, Headliner 31-33`, Home layer `16`. Selecting layer 16 shows `Opener`
-(lit) and `Headliner` on the upper buttons; pressing `Headliner` selects layer 1 and the surface shows page 31.
+(inverted) and `Headliner` on the upper buttons; pressing `Headliner` selects layer 1 and the surface shows page 31.
 
 ### Pages on the WING Compact
 
