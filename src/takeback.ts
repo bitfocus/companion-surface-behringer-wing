@@ -151,10 +151,13 @@ export class TakeBacks {
 		return true
 	}
 
-	/** A fallback for change events that did not come. */
-	async checkAll(): Promise<void> {
+	/**
+	 * A fallback for change events that did not come. `afterDrop`: the first check after a reconnect, when a warning's
+	 * blink may have been cut off with the LED on.
+	 */
+	async checkAll(afterDrop = false): Promise<void> {
 		const columns = new Map((this.#host.claims()?.taken ?? []).map((c) => [columnPath(c.bank, c.column), c]))
-		await Promise.all([...columns.values()].map(async (c) => this.#checkColumn(c.bank, c.column, 'check')))
+		await Promise.all([...columns.values()].map(async (c) => this.#checkColumn(c.bank, c.column, 'check', afterDrop)))
 	}
 
 	warningParts(bank: Bank, column: number): ReadonlySet<ControlPart> | undefined {
@@ -312,7 +315,7 @@ export class TakeBacks {
 	 * event checks it again. The WING reports changes on the same socket and address as it answers a Get, so a
 	 * value we set a moment ago may be a late report of that Set: such a value is read once more before it counts.
 	 */
-	async #checkColumn(bank: Bank, column: number, foundBy: TakeBack['foundBy']): Promise<void> {
+	async #checkColumn(bank: Bank, column: number, foundBy: TakeBack['foundBy'], afterDrop = false): Promise<void> {
 		const host = this.#host
 		const claims = host.claims()
 		if (!claims || !host.client.isConnected) return
@@ -353,9 +356,9 @@ export class TakeBacks {
 		}
 
 		for (const [setting, value] of found) {
-			// A lost mode takes ch, cc and val with it, which only a take-back writes again; the LED has two values,
-			// both ours while it blinks
-			if (setting === 'led' || isModeSetting(setting)) continue
+			// A lost mode takes ch, cc and val with it, which only a take-back writes again. The LED has two values,
+			// both ours once it blinked, so only a drop shows that an earlier one is a lost Set
+			if (isModeSetting(setting) || (setting === 'led' && !afterDrop)) continue
 			const settingPath = `${path}/${setting}`
 			const ours = host.client.ownValues(settingPath).slice(0, -1)
 			if (!ours.some((earlier) => sameValue(setting, value, earlier))) continue

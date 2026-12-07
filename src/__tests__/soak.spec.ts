@@ -1543,4 +1543,44 @@ describe('soak findings', () => {
 		])
 		expect(messages(violations)).toEqual([])
 	})
+
+	it("F16: a drop that leaves the take-back warning's LED on: the check writes Companion's LED again and keeps the original", async () => {
+		fakeTime()
+		// Black: Companion's LED is off, so the blink's last LED on is not Companion's
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: '#000000' } } },
+			{ wing: { '/$ctl/user/sel': '1', '/$ctl/user/1/1/led': '0' } },
+		)
+		const { violations } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'recall', bank: '1', values: { '/$ctl/user/1/1/bu/mode': 'TAP' } },
+			{ t: 'wait', ms: 100 },
+			{ t: 'link', up: false },
+			{ t: 'wait', ms: 12000 },
+			{ t: 'link', up: true },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
+
+	it("F16: an engineer's LED change during a drop, with no warning before it, is kept as the original", async () => {
+		fakeTime()
+		const s = scenarioOf(
+			'full',
+			{ layers: '1', startPage: 1 },
+			{ 1: { 'bu-1': { text: 'Go', color: '#000000' } } },
+			{ wing: { '/$ctl/user/sel': '1', '/$ctl/user/1/1/led': '0' } },
+		)
+		const { violations } = await run(s, [
+			{ t: 'settle' },
+			{ t: 'link', up: false },
+			{ t: 'engineer', path: '/$ctl/user/1/1/led', value: '1' },
+			{ t: 'wait', ms: 12000 },
+			{ t: 'link', up: true },
+			{ t: 'settle' },
+		])
+		expect(messages(violations)).toEqual([])
+	})
 })
