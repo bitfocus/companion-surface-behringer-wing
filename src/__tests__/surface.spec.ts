@@ -21,7 +21,7 @@ function fakeContext() {
 	const context = {
 		isLocked: false,
 		capabilities: { supportsNonSquareButtons: undefined, supportsLeds: undefined },
-		disconnect: () => calls.push('disconnect'),
+		disconnect: (error: Error) => calls.push(`disconnect ${error.message}`),
 		keyDownById: (id: string) => calls.push(`down ${id}`),
 		keyUpById: (id: string) => calls.push(`up ${id}`),
 		keyDownUpById: (id: string) => calls.push(`tap ${id}`),
@@ -143,6 +143,19 @@ describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21
 	const written = (prefix: string, suffix = '') =>
 		wing.received.some((m) => m.address.startsWith(prefix) && m.address.endsWith(suffix) && m.args.length > 0)
 	const modeSets = () => wing.received.filter((m) => m.address.endsWith('/mode') && m.args.length > 0).length
+
+	it('closes with a stop, not a lost console, when the connection is stopped', async () => {
+		const companion = new FakeCompanion(5, pages)
+		const calls = await open(companion)
+		const logged: string[] = []
+		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
+			if (level === 'error' || message.includes('stopped responding')) logged.push(message)
+		}
+		await console_.stop()
+		expect(logged).toEqual([])
+		const closes = calls.filter((call) => call.startsWith('disconnect'))
+		expect(closes).toEqual(['disconnect The connection was stopped'])
+	})
 
 	it("visits every layer's page once at start, then ends on the shown layer's page", async () => {
 		const companion = new FakeCompanion(5, pages)
@@ -576,6 +589,7 @@ describe('WingSurface on a fake full WING whose Layers "1000" left only the Home
 			const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 11000)
 			await waitFor(() => lost, 8000)
 			now.mockRestore()
+			expect(companion.calls).toContain('disconnect The WING stopped responding')
 			await surface.close()
 			// The console kept what it showed through the drop
 			again = new FakeWing('ngc-full', { ...Object.fromEntries(wing.values), '/$ctl/user/sel': '16' })

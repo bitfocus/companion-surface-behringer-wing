@@ -1632,3 +1632,53 @@ describe('WingConsole on a fake Compact: restores a button that was in MIDI CC m
 		expect(wing.ledLit(B1)).toBe(true)
 	})
 })
+
+describe('WingConsole on a fake Compact: logs how many controls it claimed', () => {
+	const global_ = globalThis as { SURFACE_LOGGER?: unknown }
+	const claimedLogs: string[] = []
+	let wing: FakeWing
+	let console_: WingConsole
+
+	async function connect(values: Record<string, string>, compactWingPage: boolean): Promise<void> {
+		claimedLogs.length = 0
+		global_.SURFACE_LOGGER = (_source: string, _level: string, message: string) => {
+			if (message.startsWith('Claimed')) claimedLogs.push(message)
+		}
+		wing = new FakeWing('wing-compact', { ...values, '/$ctl/cfg/cscmode': 'USER' })
+		await wing.start()
+		let ready = false
+		console_ = new WingConsole(
+			{
+				...DEFAULT_CONNECTION_CONFIG,
+				model: 'compact',
+				address: '127.0.0.1',
+				oscPort: wing.port,
+				views: ['U'],
+				compactWingPage,
+			},
+			(_config, client) => new OscSubscriptionSource(client),
+		)
+		console_.on('ready', () => (ready = true))
+		console_.start()
+		await waitFor(() => ready, 8000)
+	}
+
+	afterEach(async () => {
+		await console_.stop()
+		wing.stop()
+		delete global_.SURFACE_LOGGER
+	})
+
+	it('counts only the controls it took over, not those whose mode could not be read', async () => {
+		const values = { ...compactBankValues('U1'), ...compactBankValues('U2') }
+		delete values['/$ctl/user/U1/1/bu/mode']
+		await connect(values, false)
+		expect(claimedLogs).toEqual(['Claimed 7 controls on MIDI channel 16'])
+	}, 15000)
+
+	it('logs no count at connect on the WING page, where nothing is taken over yet', async () => {
+		await connect(compactBankValues('U1'), true)
+		await new Promise((r) => setTimeout(r, 100))
+		expect(claimedLogs).toEqual([])
+	})
+})

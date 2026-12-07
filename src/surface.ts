@@ -119,7 +119,11 @@ export class WingSurface implements SurfaceInstance {
 
 	async init(): Promise<void> {
 		const detachInput = this.#console.attach({ onInput: (input) => this.#onInput(input) })
-		const onLost = () => this.#context.disconnect(new Error('The WING stopped responding'))
+		// The host logs any disconnect as a surface error, so a deliberate stop names itself rather than a lost console
+		const onLost = () =>
+			this.#context.disconnect(
+				new Error(this.#console.stopped ? 'The connection was stopped' : 'The WING stopped responding'),
+			)
 		const onView = (index: number | null) => this.#onViewChanged(index)
 		const onConfig = () => {
 			const sets = JSON.stringify(this.#console.config.sets)
