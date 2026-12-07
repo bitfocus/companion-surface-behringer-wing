@@ -754,7 +754,7 @@ export async function run(
 					if (!id) continue
 					const want = toWingName(host.button(host.page, id).text)
 					// On the set menu, its buttons show the sets instead
-					if (name !== want && name === menuLabel(c, bank.id, bankIndex, column, part)) continue
+					if (name !== want && menuLabels(c, bank.id, bankIndex, column, part).includes(name ?? '')) continue
 					if (name !== want)
 						fail(
 							`label-mismatch`,
@@ -933,13 +933,17 @@ function consoleValue(path: string, value: string): string | number {
 	return /\/(col|led)$/.test(path) ? Number(value) : value
 }
 
-function menuLabel(c: ConnectionConfig, bankId: string, bankIndex: number, column: number, part: ControlPart) {
+/** With any set current, as the WING and Rack menu inverts the current set's label */
+function menuLabels(c: ConnectionConfig, bankId: string, bankIndex: number, column: number, part: ControlPart) {
 	const onMenu = c.model === 'compact' ? bankId.startsWith('U') : bankId === c.homeLayer
-	if (!hasSetMenu(c) || !onMenu) return undefined
-	const button = setMenuOf(c)
-		.buttons(setNames(c), 0)
-		.find((b) => b.bankIndex === bankIndex && b.column === column && b.part === part)
-	return button && toWingName(button.display.text)
+	if (!hasSetMenu(c) || !onMenu) return []
+	const names = setNames(c)
+	return names.flatMap((_, current) => {
+		const button = setMenuOf(c)
+			.buttons(names, current)
+			.find((b) => b.bankIndex === bankIndex && b.column === column && b.part === part)
+		return button ? [toWingName(button.display.text)] : []
+	})
 }
 
 function pageFits(c: ConnectionConfig, console_: WingConsole, page: number): boolean {

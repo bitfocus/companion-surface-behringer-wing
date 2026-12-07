@@ -465,7 +465,7 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-25 and 31-33,
 		wing.consoleSet('/$ctl/user/sel', 8)
 		await settle()
 		expect(companion.page).toBe(21)
-		expect(wing.values.get(HOME_NAME)).toBe('SET 1')
+		expect(wing.values.get(HOME_NAME)).toBe('|SET 1')
 		expect(wing.setsTo(HOME_NAME)).not.toContain('Home')
 		wing.consoleSet('/$ctl/user/sel', 3)
 		await waitFor(() => companion.page === 23)
@@ -1727,13 +1727,12 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 		wing.stop()
 	})
 
-	it('at start on the Home layer, shows the menu: upper row then lower row, the current set lit, all else blank', async () => {
+	it('at start on the Home layer, shows the menu: upper row then lower row, the current set inverted, LEDs off, all else blank', async () => {
 		await start('8', { sets: '21-23, Headliner 31-33, 41, 42, 43, 44' })
-		await waitFor(() => value('8/1/bu/name') === 'SET 1' && value('8/1/bd/name') === 'SET 5')
-		expect([1, 2, 3, 4].map((c) => value(`8/${c}/bu/name`))).toEqual(['SET 1', 'Headliner', 'SET 3', 'SET 4'])
+		await waitFor(() => value('8/1/bu/name') === '|SET 1' && value('8/1/bd/name') === 'SET 5')
+		expect([1, 2, 3, 4].map((c) => value(`8/${c}/bu/name`))).toEqual(['|SET 1', 'Headliner', 'SET 3', 'SET 4'])
 		expect([1, 2, 3, 4].map((c) => value(`8/${c}/bd/name`))).toEqual(['SET 5', 'SET 6', '', ''])
-		expect(value('8/1/led')).toBe('1')
-		expect(value('8/2/led')).toBe('0')
+		for (const column of [1, 2, 3, 4]) expect(value(`8/${column}/led`)).toBe('0')
 		expect(value('8/1/col')).toBe('18')
 		for (const column of [3, 4]) expect(value(`8/${column}/bd/mode`)).toBe('MIDICCP')
 		await settle()
@@ -1745,8 +1744,8 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 		await waitFor(() => companion.page === 22 && value('2/1/bu/name') === 'P22')
 		await settle()
 		expect(companion.pagesDrawn.filter((page) => page === 21)).toHaveLength(1)
-		expect(wing.setsTo('/$ctl/user/8/1/bu/name').filter((name) => name !== 'SET 1')).toEqual([])
-		expect(value('8/1/bu/name')).toBe('SET 1')
+		expect(wing.setsTo('/$ctl/user/8/1/bu/name').filter((name) => name !== '|SET 1')).toEqual([])
+		expect(value('8/1/bu/name')).toBe('|SET 1')
 	}, 10000)
 
 	async function onMenu(extra: Record<string, unknown> = {}) {
@@ -1761,19 +1760,19 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 		await waitFor(() => value('sel') === '1' && companion.page === 31)
 		await waitFor(() => value('1/1/bu/name') === 'P31')
 		expect(presses()).toEqual([])
-		expect(value('8/2/bu/name')).toBe('Headliner')
 		wing.consoleSet('/$ctl/user/sel', 8)
-		await waitFor(() => value('8/2/led') === '1' && value('8/1/led') === '0')
+		await waitFor(() => value('8/2/bu/name') === '|Headliner' && value('8/1/bu/name') === 'SET 1')
+		expect(value('8/2/led')).toBe('0')
 	}, 15000)
 
-	it('a set on a lower button lights its column, as the WING has one LED per column', async () => {
+	it('a set on a lower button is marked by its inverted label, with every LED off, as the WING has one LED per column', async () => {
 		await onMenu({ sets: '21-23, Headliner 31-33, 41, 42, 43, 44' })
 		tap('8/1/bd')
 		await waitFor(() => value('sel') === '1' && companion.page === 43)
 		wing.consoleSet('/$ctl/user/sel', 8)
-		await waitFor(() => value('8/1/led') === '1')
-		expect(value('8/2/led')).toBe('0')
+		await waitFor(() => value('8/1/bd/name') === '|SET 5')
 		expect(value('8/1/bu/name')).toBe('SET 1')
+		for (const column of [1, 2, 3, 4]) expect(value(`8/${column}/led`)).toBe('0')
 	}, 15000)
 
 	it('free buttons and the encoders are blank, and their presses and turns are ignored', async () => {
@@ -1798,12 +1797,13 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 		await waitFor(() => companion.page === 21)
 		await settle()
 		expect(value('sel')).toBe('8')
-		expect(value('8/1/bu/name')).toBe('SET 1')
+		expect(value('8/1/bu/name')).toBe('|SET 1')
 		await companionGoesTo(32)
 		await waitFor(() => value('sel') === '2' && value('2/1/bu/name') === 'P32')
 		await settle()
 		expect(companion.page).toBe(32)
-		expect(value('8/2/led')).toBe('1')
+		expect(value('8/2/bu/name')).toBe('|Headliner')
+		expect(value('8/1/bu/name')).toBe('SET 1')
 	}, 15000)
 
 	it('gives every borrowed control back on close, encoders included, even without restoring', async () => {
