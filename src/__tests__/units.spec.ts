@@ -49,24 +49,20 @@ describe('parseInfoReply', () => {
 })
 
 describe('banks', () => {
-	it('gives the Compact 9 one-row banks and the full console 16 three-row layers', () => {
+	it('gives the Compact its 4 one-row User banks and the full console 16 three-row layers', () => {
 		const compact = banksForModel('compact')
-		expect(compact.map((b) => b.id)).toEqual(['U1', 'U2', 'U3', 'U4', 'MM', 'D1', 'D2', 'D3', 'D4'])
+		expect(compact.map((b) => b.id)).toEqual(['U1', 'U2', 'U3', 'U4'])
 		expect(compact[0].parts).toEqual(['bu'])
 		const full = banksForModel('full')
 		expect(full).toHaveLength(16)
 		expect(full[0]).toMatchObject({ id: '1', path: '/$ctl/user/1', parts: ['enc', 'bu', 'bd'] })
 	})
 
-	it('groups Compact banks into views by mode', () => {
+	it('gives the Compact one view, User mode, and no view in any other mode', () => {
 		const views = viewsForModel('compact')
-		expect(views.map((v) => [v.id, v.banks.map((b) => b.id)])).toEqual([
-			['U', ['U1', 'U2', 'U3', 'U4']],
-			['D', ['D1', 'D2', 'D3', 'D4']],
-			['MM', ['MM']],
-		])
-		expect(compactViewForMode('dca')).toBe('D')
-		expect(compactViewForMode('BUS')).toBeNull()
+		expect(views.map((v) => [v.id, v.banks.map((b) => b.id)])).toEqual([['U', ['U1', 'U2', 'U3', 'U4']]])
+		expect(compactViewForMode('user')).toBe('U')
+		for (const mode of ['DCA', 'MAIN', 'BUS']) expect(compactViewForMode(mode)).toBeNull()
 		expect(viewsForModel('rack')[15]).toMatchObject({ id: '16', label: 'Layer 16' })
 	})
 
@@ -442,8 +438,8 @@ describe('PageFollower', () => {
 		})
 	})
 
-	describe('Compact modes with their own page ranges', () => {
-		// User: pages 1-3, DCA: pages 10 onwards (no limit), Main/Matrix: page 5 only
+	describe('views with their own page ranges', () => {
+		// View 0: pages 1-3, view 1: pages 10 onwards (no limit), view 2: page 5 only
 		const ranges: PageRange[] = [
 			{ first: 1, last: 3 },
 			{ first: 10, last: null },
@@ -463,20 +459,20 @@ describe('PageFollower', () => {
 			expect(follower.isCurrent(2)).toBe(true)
 
 			steps.length = 0
-			follower.onViewChanged(1) // DCA: its first page
+			follower.onViewChanged(1) // view 1: its first page
 			expect(landed(2)).toBe(10)
 			advance(2000)
 			follower.onDraw(10)
-			follower.onDraw(14) // a jump, still inside the open DCA range
+			follower.onDraw(14) // a jump, still inside the open range of view 1
 			expect(follower.targetPage).toBe(14)
 
 			steps.length = 0
-			follower.onViewChanged(0) // back to User: page 2, where it was left
+			follower.onViewChanged(0) // back to view 0: page 2, where it was left
 			expect(landed(14)).toBe(2)
 			advance(2000)
 			follower.onDraw(2)
 			steps.length = 0
-			follower.onViewChanged(1) // and DCA: page 14
+			follower.onViewChanged(1) // and view 1: page 14
 			expect(landed(2)).toBe(14)
 		})
 
@@ -759,7 +755,7 @@ describe("Companion's last page, 99", () => {
 	})
 
 	it('caps the page settings at 99', () => {
-		for (const id of ['startPage', 'compactUserFirstPage', 'compactUserLastPage', 'compactDcaFirstPage']) {
+		for (const id of ['startPage', 'compactUserFirstPage', 'compactUserLastPage']) {
 			expect(
 				CONNECTION_CONFIG_FIELDS.find((f) => f.id === id),
 				id,
@@ -777,7 +773,7 @@ describe("Companion's last page, 99", () => {
 
 	it('reads a stored page setting past 99 as page 99, and says so', () => {
 		const config = parseConnectionConfig({ model: 'compact', compactUserFirstPage: 150, compactUserLastPage: 200 })
-		expect(config.compactPages.U).toEqual({ first: 99, last: 99 })
+		expect(config.compactUserPages).toEqual({ first: 99, last: 99 })
 		expect(setupProblems(config)).toEqual([
 			'"User mode First page" 150 is past page 99, Companion\'s last page, so page 99 is used.',
 			'"User mode Last page" 200 is past page 99, Companion\'s last page, so page 99 is used.',
@@ -1290,7 +1286,7 @@ describe('parseConnectionConfig', () => {
 			startPage: 11,
 			midiChannel: 2,
 			compactHoldPages: 3,
-			compactPages: { U: { first: 11, last: 15 } },
+			compactUserPages: { first: 11, last: 15 },
 		})
 	})
 
@@ -1320,17 +1316,30 @@ describe('parseConnectionConfig', () => {
 		expect(parseConnectionConfig({ layers: '2', layer9: true, compactUser: true }).views).toEqual(['2'])
 	})
 
-	it('takes the ticked views of a Compact in the order User, DCA, Main/Matrix', () => {
-		const raw = { model: 'compact', compactMain: true, compactUser: true, layer1: true }
-		expect(parseConnectionConfig(raw).views).toEqual(['U', 'MM'])
-		expect(parseConnectionConfig({ ...raw, compactDca: true }).views).toEqual(['U', 'D', 'MM'])
+	it('always uses User mode on a Compact, and ignores a typed layer list there', () => {
+		expect(parseConnectionConfig({ model: 'compact' }).views).toEqual(['U'])
+		expect(parseConnectionConfig({ model: 'compact', layers: '1-4' }).views).toEqual(['U'])
+		expect(parseConnectionConfig({ model: 'compact', layers: '1-4, abc' }).ignoredLayers).toEqual([])
 	})
 
-	it('uses User mode on a Compact unless it is unticked, and ignores a typed layer list there', () => {
-		expect(parseConnectionConfig({ model: 'compact' }).views).toEqual(['U'])
-		expect(parseConnectionConfig({ model: 'compact', compactUser: false }).views).toEqual([])
-		expect(parseConnectionConfig({ model: 'compact', compactUser: false, layers: '1-4' }).views).toEqual([])
-		expect(parseConnectionConfig({ model: 'compact', layers: '1-4, abc' }).ignoredLayers).toEqual([])
+	it('loads a Compact connection saved with User mode unticked and DCA and Main/Matrix ticked as User mode only', () => {
+		const config = parseConnectionConfig({
+			model: 'compact',
+			compactUser: false,
+			compactUserFirstPage: 4,
+			compactUserLastPage: 6,
+			compactDca: true,
+			compactDcaFirstPage: 20,
+			compactDcaLastPage: 0,
+			compactMain: true,
+			compactMainFirstPage: 30,
+			compactMainLastPage: 0,
+			compactWingPage: false,
+		})
+		expect(config.views).toEqual(['U'])
+		expect(pageRangeOf(config, 0)).toEqual({ first: 4, last: 6, wrap: false, hold: 'ends' })
+		expect(setupProblems(config)).toEqual([])
+		expect(settingsBlockingSave({ ...defaultConnectionOptions(), compactUser: false, compactDca: true })).toEqual([])
 	})
 
 	it("with Sets, shows the n-th layer on the current set's n-th page, and leaves extra layers without a page", () => {
@@ -1384,25 +1393,17 @@ describe('parseConnectionConfig', () => {
 		expect(homeViewOf(parseConnectionConfig({ layers: '1-3' }))).toBe(undefined)
 	})
 
-	it("on a Compact, gives User mode the current set's pages and the set menu as home; DCA and Main keep their own", () => {
+	it("on a Compact, gives User mode the current set's pages and the set menu as home", () => {
 		const config = parseConnectionConfig({
 			model: 'compact',
-			compactUser: true,
-			compactDca: true,
-			compactDcaFirstPage: 50,
-			compactDcaLastPage: 0,
 			compactWrap: false,
 			compactWingPage: true,
 			sets: 'Opener 11-15, Headliner 21-25, Encore 40',
 			homePage: '10',
 		})
-		expect(config.views).toEqual(['U', 'D'])
+		expect(config.views).toEqual(['U'])
 		expect(pageRangeOf(config, 0, 0)).toMatchObject({ first: 11, last: 15, home: MENU_PAGE, set: 'Opener' })
 		expect(pageRangeOf(config, 0, 2)).toMatchObject({ first: 40, last: 40, home: MENU_PAGE, set: 'Encore' })
-		const dca = pageRangeOf(config, 1, 1)
-		expect(dca).toMatchObject({ first: 50, last: null })
-		expect(dca?.home).toBe(undefined)
-		expect(dca?.set).toBe(undefined)
 		const noSets = parseConnectionConfig({
 			model: 'compact',
 			compactUserFirstPage: 3,
@@ -1444,33 +1445,29 @@ describe('parseConnectionConfig', () => {
 		expect(grid?.type === 'dropdown' && grid.choices.map((c) => c.id)).toEqual(['2x8', '8x2'])
 	})
 
-	it('gives each used Compact mode its own first and last page, 0 meaning no limit', () => {
+	it("gives the Compact's User mode its first and last page, 0 meaning no limit", () => {
 		const config = parseConnectionConfig({
 			model: 'compact',
-			compactUser: true,
 			compactUserFirstPage: 4,
 			compactUserLastPage: 6,
-			compactMain: true,
-			compactMainFirstPage: 5,
-			compactMainLastPage: 0,
 			compactWrap: true,
 			compactWingPage: false,
 			startPage: 50,
 		})
-		expect(config.views).toEqual(['U', 'MM'])
-		expect([0, 1].map((i) => pageRangeOf(config, i))).toEqual([
-			{ first: 4, last: 6, wrap: true, hold: 'ends' },
-			{ first: 5, last: null, wrap: true, hold: 'ends' },
-		])
-		const defaults = parseConnectionConfig({ model: 'compact', compactDca: true, compactMain: true })
-		expect([0, 1, 2].map((i) => pageRangeOf(defaults, i))).toEqual([
-			{ first: 11, last: 15, wrap: false, hold: 'ends', wingPage: true },
-			{ first: 2, last: null, wrap: false, hold: 'ends', wingPage: true },
-			{ first: 3, last: null, wrap: false, hold: 'ends', wingPage: true },
-		])
+		expect(config.views).toEqual(['U'])
+		expect(pageRangeOf(config, 0)).toEqual({ first: 4, last: 6, wrap: true, hold: 'ends' })
+		const open = parseConnectionConfig({ model: 'compact', compactUserFirstPage: 5, compactUserLastPage: 0 })
+		expect(pageRangeOf(open, 0)).toMatchObject({ first: 5, last: null })
+		expect(pageRangeOf(parseConnectionConfig({ model: 'compact' }), 0)).toEqual({
+			first: 11,
+			last: 15,
+			wrap: false,
+			hold: 'ends',
+			wingPage: true,
+		})
 	})
 
-	it('stops the Compact page buttons at the first and last page unless Wrap around is ticked, for every mode', () => {
+	it('stops the Compact page buttons at the first and last page unless Wrap around is ticked', () => {
 		expect(defaultConnectionOptions().compactWrap).toBe(false)
 		const discovered = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
 		expect(discovered.config.compactWrap).toBe(false)
@@ -1479,15 +1476,11 @@ describe('parseConnectionConfig', () => {
 			model: 'compact',
 			compactUserFirstPage: 1,
 			compactUserLastPage: 4,
-			compactDca: true,
 			compactWrap: true,
 			compactWingPage: false,
 		})
 		expect(config.compactWrap).toBe(true)
-		expect([0, 1].map((i) => pageRangeOf(config, i))).toEqual([
-			{ first: 1, last: 4, wrap: true, hold: 'ends' },
-			{ first: 2, last: null, wrap: true, hold: 'ends' },
-		])
+		expect(pageRangeOf(config, 0)).toEqual({ first: 1, last: 4, wrap: true, hold: 'ends' })
 		expect(CONNECTION_CONFIG_FIELDS.find((f) => f.id === 'compactWrap')).toMatchObject({
 			type: 'checkbox',
 			label: 'Wrap around',
@@ -1495,7 +1488,7 @@ describe('parseConnectionConfig', () => {
 		})
 	})
 
-	it('takes over every button of a used Compact mode unless Take over only used buttons is ticked', () => {
+	it('takes over every Compact button in User mode unless Take over only used buttons is ticked', () => {
 		expect(defaultConnectionOptions().compactOnlyUsed).toBe(false)
 		const discovered = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
 		expect(discovered.config.compactOnlyUsed).toBe(false)
@@ -1509,13 +1502,13 @@ describe('parseConnectionConfig', () => {
 		})
 	})
 
-	it("starts each used Compact mode on a WING page with Start on the WING's own buttons, if there are page buttons", () => {
+	it("starts the Compact's User mode on a WING page with Start on the WING's own buttons, if there are page buttons", () => {
 		expect(defaultConnectionOptions().compactWingPage).toBe(true)
 		const discovered = discoveredConnection(parseInfoReply('WING,10.0.0.5,FOH,wing-compact,S1,3.1.1')!)
 		expect(discovered.config.compactWingPage).toBe(true)
-		const config = parseConnectionConfig({ model: 'compact', compactDca: true })
+		const config = parseConnectionConfig({ model: 'compact' })
 		expect(config.compactWingPage).toBe(true)
-		expect([0, 1].map((i) => pageRangeOf(config, i)?.wingPage)).toEqual([true, true])
+		expect(pageRangeOf(config, 0)?.wingPage).toBe(true)
 		const off = parseConnectionConfig({ model: 'compact', compactWingPage: false })
 		expect(pageRangeOf(off, 0)?.wingPage).toBeFalsy()
 		const none = parseConnectionConfig({ model: 'compact', compactWingPage: true, compactPageButtons: 'none' })
@@ -1579,29 +1572,23 @@ describe('CONNECTION_CONFIG_FIELDS', () => {
 		})
 	})
 
-	it('has no layer checkboxes, and keeps 3 mode checkboxes and Wrap around for WING Compact only, User on by default', () => {
+	it('has no layer or mode checkboxes, and keeps Wrap around for WING Compact only', () => {
 		expect(CONNECTION_CONFIG_FIELDS.some((f) => /^layer\d+$/.test(f.id))).toBe(false)
+		expect(CONNECTION_CONFIG_FIELDS.some((f) => /^compact(User|Dca|Main)$|ViewsInfo/.test(f.id))).toBe(false)
 		expect(checkboxes(`$(options:model) != 'compact'`)).toEqual([])
 		expect(
 			checkboxes(`$(options:model) == 'compact'`).map((f) => [f.id, f.label, 'default' in f && f.default]),
 		).toEqual([
-			['compactUser', 'Use User mode', true],
-			['compactDca', 'Use DCA mode', false],
-			['compactMain', 'Use Main/Matrix mode', false],
 			['compactWrap', 'Wrap around', false],
 			['compactWingPage', "Start on the WING's own buttons", true],
 		])
 	})
 
-	it('has a first and a last page for each Compact mode: User on 11-15, the others without a limit', () => {
+	it("has a first and a last page for the Compact's User mode, on 11-15, and none for DCA or Main/Matrix", () => {
 		const field = (id: string) => CONNECTION_CONFIG_FIELDS.find((f) => f.id === id)
 		expect(field('compactUserFirstPage')).toMatchObject({ type: 'number', label: 'First page', default: 11, min: 1 })
 		expect(field('compactUserLastPage')).toMatchObject({ type: 'number', label: 'Last page', default: 15, min: 0 })
-		expect(field('compactDcaFirstPage')).toMatchObject({ default: 2 })
-		expect(field('compactMainFirstPage')).toMatchObject({ default: 3 })
-		for (const mode of ['Dca', 'Main']) {
-			expect(field(`compact${mode}LastPage`)).toMatchObject({ type: 'number', label: 'Last page', default: 0, min: 0 })
-		}
+		expect(CONNECTION_CONFIG_FIELDS.filter((f) => /^compact(Dca|Main)/.test(f.id))).toEqual([])
 	})
 })
 
@@ -1665,7 +1652,7 @@ describe('connection settings as shown', () => {
 				compactUserFirstPage: 30,
 				compactUserLastPage: 35,
 			})
-			expect(compact.compactPages.U, sets).toEqual({ first: 11, last: 15 })
+			expect(compact.compactUserPages, sets).toEqual({ first: 11, last: 15 })
 		}
 		const typed = parseConnectionConfig({ ...defaultConnectionOptions(), model: 'full', sets: ' ', startPage: 20 })
 		expect(pageRangeOf(typed, 0)).toEqual({ first: 20, last: 20 })
@@ -1698,16 +1685,10 @@ describe('connection settings as shown', () => {
 			'homeLayer',
 			'showAdvanced',
 		])
-		expect(visibleFieldIds({ model: 'compact', compactUser: true, compactDca: true, sets: '11-15' })).toEqual([
+		expect(visibleFieldIds({ model: 'compact', sets: '11-15' })).toEqual([
 			'model',
 			'address',
 			'sets',
-			'compactViewsInfo',
-			'compactUser',
-			'compactDca',
-			'compactDcaFirstPage',
-			'compactDcaLastPage',
-			'compactMain',
 			'compactWrap',
 			'compactHold',
 			'compactWingPage',
@@ -1739,20 +1720,14 @@ describe('connection settings as shown', () => {
 		)
 	})
 
-	it('shows the Compact modes, the page range of each used mode, and the button grid for a WING Compact', () => {
+	it("shows User mode's page range and the button grid for a WING Compact, also if saved with User mode unticked", () => {
 		const compact = { model: 'compact', eventSource: 'osc-subscription', showAdvanced: false }
-		expect(visibleFieldIds({ ...compact, compactUser: true, compactDca: false, compactMain: true })).toEqual([
+		expect(visibleFieldIds({ ...compact, compactUser: false, compactDca: true, compactMain: true })).toEqual([
 			'model',
 			'address',
 			'sets',
-			'compactViewsInfo',
-			'compactUser',
 			'compactUserFirstPage',
 			'compactUserLastPage',
-			'compactDca',
-			'compactMain',
-			'compactMainFirstPage',
-			'compactMainLastPage',
 			'compactWrap',
 			'compactHold',
 			'compactWingPage',
@@ -1825,7 +1800,7 @@ describe('discoveredConnection', () => {
 			id: '10.0.0.5',
 			displayName: 'FOH',
 			description: 'Behringer WING Compact',
-			config: { address: '10.0.0.5', model: 'compact', compactUser: true },
+			config: { address: '10.0.0.5', model: 'compact' },
 		})
 		const rack = discoveredConnection(parseInfoReply('WING,10.0.0.6,Stage,wing-rack,S2,3.1.1')!)
 		expect(rack.config).toMatchObject({ address: '10.0.0.6', model: 'rack', layers: '1' })
@@ -1998,15 +1973,12 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 			'Sets need page buttons on the Compact to reach the set menu, so it shows only at start.',
 		])
 		expect(compact({ compactPageButtons: 'none' })).toEqual([])
-		expect(compact({ compactUser: false, compactDca: true, sets: '21-23', compactPageButtons: 'none' })).toEqual([
-			'"Sets" apply to User mode only, and "Use User mode" is off, so the sets are ignored.',
-		])
 	})
 
-	it('sets set on the Compact while Use User mode is off', () => {
-		expect(compact({ compactUser: false, compactDca: true, sets: '21-23' })).toEqual([
-			'"Sets" apply to User mode only, and "Use User mode" is off, so the sets are ignored.',
-		])
+	it('sets on a Compact saved with Use User mode off, which now apply to User mode', () => {
+		const config = parseConnectionConfig({ model: 'compact', compactUser: false, compactDca: true, sets: '21-23' })
+		expect(setupProblems(config)).toEqual([])
+		expect(pageRangeOf(config, 0)).toMatchObject({ first: 21, last: 23, home: MENU_PAGE })
 	})
 
 	it('layer entries that are ignored', () => {

@@ -2,7 +2,7 @@ import type { OptionsObject, SomeCompanionInputField } from '@companion-surface/
 import { modelDisplayName, WING_MODELS, WING_NATIVE_PORT, WING_OSC_PORT, type WingModel } from './wing/info.js'
 import type { ControlEventSourceKind } from './events/source.js'
 import { COMPACT_GRIDS, COMPACT_PAGE_BUTTONS, type CompactGrid, type CompactPageButtons } from './wing/compact.js'
-import { viewsForModel } from './wing/banks.js'
+import { COMPACT_USER } from './wing/banks.js'
 import { compactSetMenu, layerSetMenu, type SetMenu } from './set-menu.js'
 import { LAST_COMPANION_PAGE, MENU_PAGE, type PageHold, type PageRange } from './page-follower.js'
 
@@ -20,10 +20,7 @@ export interface ConnectionConfig {
 	address: string
 	oscPort: number
 	nativePort: number
-	/**
-	 * The views to use, in layer order: the typed layers `1`..`16` (Full, Rack) or the ticked `U`, `D`, `MM` (Compact).
-	 * Only these are claimed.
-	 */
+	/** The views to use, in layer order: the typed layers `1`..`16` (Full, Rack), or `U` (Compact). Only these are claimed. */
 	views: string[]
 	ignoredLayers: string[]
 	/** WING and Rack, without sets: the Companion page of the first view; the n-th view goes on page (startPage + n - 1) */
@@ -38,8 +35,7 @@ export interface ConnectionConfig {
 	homeLayerInLayers: boolean
 	/** Page settings stored past Companion's last page, which are read as its last page */
 	pagesPastLast: Array<{ id: string; page: number }>
-	/** By view id (`U`, `D`, `MM`), used or not */
-	compactPages: Record<string, PageRange>
+	compactUserPages: PageRange
 	compactWrap: boolean
 	compactHold: CompactHold
 	compactHoldPages: number
@@ -67,7 +63,7 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	ignoredHomeLayer: null,
 	homeLayerInLayers: false,
 	pagesPastLast: [],
-	compactPages: { U: { first: 11, last: 15 }, D: { first: 2, last: null }, MM: { first: 3, last: null } },
+	compactUserPages: { first: 11, last: 15 },
 	compactWrap: false,
 	compactHold: 'ends',
 	compactHoldPages: 5,
@@ -81,49 +77,26 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 	restoreOnClose: true,
 }
 
-interface ViewCheckbox {
-	/** The config field id, kept stable because saved connections use it */
-	id: string
-	view: string
-	name: string
-	default: boolean
-}
-
-const COMPACT_CHECKBOX_IDS: Record<string, string> = { U: 'compactUser', D: 'compactDca', MM: 'compactMain' }
-
-/** WING and WING Rack type their layers in the Layers field instead. */
-const VIEW_CHECKBOXES: readonly ViewCheckbox[] = viewsForModel('compact').map((v) => ({
-	id: COMPACT_CHECKBOX_IDS[v.id],
-	view: v.id,
-	name: v.label,
-	default: v.id === 'U',
-}))
-
-const firstPageId = (c: ViewCheckbox) => `${c.id}FirstPage`
-const lastPageId = (c: ViewCheckbox) => `${c.id}LastPage`
+// The ids are kept as they were when the Compact had several modes, because saved connections use them
+const USER_FIRST_PAGE_ID = 'compactUserFirstPage'
+const USER_LAST_PAGE_ID = 'compactUserLastPage'
 
 export const DEFAULT_LAYERS = '1'
 
-export function firstViewChosen(model: WingModel): OptionsObject {
-	return model === 'compact' ? { [VIEW_CHECKBOXES[0].id]: true } : { layers: DEFAULT_LAYERS }
-}
-
 /**
- * One page per WING or Rack layer, a range per Compact mode. undefined: a layer past the end of the current set
- * (`set`, an index into `config.sets`), which has no page in it.
+ * One page per WING or Rack layer, a range for the Compact's User mode. undefined: a layer past the end of the
+ * current set (`set`, an index into `config.sets`), which has no page in it.
  */
 export function pageRangeOf(config: ConnectionConfig, view: number, set = 0): PageRange | undefined {
 	if (config.model === 'compact') {
-		const user = config.views[view] === COMPACT_USER
-		const current = user ? (config.sets[set] ?? config.sets[0]) : undefined
-		const pages = current ?? config.compactPages[config.views[view]] ?? { first: 1, last: null }
+		const current = config.sets[set] ?? config.sets[0]
 		const hold: PageHold = config.compactHold === 'jump' ? { jump: config.compactHoldPages } : config.compactHold
 		return {
-			...pages,
+			...(current ?? config.compactUserPages),
 			wrap: config.compactWrap,
 			hold,
 			...(hasWingPage(config) ? { wingPage: true } : {}),
-			...(user && hasSetMenu(config) ? { home: MENU_PAGE } : {}),
+			...(hasSetMenu(config) ? { home: MENU_PAGE } : {}),
 			...(current ? { set: setNames(config)[config.sets.indexOf(current)] } : {}),
 		}
 	}
@@ -141,9 +114,6 @@ export function pageRangeOf(config: ConnectionConfig, view: number, set = 0): Pa
 	return page <= current.last ? { first: page, last: page } : undefined
 }
 
-/** Sets and the set menu apply to the Compact's User mode only. */
-export const COMPACT_USER = 'U'
-
 export function homeViewOf(config: ConnectionConfig): number | undefined {
 	return config.homeLayer === null ? undefined : config.views.length
 }
@@ -154,7 +124,7 @@ export function setNames(config: ConnectionConfig): string[] {
 
 export function hasSetMenu(config: ConnectionConfig): boolean {
 	if (config.sets.length === 0) return false
-	return config.model === 'compact' ? config.views.includes(COMPACT_USER) : config.homeLayer !== null
+	return config.model === 'compact' || config.homeLayer !== null
 }
 
 export function setMenuOf(config: ConnectionConfig): SetMenu {
@@ -209,59 +179,36 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		label: 'Sets',
 		tooltip:
 			'Blocks of Companion pages, one per set, separated by commas, each with an optional name: for example ' +
-			'Opener 11-15, Headliner 21-25, Encore 40. The chosen layers show the current set (on the WING Compact, ' +
-			'User mode). Problems are listed in the log. Leave empty to use First page instead.',
+			'Opener 11-15, Headliner 21-25, Encore 40. The chosen layers (on the WING Compact, its buttons in User mode) ' +
+			'show the current set. Problems are listed in the log. Leave empty to use First page instead.',
 		default: '',
 	},
 	{
-		id: 'compactViewsInfo',
-		type: 'static-text',
-		label: 'Modes to use',
-		value:
-			'Tick the modes to give to Companion. On their Companion pages the buttons are switched to MIDI CC mode, and ' +
-			'their names and colours are overwritten. Modes that are not ticked keep their own custom controls.',
-		isVisibleExpression: IS_COMPACT,
+		id: USER_FIRST_PAGE_ID,
+		type: 'number',
+		label: 'First page',
+		tooltip:
+			'The first Companion page of the WING Compact buttons in User mode. On those pages the buttons are switched to ' +
+			'MIDI CC mode, and their names and colours are overwritten. The first switch to User mode goes here (or to its ' +
+			"WING page, with Start on the WING's own buttons). After that, switching to User mode goes back to the page " +
+			'last used in it. Tick "Follows the layer selected on the WING" in the surface settings.',
+		default: DEFAULT_CONNECTION_CONFIG.compactUserPages.first,
+		min: 1,
+		max: LAST_COMPANION_PAGE,
+		isVisibleExpression: `${IS_COMPACT} && ${HAS_NO_SETS}`,
 	},
-	...VIEW_CHECKBOXES.flatMap((c): SomeCompanionInputField[] => {
-		const used = `${IS_COMPACT} && $(options:${c.id})`
-		const ownPages = c.view === COMPACT_USER ? `${used} && ${HAS_NO_SETS}` : used
-		const pages = DEFAULT_CONNECTION_CONFIG.compactPages[c.view]
-		return [
-			{
-				id: c.id,
-				type: 'checkbox',
-				label: `Use ${c.name} mode`,
-				default: c.default,
-				isVisibleExpression: IS_COMPACT,
-			},
-			{
-				id: firstPageId(c),
-				type: 'number',
-				label: 'First page',
-				tooltip:
-					`The first Companion page of ${c.name} mode. The first switch to ${c.name} mode goes here (or to its ` +
-					"WING page, with Start on the WING's own buttons" +
-					`). After that, switching to ${c.name} mode goes back to the page last used in it. ` +
-					'Tick "Follows the layer selected on the WING" in the surface settings.',
-				default: pages.first,
-				min: 1,
-				max: LAST_COMPANION_PAGE,
-				isVisibleExpression: ownPages,
-			},
-			{
-				id: lastPageId(c),
-				type: 'number',
-				label: 'Last page',
-				tooltip:
-					`The last Companion page of ${c.name} mode. Paging stops here, or with Wrap around goes round to the ` +
-					"first page (or the WING page). 0: up to page 99, Companion's last.",
-				default: pages.last ?? 0,
-				min: 0,
-				max: LAST_COMPANION_PAGE,
-				isVisibleExpression: ownPages,
-			},
-		]
-	}),
+	{
+		id: USER_LAST_PAGE_ID,
+		type: 'number',
+		label: 'Last page',
+		tooltip:
+			'The last Companion page of the WING Compact buttons in User mode. Paging stops here, or with Wrap around goes ' +
+			"round to the first page (or the WING page). 0: up to page 99, Companion's last.",
+		default: DEFAULT_CONNECTION_CONFIG.compactUserPages.last ?? 0,
+		min: 0,
+		max: LAST_COMPANION_PAGE,
+		isVisibleExpression: `${IS_COMPACT} && ${HAS_NO_SETS}`,
+	},
 	{
 		id: 'startPage',
 		type: 'number',
@@ -288,7 +235,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		type: 'checkbox',
 		label: 'Wrap around',
 		tooltip:
-			"Page buttons go round: from a mode's last page to its first (or its WING page), and back the other way " +
+			'Page buttons go round: from the last page to the first (or its WING page), and back the other way ' +
 			'(when there is a last page). Unticked, they stop at the last page and at the first page (or the WING page): ' +
 			'there the button has no label and no light. ' +
 			'A page change made in Companion is kept within the same limits.',
@@ -324,9 +271,9 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		type: 'checkbox',
 		label: "Start on the WING's own buttons",
 		tooltip:
-			"Each used mode gets a WING page before its first Companion page. On it, every button keeps the engineer's own " +
-			'function, only the page buttons are taken over. The connection starts there, and so does the first visit ' +
-			'to a mode. No effect when Page buttons is None.',
+			"User mode gets a WING page before its first Companion page. On it, every button keeps the engineer's own " +
+			'function, only the page buttons are taken over. The connection starts there, and so does the first switch ' +
+			'to User mode. No effect when Page buttons is None.',
 		default: DEFAULT_CONNECTION_CONFIG.compactWingPage,
 		isVisibleExpression: IS_COMPACT,
 	},
@@ -345,9 +292,8 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		label: 'Page buttons',
 		tooltip:
 			'Two WING Compact buttons that flip pages: the top or the bottom button of each column. The left one goes to ' +
-			"the previous page, the right one to the next, within the mode's pages. They are not on the Companion grid, " +
-			'so a page has 14 buttons. Main/Matrix has only the top row: with Bottom it has no page buttons. None: all ' +
-			'16 buttons are on the grid, and pages change only from Companion.',
+			'the previous page, the right one to the next, within the User mode pages. They are not on the Companion grid, ' +
+			'so a page has 14 buttons. None: all 16 buttons are on the grid, and pages change only from Companion.',
 		default: DEFAULT_CONNECTION_CONFIG.compactPageButtons,
 		choices: COMPACT_PAGE_BUTTONS.map((b) => ({ id: b.id, label: b.label })),
 		isVisibleExpression: IS_COMPACT,
@@ -400,7 +346,7 @@ export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 		label: 'Take over only used buttons',
 		tooltip:
 			'Take over only the WING Compact buttons whose Companion button has text or a colour, on the page shown, and ' +
-			'the page buttons. The other buttons keep their own function. Unticked, every button of a used mode is ' +
+			'the page buttons. The other buttons keep their own function. Unticked, every button in User mode is ' +
 			"Companion's.",
 		default: DEFAULT_CONNECTION_CONFIG.compactOnlyUsed,
 		isVisibleExpression: `${IS_COMPACT} && ${IS_ADVANCED}`,
@@ -459,11 +405,10 @@ export function settingsBlockingSave(raw: OptionsObject): string[] {
 	}).map((field) => field.id)
 }
 
-/** The label of a setting, with the WING Compact mode its page fields belong to, as several share a label. */
+/** The label of a setting; the Compact's page fields share theirs with the WING's First page. */
 export function settingLabel(id: string): string {
 	const label = CONNECTION_CONFIG_FIELDS.find((f) => f.id === id)?.label ?? id
-	const mode = VIEW_CHECKBOXES.find((c) => id === firstPageId(c) || id === lastPageId(c))
-	return mode ? `${mode.name} mode ${label}` : label
+	return id === USER_FIRST_PAGE_ID || id === USER_LAST_PAGE_ID ? `User mode ${label}` : label
 }
 
 const LAYER_COUNT = 16
@@ -582,9 +527,14 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		pagesPastLast.push({ id, page: n })
 		return PAGE_COUNT
 	}
+	const compactUserPages = (): PageRange => {
+		const first = page(USER_FIRST_PAGE_ID, d.compactUserPages.first, 1)
+		const last = page(USER_LAST_PAGE_ID, d.compactUserPages.last ?? 0, 0)
+		return { first, last: last === 0 ? null : last }
+	}
 	const typed =
 		model === 'compact'
-			? { layers: VIEW_CHECKBOXES.filter((c) => (raw[c.id] ?? c.default) === true).map((c) => c.view), ignored: [] }
+			? { layers: [COMPACT_USER], ignored: [] }
 			: parseLayerList(typeof raw.layers === 'string' ? raw.layers : DEFAULT_LAYERS)
 	return {
 		model,
@@ -600,15 +550,7 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		ignoredHomeLayer: typedHomeLayer.ignored,
 		homeLayerInLayers: homeLayer !== null && typed.layers.includes(homeLayer),
 		pagesPastLast,
-		compactPages: Object.fromEntries(
-			VIEW_CHECKBOXES.map((c) => {
-				const pages = d.compactPages[c.view]
-				if (firstPageHidden && c.view === COMPACT_USER) return [c.view, pages]
-				const first = page(firstPageId(c), pages.first, 1)
-				const last = page(lastPageId(c), pages.last ?? 0, 0)
-				return [c.view, { first, last: last === 0 ? null : last }]
-			}),
-		),
+		compactUserPages: firstPageHidden ? d.compactUserPages : compactUserPages(),
 		compactWrap: typeof raw.compactWrap === 'boolean' ? raw.compactWrap : d.compactWrap,
 		compactHold: COMPACT_HOLDS.some((h) => h.id === raw.compactHold) ? (raw.compactHold as CompactHold) : d.compactHold,
 		compactHoldPages: int(raw.compactHoldPages, d.compactHoldPages, 1, 999),
@@ -652,15 +594,12 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		)
 	}
 	if (config.model === 'compact') {
-		if (config.sets.length + config.ignoredSets.length > 0 && !config.views.includes(COMPACT_USER)) {
-			problems.push('"Sets" apply to User mode only, and "Use User mode" is off, so the sets are ignored.')
-		}
 		if (hasSetMenu(config) && config.compactPageButtons === 'none') {
 			problems.push('Sets need page buttons on the Compact to reach the set menu, so it shows only at start.')
 		}
-		const user = config.compactPages[COMPACT_USER]
+		const user = config.compactUserPages
 		const userPages = user.last === null ? `${user.first} and on` : `${user.first}-${user.last}`
-		if (noSetRead && config.views.includes(COMPACT_USER)) {
+		if (noSetRead) {
 			problems.push(
 				`"Sets" has no set that can be read, so User mode uses pages ${userPages}, the defaults, as its "First page" and "Last page" are hidden while Sets has text.`,
 			)

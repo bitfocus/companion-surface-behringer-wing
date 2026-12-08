@@ -8,8 +8,7 @@ Needs Companion 5.1 or later.
 ## Setup
 
 1. In **Surfaces → Remote**, add a Behringer WING connection with the console's IP address. Consoles on the same
-   network are also listed for you to add, with the console type filled in and the first layer (WING Compact: User
-   mode) chosen.
+   network are also listed for you to add, with the console type filled in and the first layer chosen.
 2. Choose the type of console in **Console**: WING, WING Rack or WING Compact. The grid in Companion follows this
    setting. If the console reports another type, the plugin logs an error, writes nothing to it, opens no
    surface and does not hold its OSC subscription (or native connection), so the Wing module can still use it.
@@ -17,13 +16,11 @@ Needs Companion 5.1 or later.
    - WING and WING Rack: type them in **Layers**. Use layer numbers 1–16 and ranges such as `1-4`, separated
      by commas or spaces, for example `1-4, 9`. A range may also be typed with an en or em dash (`1–4`). The
      default is `1`. Parts that are not a layer or a range (`17`, `abc`, `4-1`) are skipped, with a warning for
-     each (see "When the layers or sets are wrong").
-   - WING Compact: under **Modes to use**, tick **Use User mode** (on by default), **Use DCA mode** and **Use
-     Main/Matrix mode**. Companion uses the buttons of a used mode on its Companion pages (see "The WING page on
-     the WING Compact" and **Take over only used buttons**).
-
-   Other layers and modes keep their own custom controls. If none is chosen, the plugin logs a warning and claims
-   nothing.
+     each (see "When the layers or sets are wrong"). Other layers keep their own custom controls. If none is
+     chosen, the plugin logs a warning and claims nothing.
+   - WING Compact: there is nothing to choose. Companion uses the 16 buttons in **USER** mode only (banks U1 to
+     U4), on their Companion pages (see "The WING page on the WING Compact" and **Take over only used buttons**).
+     In **DCA** and **MAIN** mode the buttons keep their own console functions, and Companion does nothing.
 
 4. Choose the Companion pages:
    - WING and WING Rack: type **First page**, the Companion page of the first layer, for example `10`. The layers
@@ -31,7 +28,7 @@ Needs Companion 5.1 or later.
      page 10 puts layer 1 on page 10, layer 4 on page 13 and layer 9 on page 14. To change the layers' pages
      during a show, type **Sets** instead (see "Sets on the WING and WING Rack" below); **First page** is then
      hidden.
-   - WING Compact: each used mode has its own **First page** and **Last page** (`0` = up to page 99). See "Pages on
+   - WING Compact: User mode has a **First page** and a **Last page** (`0` = up to page 99). See "Pages on
      the WING Compact" below. To start on the console's own buttons, see "The WING page on the WING Compact".
      **Sets** gives User mode a different block of pages for each part of a show; see "Sets and the set menu on
      the WING Compact".
@@ -40,7 +37,7 @@ Needs Companion 5.1 or later.
      on the WING Compact" below. On the WING and WING Rack, the **Home layer** is the layer for the set menu; see
      "The Home layer on the WING and WING Rack".
 5. The console appears as one surface. In **Surfaces**, open its settings and tick **Follows the layer selected
-   on the WING**: the surface then follows the layer or mode selected on the WING to its page. Without that it
+   on the WING**: the surface then follows the layer selected on the WING (WING Compact: USER mode) to its page. Without that it
    stays on one page and logs a warning, and the console shows **PAGE LOCK?** on column 1 of the layer shown (on
    the WING Compact the top left button, which is the left page button with **Page buttons** Top) in red with its
    LED blinking for 6 seconds, once per connection start or **Save** that changes a setting, like **SETUP?** (see
@@ -62,9 +59,9 @@ A **Save** applies these settings at once, without a reconnect: **First page**, 
 over only used buttons** and **Restore when closed**. The surface stays where it is, apart from what the change
 itself does (a change to **Sets** starts again from the first set).
 
-A Save that changes any other setting (**Console**, **IP address**, **Layers**, **Home layer**, the **Use ...
-mode** boxes, **Button grid**, **Page buttons**, **Receive presses via**, **MIDI channel**, **OSC port** or
-**Native port**) restarts the connection. With **Restore when closed** on, the original settings are written back;
+A Save that changes any other setting (**Console**, **IP address**, **Layers**, **Home layer**, **Button grid**,
+**Page buttons**, **Receive presses via**, **MIDI channel**, **OSC port** or **Native port**) restarts the
+connection. With **Restore when closed** on, the original settings are written back;
 then the controls are taken over again, the setup check runs again, and the surface starts again as after a
 start: on the layer selected on the WING, or on the WING page.
 
@@ -142,29 +139,29 @@ Example: layers `1-3`, Sets `Opener 21-23, Headliner 31-33`, Home layer `16`. Se
 
 ### Pages on the WING Compact
 
-Each used mode has a range of Companion pages, from its **First page** to its **Last page**. The defaults are
-User on pages 11–15, DCA from page 2 and Main/Matrix from page 3, these two up to page 99, Companion's last.
+User mode has a range of Companion pages, from its **First page** to its **Last page**. The default is pages
+11–15.
 
-- When the mode is switched on the WING, the surface goes to the page last used in that mode. After a start,
-  that is the mode's WING page (with **Start on the WING's own buttons**, the default), or its first page. User
-  mode with Sets and without the WING page starts on the set menu.
+- When USER mode is switched on at the WING, the surface goes to the page last used in it. After a start, that
+  is the WING page (with **Start on the WING's own buttons**, the default), or the first page. With Sets and
+  without the WING page it starts on the set menu.
+- In DCA, MAIN and BUS mode the buttons keep their own console functions. Companion draws nothing on them, their
+  presses do not reach Companion, and the surface does not change page.
 - A page change made in Companion (an action, a trigger or a click) stays while it is inside the range. Past
   the last page, the surface goes back to the last page; before the first page, to the first page. With
   **Wrap around** ticked, it goes round instead: past the last page to the first, before the first to the last.
 - With **Last page** `0` the range goes up to page 99, Companion's last: you can page forward up to there, but
   not before the first page (except to the WING page, see "The WING page on the WING Compact").
-- Ranges may overlap. The page decides what is drawn; the WING's mode decides which banks (U, D or MM) the
-  buttons drive.
 
-Example, with **Start on the WING's own buttons** unticked: User on pages 1–3, DCA from page 10 with no last
-page. Switch to USER: page 1. Go to the next page in Companion: page 2. Switch to DCA: page 10. Switch back to
-USER: page 2.
+Example, with **Start on the WING's own buttons** unticked: User on pages 1–3. Switch to USER: page 1. Go to the
+next page in Companion: page 2. Switch to DCA: the buttons are the console's, the surface stays on page 2. Switch
+back to USER: page 2.
 
 ### Holding a page button on the WING Compact
 
 **Hold a page button** (next to **Wrap around**) chooses what happens when a page button is held for 0.6 s:
 
-- **Jump to the first / last page** (default): holding the left button goes to the mode's first page, or to the
+- **Jump to the first / last page** (default): holding the left button goes to the first page, or to the
   WING page if **Start on the WING's own buttons** is ticked. Holding the right button goes to the last page;
   without a **Last page** it does nothing.
 - **Jump by N pages**: goes **Pages per jump** pages back or forward (5 by default). It stops at the first page
@@ -179,20 +176,20 @@ page button with no label ignores holds too. A change to the setting applies at 
 
 ### The WING page on the WING Compact
 
-Tick **Start on the WING's own buttons** (shown when **Console** is WING Compact, on by default) to give each
-used mode a **WING page** before its first Companion page. On the WING page every button keeps the engineer's
+Tick **Start on the WING's own buttons** (shown when **Console** is WING Compact, on by default) to give User
+mode a **WING page** before its first Companion page. On the WING page every button keeps the engineer's
 own function. Only the two page buttons are taken over, so you can go on to the Companion pages.
 
-- The connection starts on the WING page. The first visit to a mode also lands on its WING page; after that,
-  switching the mode goes to the page last used in it, which may be the WING page.
+- The connection starts on the WING page. After that, switching back to USER mode goes to the page last used in
+  it, which may be the WING page.
 - On the WING page the right page button shows `PAGE 1 >`. The left one is empty, unless **Wrap around** is
-  ticked and the mode has a **Last page**: then it shows `< PAGE n` and goes to the last page. On the first
+  ticked and there is a **Last page**: then it shows `< PAGE n` and goes to the last page. On the first
   Companion page the left page button shows `< WING`. With **Wrap around** and a **Last page**, the right button
   on the last page shows `WING >`. Companion's page numbers stay as they are; the WING page has no number.
 - With **Wrap around**, the WING page is part of the round: past the last page is the WING page, and before the
   WING page is the last page. Without a last page, the left button goes nowhere on the WING page. Without
   **Wrap around**, the WING page is where paging back stops.
-- While a mode is on its WING page, Companion stays on the mode's first page. Its drawing is not shown on the
+- While the WING page is shown, Companion stays on the first page. Its drawing is not shown on the
   WING, presses go to the WING's own functions, and the plugin does not take changed buttons back. A page change
   made in Companion always goes to a Companion page, so it leaves the WING page.
 - Going to the WING page gives every taken-over button its own settings back, except the page buttons. Going
@@ -204,8 +201,7 @@ own function. Only the two page buttons are taken over, so you can go on to the 
 
 ### Sets and the set menu on the WING Compact
 
-On the WING Compact, **Sets** and the set menu apply to **User mode** only. DCA and Main/Matrix keep their own
-**First page** and **Last page** in every set. Sets need **Use User mode** ticked.
+On the WING Compact, **Sets** and the set menu apply to the buttons in USER mode.
 
 - **Sets:** type one block of Companion pages per set, each with an optional name, for example
   `Opener 21-23, Headliner 31-33` (see "Sets on the WING and WING Rack" for how they are read). User mode pages through the
@@ -258,7 +254,6 @@ The plugin checks the settings for these problems:
   page**, are used, although they are hidden while **Sets** has text)
 - a **Home layer** that is not a layer 1–16 (there is no Home layer)
 - a **Home layer** that is also in **Layers** (it is used as the Home layer only)
-- **Sets** on a WING Compact with **Use User mode** off (they are ignored)
 - more sets than the set menu has buttons for (the extra sets are left off the menu)
 - on a WING or WING Rack, **Sets** without a **Home layer** (there is no set menu)
 - on a WING Compact, **Sets** with **Page buttons** None (the set menu can only be reached at start)
@@ -270,8 +265,8 @@ Each problem gets one line in Companion's log, saying what is wrong and what the
 example `Set "Headliner 21-25" overlaps set Opener 11-25, so it is ignored.` The console shows it too: for 6 seconds, column 1 of
 the layer the WING shows (on the WING Compact the top left button, which is the left page button with **Page
 buttons** Top) shows **SETUP?** in red with its LED blinking, then the normal labels come back. If the WING
-shows a layer or mode Companion does not use, the warning goes to the first chosen one, where it is not seen; the
-log line still is. If Companion does not use that control (on a WING or WING Rack with an empty Companion button,
+shows a layer Companion does not use (on the WING Compact: DCA, MAIN or BUS mode), the warning goes to the first
+chosen one (USER), where it is not seen; the log line still is. If Companion does not use that control (on a WING or WING Rack with an empty Companion button,
 on the WING Compact's WING page, or with **Take over only used buttons**), it is taken over for the 6 seconds and
 given back afterwards; its presses do not reach Companion. **Write button colours to the WING** works as for the
 take-back warning (see "What it changes on the console").
@@ -350,19 +345,16 @@ With **Page buttons** None, all 16 buttons are on the grid:
 
 The 2 wide grid is the default because a Companion page then looks like the buttons in front of the engineer.
 
-- **DCA** mode: D1 … D4 sit where U1 … U4 sit.
-- **MAIN** mode: MM uses only the top two rows (where U1 sits).
-
-Which bank sits on which Compact button is an assumption that has not been checked on a console yet (console
-check C3).
+This layout was checked on a WING Compact. In **DCA** and **MAIN** mode the buttons keep their own console
+functions: Companion does not draw on them, and their presses do not reach Companion.
 
 ### Page buttons on the WING Compact
 
 With **Page buttons** Top or Bottom, the plugin uses the top or the bottom button of each column to flip pages
 itself, without any setup in Companion:
 
-- The left button goes to the previous page, the right button to the next page, within the pages of the shown
-  mode (see "Pages on the WING Compact"). They stop at the first and last page: on the mode's first page the
+- The left button goes to the previous page, the right button to the next page, within the pages of User mode
+  (see "Pages on the WING Compact"). They stop at the first and last page: on the first page the
   previous button goes nowhere, and on its last page (if there is one) the next button goes nowhere. A page change
   made in Companion past the first or last page is not wrapped either: the surface goes back to that page.
 - With **Start on the WING's own buttons** ticked (the default), the WING page comes before the first page: back
@@ -373,8 +365,8 @@ itself, without any setup in Companion:
   page, the previous button still stops at the first page (or the WING page). The setting applies at once,
   without a reconnect.
 - Presses on them are not passed to Companion.
-- Their WING labels show the page each button goes to, counted from the mode's first page (page 1). On the
-  mode's page 3, they show `< PAGE 2` and `PAGE 4 >`. With **Start on the WING's own buttons** ticked (the
+- Their WING labels show the page each button goes to, counted from the first page (page 1). On the
+  third page, they show `< PAGE 2` and `PAGE 4 >`. With **Start on the WING's own buttons** ticked (the
   default), the left button on the first page shows `< WING`. With **Wrap around** ticked and a last page, they
   go round: on page 1 of 5 the left button shows `< PAGE 5`, and on page 5 the right button shows `PAGE 1 >`
   (`WING >` with **Start on the WING's own buttons**; then `< PAGE 5` is on the WING page instead). A button that
@@ -384,9 +376,6 @@ itself, without any setup in Companion:
   Companion. A button that goes to a page has light grey (WING colour 18).
 - Their LEDs are off. A page button's LED lights only while you hold it down, and goes off when you let go. A
   button that goes nowhere stays off, even while pressed.
-- In **MAIN** mode only the top two rows exist. With Top (the default), MM/1 and MM/2 are the page buttons too,
-  so every mode can flip its pages from the WING, and MM/3 and MM/4 are Companion's. With Bottom there are no
-  page buttons in MAIN mode: all four MM buttons are Companion's, and the page changes only from Companion.
 - **Follows the layer selected on the WING** must be ticked in the surface settings (Setup, step 5).
 
 ### Pages are not interchangeable between console types
@@ -422,11 +411,10 @@ fit the other:
     with blank text and black, so the control stays with the engineer. Use the WING's layer selection to
     change pages instead.
 
-- WING Compact: on a Companion page, every button of the shown mode is taken over, whether its Companion button
+- WING Compact: on a Companion page, every button of USER mode is taken over, whether its Companion button
   is used or not. On the WING page only the page buttons are (see "The WING page on the WING Compact"). To take
   over only the buttons Companion uses, tick **Take over only used buttons** (under **Show advanced
-  settings**, off by default). It applies to all used modes (User, DCA, Main/Matrix), and then the Compact works
-  like the WING above:
+  settings**, off by default). Then the Compact works like the WING above:
   - An empty Companion button leaves its WING button alone, so it keeps the engineer's function, and its presses
     do not reach Companion.
   - Adding a button takes it over at once; emptying one gives back its recorded settings at once.
@@ -434,7 +422,7 @@ fit the other:
     function back, and the used ones are taken over.
   - The page buttons (with **Page buttons** Top or Bottom) are always taken over and labelled by the plugin,
     even on a page where Companion has nothing in those places. With None, no button is reserved.
-  - A mode not shown on the WING is taken over when it is shown, not before.
+  - While the WING is in another mode, the USER buttons are taken over when USER mode is shown again, not before.
   - Ticking or unticking it applies at once, without a reconnect.
 - A control that is taken over is switched to **MIDI CC (push)** (buttons) or **MIDI CC** (encoders) on the
   **MIDI channel** (16 by default). This is how the WING reports a press over the network. The buttons also

@@ -670,9 +670,9 @@
 						'Schematic of the custom control section: the display lists buttons 1 to 16 (left to right, then ' +
 							'top to bottom) with their names, in the colour of the column, in the same places as the buttons. ' +
 							'The buttons are pale with the LED off and orange with it on. The view tabs set /$ctl/cfg/cscmode as the console ' +
-							'would. Which bank button sits where is an assumption (console check C3): within a bank the ' +
-							'buttons run left to right, then top to bottom, so each bank fills two rows. MAIN has one bank ' +
-							'(MM), so only the top two rows work.',
+							'would. Within a bank the buttons run left to right, then top to bottom, so each bank fills two ' +
+							"rows. MAIN has one bank (MM) on buttons 5 to 8; buttons 1 to 4 are the console's own mains. The " +
+							'plugin uses USER only.',
 					),
 				)
 				main.append(panel)

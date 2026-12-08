@@ -23,13 +23,14 @@
  *   POST /api/release   {"path": "/$ctl/user/U1/1/bu"}  sets …/val 0, likewise
  *   POST /api/turn      {"path": "/$ctl/user/1/1/enc", "delta": 1}  moves …/val, clamped 0..127
  *   POST /api/sel       {"layer": 3}  sets /$ctl/user/sel, like choosing a user layer on the console
- *   POST /api/cscmode   {"mode": "DCA"}  sets /$ctl/cfg/cscmode (USER, DCA or MAIN), the Compact's custom control view
+ *   POST /api/cscmode   {"mode": "DCA"}  sets /$ctl/cfg/cscmode (USER, DCA or MAIN), the Compact's custom control view;
+ *                       the plugin uses USER only, the others show that it leaves the buttons alone there
  */
 import fs from 'node:fs'
 import http from 'node:http'
 import { parseArgs } from 'node:util'
 import { defaultName, fakeInitialValues, FakeWing } from '../src/__tests__/fake-wing.ts'
-import { banksForModel } from '../src/wing/banks.ts'
+import { banksForModel, type ControlPart } from '../src/wing/banks.ts'
 import { compactBankColumn, COMPACT_BUTTON_COUNT } from '../src/wing/compact.ts'
 import { parseModel } from '../src/wing/info.ts'
 import { PALETTE } from '../src/wing/palette.ts'
@@ -49,18 +50,27 @@ const { values: flags } = parseArgs({
 
 const modelString = flags.model
 const model = parseModel(modelString)
-const banks = banksForModel(model).map((b) => ({ id: b.id, label: b.label, parts: b.parts }))
 const page = fs.readFileSync(new URL('./fake-wing-web/index.html', import.meta.url))
 
 const USER_PREFIX = '/$ctl/user/'
 /** The Compact's custom control mode: which banks its 16 buttons show. */
 const CSCMODE_PATH = '/$ctl/cfg/cscmode'
-/** In `bankIndex` order. MAIN has one bank, so it fills only the top two rows. */
-const COMPACT_VIEWS: Record<string, string[]> = {
+/**
+ * In `bankIndex` order, null for buttons with no bank. In MAIN the top four buttons show the console's own mains
+ * and MM sits on buttons 5–8 (WING Compact, FW 3.1.1).
+ */
+const COMPACT_VIEWS: Record<string, Array<string | null>> = {
 	USER: ['U1', 'U2', 'U3', 'U4'],
 	DCA: ['D1', 'D2', 'D3', 'D4'],
-	MAIN: ['MM'],
+	MAIN: [null, 'MM'],
 }
+/** The console has the DCA and MAIN banks too, though the plugin never uses them. */
+const banks =
+	model === 'compact'
+		? Object.values(COMPACT_VIEWS)
+				.flat()
+				.flatMap((id) => (id === null ? [] : [{ id, label: id, parts: ['bu'] as ControlPart[] }]))
+		: banksForModel(model).map((b) => ({ id: b.id, label: b.label, parts: b.parts }))
 /** Batches a burst of Sets into one message to the browsers. */
 const FLUSH_DELAY_MS = 50
 

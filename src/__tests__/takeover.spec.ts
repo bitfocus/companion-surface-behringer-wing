@@ -369,7 +369,7 @@ describe('WingConsole: takeover edge cases', () => {
 				model: 'compact',
 				address: '127.0.0.1',
 				oscPort: wing.port,
-				views: ['U', 'D'],
+				views: ['U'],
 				compactWingPage: false,
 			},
 			(_config, client) => new OscSubscriptionSource(client),
@@ -378,10 +378,10 @@ describe('WingConsole: takeover edge cases', () => {
 		console_.start()
 		await new Promise((r) => setTimeout(r, 300))
 		expect(ready).toBe(false)
-		wing.values.set('/$ctl/user/D2/1/bu/name', 'Mine')
+		wing.values.set('/$ctl/user/U2/1/bu/name', 'Mine')
 		await waitFor(() => ready, 5000)
 		await console_.stop()
-		expect(wing.values.get('/$ctl/user/D2/1/bu/name')).toBe('Mine')
+		expect(wing.values.get('/$ctl/user/U2/1/bu/name')).toBe('Mine')
 	})
 
 	it('takes nothing over once it is stopping: leaving the WING page during the restore', async () => {

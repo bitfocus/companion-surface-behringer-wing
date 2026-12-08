@@ -150,7 +150,9 @@ export class ControlClaims {
 				return this.#enqueue(control, async () => this.#take(control))
 			}),
 		)
-		logger.info(`Claimed ${controls.length} controls on MIDI channel ${this.#midiChannel}`)
+		if (controls.length === 0) return
+		const taken = controls.filter((control) => this.#taken.has(control.path)).length
+		logger.info(`Claimed ${taken} controls on MIDI channel ${this.#midiChannel}`)
 	}
 
 	/** Resolves with whether anything was queued, once the change has been sent. */
