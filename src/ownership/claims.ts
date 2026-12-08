@@ -1,8 +1,8 @@
 import { createModuleLogger } from '@companion-surface/base'
-import { columnPath, COLUMN_COUNT, partPath, type Bank, type ControlPart } from './wing/banks.js'
-import { BUTTON_UNLIT_VALUE, ENCODER_CENTRE } from './events/decoder.js'
-import type { WingLink } from './wing/link.js'
-import type { DrawOptions } from './takeback.js'
+import { columnPath, COLUMN_COUNT, partPath, type Bank, type ControlPart } from '../wing/banks.js'
+import { BUTTON_UNLIT_VALUE, ENCODER_CENTRE } from '../events/decoder.js'
+import type { WingLink } from '../wing/link.js'
+import type { DrawOptions } from './ownership.js'
 
 /** MIDI CC, push (WRP p.130) */
 export const BUTTON_MODE = 'MIDICCP'

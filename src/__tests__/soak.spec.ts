@@ -601,7 +601,7 @@ export async function run(
 	const checkSettled = (step: number) => {
 		const c = configOf()
 		// Untaken parts and columns hold the engineer's values
-		const taken = latestConsole?.takenPaths ?? []
+		const taken = latestConsole?.controls.claimedPaths ?? []
 		for (const path of settingPaths(wing.values)) {
 			const parts = path.split('/')
 			const owner = parts.slice(0, parts.length === 7 ? 6 : 5).join('/')

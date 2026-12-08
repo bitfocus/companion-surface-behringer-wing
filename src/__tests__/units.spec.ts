@@ -26,7 +26,7 @@ import {
 	setupProblems,
 } from '../config.js'
 import { colorSource, isColumnWide, parsePartSetting, sameValue } from '../wing/column.js'
-import { changedParts } from '../warning.js'
+import { changedParts } from '../ownership/warning.js'
 import { isUsedDisplay, toWingName } from '../wing/display.js'
 import { discoveredConnection } from '../remote.js'
 

@@ -1100,7 +1100,7 @@ describe('WingSurface on a simulated WING Compact with page buttons', () => {
 			expect(led('U4/4')).toBe(0)
 
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two again', pressed: false })
-			await during(console_.verifyNow())
+			await during(console_.controls.check())
 			await elapse(100)
 			expect(led('U4/4')).toBe(0)
 			expect(led('U4/3')).toBe(0)

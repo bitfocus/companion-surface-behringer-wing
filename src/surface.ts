@@ -10,6 +10,7 @@ import type { WingConsole } from './console.js'
 import type { PartDisplay } from './wing/display.js'
 import type { View } from './wing/banks.js'
 import type { ControlInput } from './events/decoder.js'
+import type { PluginControl, Route } from './ownership/ownership.js'
 import type { SurfaceGrid } from './grid.js'
 import type { Navigator, NavigatorPort } from './navigator/navigator.js'
 import { DEFAULT_SURFACE_CONFIG, parseSurfaceConfig, type SurfaceConfig } from './config.js'
@@ -53,7 +54,7 @@ export class WingSurface implements SurfaceInstance {
 	}
 
 	async init(): Promise<void> {
-		const detachInput = this.#console.attach({ onInput: (input) => this.#onInput(input) })
+		const detachInput = this.#console.attach({ onInput: (input, to) => this.#onInput(input, to) })
 		// The host logs any disconnect as a surface error, so a deliberate stop names itself rather than a lost console
 		const onLost = () =>
 			this.#context.disconnect(
@@ -82,14 +83,7 @@ export class WingSurface implements SurfaceInstance {
 			onLost()
 			return
 		}
-		this.#console.setPageButtons(
-			this.#console.views.flatMap((view) =>
-				this.#grid.pageButtons.flatMap(({ bankIndex, column }) => {
-					const bank = view.banks[bankIndex]
-					return bank ? [{ bank, column }] : []
-				}),
-			),
-		)
+		this.#console.controls.drawnByPlugin(this.#pageButtons())
 		this.#navigator.setConfig(this.#console.config)
 		this.#navigator.attach(this.#port(), this.#console.views.length, this.#grid.pageButtons)
 		this.#onViewChanged(this.#console.activeView)
@@ -115,7 +109,7 @@ export class WingSurface implements SurfaceInstance {
 	}
 
 	async blank(): Promise<void> {
-		this.#console.blank()
+		this.#console.controls.blank(this.#console.activeView)
 	}
 
 	async draw(signal: AbortSignal, props: SurfaceDrawProps): Promise<void> {
@@ -171,24 +165,34 @@ export class WingSurface implements SurfaceInstance {
 		if (views.join() === this.#wingPages) return
 		this.#wingPages = views.join()
 		this.#writeKnown()
-		this.#console.setWingPages(views)
+		this.#console.controls.setEngineerViews(views)
 	}
 
 	/** Its spare buttons are given back as on the WING page, by `followWingPages`. */
 	#followMenu(): void {
-		const buttons = this.#console.views.flatMap((view, index) =>
+		const menu = this.#console.views.flatMap((view, index) =>
 			this.#navigator
 				.drawnByPlugin(index)
 				.filter((own) => own.kind === 'menu')
-				.flatMap(({ bankIndex, column, part, display }) => {
+				.flatMap(({ bankIndex, column, part, display }): PluginControl[] => {
 					const bank = view.banks[bankIndex]
-					return bank ? [{ bank, column, part, display }] : []
+					return bank ? [{ bank, column, part, kind: 'menu', display }] : []
 				}),
 		)
-		const shown = JSON.stringify(buttons.map(({ bank, column, part, display }) => [bank.path, column, part, display]))
+		const shown = JSON.stringify(menu.map(({ bank, column, part, display }) => [bank.path, column, part, display]))
 		if (shown === this.#menuShown) return
 		this.#menuShown = shown
-		this.#console.showMenu(buttons)
+		this.#console.controls.drawnByPlugin([...this.#pageButtons(), ...menu])
+	}
+
+	/** In every view, shown or not; their displays come with `writePageButtons`. */
+	#pageButtons(): PluginControl[] {
+		return this.#console.views.flatMap((view) =>
+			this.#grid.pageButtons.flatMap(({ bankIndex, column }): PluginControl[] => {
+				const bank = view.banks[bankIndex]
+				return bank ? [{ bank, column, part: 'bu', kind: 'page' }] : []
+			}),
+		)
 	}
 
 	/**
@@ -198,7 +202,7 @@ export class WingSurface implements SurfaceInstance {
 	#writeKnown(): void {
 		const index = this.#console.activeView
 		if (this.#navigator.targetPage === undefined || index === null) return
-		this.#console.awaitDraws(index)
+		this.#console.controls.awaitDraws(index)
 		const known = this.#drawn.get(this.#navigator.pageToShow)
 		for (const [controlId, display] of known ?? []) this.#write(controlId, display)
 		this.#writePageButtons()
@@ -211,7 +215,7 @@ export class WingSurface implements SurfaceInstance {
 		for (const { bankIndex, column, kind, display } of this.#navigator.drawnByPlugin(index)) {
 			const bank = view.banks[bankIndex]
 			if (kind !== 'page' || !bank) continue
-			this.#console.draw(bank, column, 'bu', display, { names: true, colors: true })
+			this.#console.controls.draw({ bank, column, part: 'bu' }, display, { names: true, colors: true })
 		}
 	}
 
@@ -246,10 +250,10 @@ export class WingSurface implements SurfaceInstance {
 		const control = this.#grid.resolve(controlId)
 		const bank = control && view?.banks[control.bankIndex]
 		if (!control || !bank || !bank.parts.includes(control.part)) return
-		this.#console.draw(bank, control.column, control.part, display, options)
+		this.#console.controls.draw({ bank, column: control.column, part: control.part }, display, options)
 	}
 
-	#onInput(input: ControlInput): void {
+	#onInput(input: ControlInput, to: Exclude<Route, 'nowhere'>): void {
 		const key = `${input.ref.bankId}/${input.ref.column}/${input.ref.part}`
 		if (input.type === 'up') {
 			// The view may have changed since the press, so the bank is looked up in every view
@@ -271,12 +275,13 @@ export class WingSurface implements SurfaceInstance {
 			return
 		}
 		const control = { bankIndex, column: input.ref.column, part: input.ref.part }
-		if (input.type === 'down' && this.#navigator.press(index, control, true)) {
+		if (to === 'navigator' && input.type === 'down' && this.#navigator.press(index, control, true)) {
 			this.#followWingPages()
 			this.#writePageButtons()
 			return
 		}
-		if (input.type === 'rotate' && this.#navigator.isOnMenu(index)) return
+		// The rest of the set menu's view is being given back
+		if (this.#navigator.isOnMenu(index)) return
 		const id = this.#grid.idFor(control)
 		if (!id) return
 		switch (input.type) {
