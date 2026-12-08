@@ -1543,6 +1543,17 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 		expect(wing.shownName('/$ctl/user/U1/3/bu')).toBe('')
 	}, 10000)
 
+	it('keeps the set names on the menu when Companion blanks the surface after the menu is shown', async () => {
+		await start({ compactWingPage: false })
+		await waitFor(() => name('U1/1') === 'Opener')
+		await surface.blank()
+		wing.consoleSet('/$ctl/user/U1/1/bu/name', 'EDIT')
+		await waitFor(() => !['EDIT', 'COMPANION'].includes(name('U1/1') ?? ''), 12000)
+		await settle()
+		expect(name('U1/1')).toBe('Opener')
+		expect(name('U1/2')).toBe('SET 2')
+	}, 20000)
+
 	it('ignores a stored Home page: the menu is still home', async () => {
 		await start({ compactWingPage: false, homePage: '1' })
 		await waitFor(() => name('U1/1') === 'Opener' && labels().join() === ' ,Opener >')

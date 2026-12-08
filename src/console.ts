@@ -359,8 +359,11 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		for (const bank of view?.banks ?? []) {
 			for (let column = 1; column <= COLUMN_COUNT; column++) {
 				for (const part of bank.parts) {
-					this.#display.set(partPath(bank, column, part), { text: undefined, color: undefined })
-					this.#awaitingDraw.add(partPath(bank, column, part))
+					const path = partPath(bank, column, part)
+					// Page buttons and the set menu are drawn by the plugin, and not drawn again after a blank
+					if (this.#pageButtonPaths.has(path) || this.#menuPaths.has(path)) continue
+					this.#display.set(path, { text: undefined, color: undefined })
+					this.#awaitingDraw.add(path)
 				}
 				this.#writeColumn(bank, column, { names: false, colors: this.#colorsDrawn(bank, column) })
 			}
