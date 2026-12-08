@@ -9,7 +9,7 @@ import {
 	settingsOfPart,
 	type ColumnSetting,
 } from './wing/column.js'
-import type { WingOscClient } from './wing/osc-client.js'
+import type { WingLink } from './wing/link.js'
 import { modeFor, type ClaimedControl, type ControlClaims, type WingEdit } from './claims.js'
 import { changedParts, TakeBackLog, TakeBackWarnings, WARNING_COLOR } from './warning.js'
 
@@ -47,7 +47,7 @@ export interface DrawOptions {
 }
 
 export interface TakeBackHost {
-	readonly client: Pick<WingOscClient, 'get' | 'set' | 'setRecently' | 'isConnected' | 'confirm' | 'ownValues'>
+	readonly link: Pick<WingLink, 'read' | 'write' | 'isReachable'>
 	readonly logger: ModuleLogger
 	/** What Companion wrote to each column, by column path; shared, so the warning and unkept values are recorded */
 	readonly written: Map<string, ColumnWritten>
@@ -64,9 +64,6 @@ export interface TakeBackHost {
 	/** After the warning's end writes */
 	warningEnded(bank: Bank, column: number): void
 }
-
-/** ms. How long to wait before reading again a value that may be a late report of our own Set. */
-const CONFIRM_DELAY = 100
 
 /** ms. A take-back of the same value within this time means the WING does not keep what is written. */
 const REPEAT_WINDOW = 2000
@@ -110,7 +107,7 @@ export class TakeBacks {
 		this.#host = host
 		this.#warnings = new TakeBackWarnings({
 			led: (bank, column, on) => {
-				host.client.set(`${columnPath(bank, column)}/led`, on ? 1 : 0)
+				host.link.write(`${columnPath(bank, column)}/led`, on ? 1 : 0)
 				const parts = this.#warnings.parts(bank, column)
 				if (parts) host.blinkButtons(bank, column, parts, on)
 			},
@@ -160,12 +157,10 @@ export class TakeBacks {
 	}
 
 	/**
-	 * A fallback for change events that did not come. `afterDrop`: the first check after a reconnect, when a warning's
-	 * blink may have been cut off with the LED on.
-	 */
-	async checkAll(afterDrop = false): Promise<void> {
+	/** A fallback for change events that did not come. */
+	async checkAll(): Promise<void> {
 		const columns = new Map((this.#host.claims()?.taken ?? []).map((c) => [columnPath(c.bank, c.column), c]))
-		await Promise.all([...columns.values()].map(async (c) => this.#checkColumn(c.bank, c.column, 'check', afterDrop)))
+		await Promise.all([...columns.values()].map(async (c) => this.#checkColumn(c.bank, c.column, 'check')))
 	}
 
 	warningParts(bank: Bank, column: number): ReadonlySet<ControlPart> | undefined {
@@ -183,7 +178,7 @@ export class TakeBacks {
 	async warn(bank: Bank, column: number, name: string): Promise<void> {
 		const host = this.#host
 		const claims = host.claims()
-		if (!claims || !host.client.isConnected) return
+		if (!claims || !host.link.isReachable) return
 		const taken = claims.takenParts(bank, column)
 		if (taken.length === 0) return
 		// Nothing was changed on the WING, so what the restore reads is not kept as an original
@@ -215,7 +210,7 @@ export class TakeBacks {
 		const now = Date.now()
 		for (const [settingPath, recent] of this.#recent) if (settingPath.startsWith(`${path}/`)) recent.at = now
 		const claims = host.claims()
-		if (!claims?.isColumnTaken(bank, column) || !host.client.isConnected) return
+		if (!claims?.isColumnTaken(bank, column) || !host.link.isReachable) return
 		const taken = claims.takenParts(bank, column)
 		const parts = taken.filter((part) => restore?.parts.has(part) ?? true)
 		const companionNames = parts.filter((part) => host.drawOptions(bank, column, part).names)
@@ -229,15 +224,15 @@ export class TakeBacks {
 			// Not Companion's: no longer defended
 			if (written) delete written.names[part]
 			const name = restore?.names[part]
-			if (name !== undefined) host.client.set(`${path}/${part}/name`, name)
+			if (name !== undefined) host.link.write(`${path}/${part}/name`, name)
 		}
 		if (!companionColors) {
 			if (written) {
 				delete written.col
 				delete written.led
 			}
-			if (restore?.col !== undefined) host.client.set(`${path}/col`, restore.col)
-			if (restore?.led !== undefined) host.client.set(`${path}/led`, restore.led)
+			if (restore?.col !== undefined) host.link.write(`${path}/col`, restore.col)
+			if (restore?.led !== undefined) host.link.write(`${path}/led`, restore.led)
 		}
 	}
 
@@ -318,62 +313,34 @@ export class TakeBacks {
 	 * Read the column's taken-over settings, and take back those changed on the WING: the WING's new values become
 	 * the originals, and Companion's mode, label and colour are written again.
 	 *
-	 * The values are read rather than taken from the event, so our own writes (which the WING may report too) are
-	 * seen as unchanged. A value read while a newer write of ours was on its way is left alone: that write's own
-	 * event checks it again. The WING reports changes on the same socket and address as it answers a Get, so a
-	 * value we set a moment ago may be a late report of that Set: such a value is read once more before it counts.
+	 * A value read while a newer write of ours was on its way is left alone: that write's own event checks it again.
+	 * So is one the link found lost and sent again.
 	 */
-	async #checkColumn(bank: Bank, column: number, foundBy: TakeBack['foundBy'], afterDrop = false): Promise<void> {
+	async #checkColumn(bank: Bank, column: number, foundBy: TakeBack['foundBy']): Promise<void> {
 		const host = this.#host
 		const claims = host.claims()
-		if (!claims || !host.client.isConnected) return
+		if (!claims || !host.link.isReachable) return
 		const gone = () => host.stopped() || claims !== host.claims()
 		const path = columnPath(bank, column)
 		const expected = this.#expected(bank, column)
 		if (expected.size === 0) return
 		await this.#keepUnwritten(bank, column, claims)
 		if (gone()) return
-		const read = async (settings: ColumnSetting[]) =>
-			Promise.all(settings.map(async (setting) => host.client.get(`${path}/${setting}`)))
-		/** The settings whose value differs from ours, while ours is still what we expected when reading */
-		const differing = (settings: ColumnSetting[], values: (string | undefined)[]) => {
-			const now = this.#expected(bank, column)
-			const found = new Map<ColumnSetting, string>()
-			settings.forEach((setting, i) => {
-				const value = values[i]
-				const want = expected.get(setting)
-				if (value === undefined || want === undefined || now.get(setting) !== want) return
-				if (sameValue(setting, value, want)) host.client.confirm(`${path}/${setting}`)
-				else found.set(setting, value)
-			})
-			return found
-		}
-
 		const settings = [...expected.keys()]
-		const values = await read(settings)
-		const found = differing(settings, values)
+		const readings = await Promise.all(settings.map(async (setting) => host.link.read(`${path}/${setting}`)))
+		const values = readings.map((reading) => reading.value)
+		const now = this.#expected(bank, column)
+		const found = new Map<ColumnSetting, string>()
+		settings.forEach((setting, i) => {
+			const { value, whose } = readings[i]
+			const want = expected.get(setting)
+			if (value === undefined || want === undefined || now.get(setting) !== want) return
+			if (sameValue(setting, value, want) || whose === 'in-flight' || whose === 'lost') return
+			found.set(setting, value)
+		})
 		if (gone()) return
 		await this.#keepOverwrittenNames(bank, column, settings, values, expected)
 		if (gone()) return
-		const doubtful = [...found].filter(([s, v]) => host.client.setRecently(`${path}/${s}`, v)).map(([s]) => s)
-		if (doubtful.length > 0) {
-			await new Promise((resolve) => setTimeout(resolve, CONFIRM_DELAY))
-			const again = differing(doubtful, await read(doubtful))
-			if (gone()) return
-			for (const setting of doubtful) if (again.get(setting) !== found.get(setting)) found.delete(setting)
-		}
-
-		for (const [setting, value] of found) {
-			// A lost mode takes ch, cc and val with it, which only a take-back writes again. The LED has two values,
-			// both ours once it blinked, so only a drop shows that an earlier one is a lost Set
-			if (isModeSetting(setting) || (setting === 'led' && !afterDrop)) continue
-			const settingPath = `${path}/${setting}`
-			const ours = host.client.ownValues(settingPath).slice(0, -1)
-			if (!ours.some((earlier) => sameValue(setting, value, earlier))) continue
-			// Our earlier value: the later Set was lost on the way (a network drop), so it is sent again
-			found.delete(setting)
-			host.client.set(settingPath, expected.get(setting)!)
-		}
 
 		const edit: WingEdit = { parts: {} }
 		const changed: ColumnSetting[] = []
@@ -449,9 +416,9 @@ export class TakeBacks {
 			}
 		}
 
-		const values = await Promise.all(toRead.map(async (setting) => host.client.get(`${path}/${setting}`)))
+		const readings = await Promise.all(toRead.map(async (setting) => host.link.read(`${path}/${setting}`)))
 		toRead.forEach((setting, i) => {
-			const value = values[i]
+			const { value } = readings[i]
 			if (value === undefined) return
 			addToEdit(edit, setting, value)
 			if (isColumnWide(setting)) restore[setting] = value
@@ -470,15 +437,15 @@ export class TakeBacks {
 		const settings = [...(this.#unwrittenReports.get(path) ?? [])]
 		this.#unwrittenReports.delete(path)
 		if (settings.length === 0) return
-		const values = await Promise.all(settings.map(async (setting) => host.client.get(`${path}/${setting}`)))
+		const readings = await Promise.all(settings.map(async (setting) => host.link.read(`${path}/${setting}`)))
 		const now = this.#expected(bank, column)
 		const edit: WingEdit = { parts: {} }
 		let kept = false
 		settings.forEach((setting, i) => {
-			const value = values[i]
+			const { value, whose } = readings[i]
 			if (value === undefined || now.has(setting)) return
 			// Written by Companion before it stopped writing labels or colours: still ours, not the engineer's
-			if (host.client.ownValues(`${path}/${setting}`).some((own) => sameValue(setting, value, own))) return
+			if (whose !== 'not-ours') return
 			addToEdit(edit, setting, value)
 			kept = true
 		})
@@ -508,7 +475,7 @@ export class TakeBacks {
 			this.#reportedNames.delete(settingPath)
 			const ours = expected.get(setting)
 			if (key !== 'name' || reported === undefined || warning?.has(part)) continue
-			if (values[i] !== ours || reported === ours || host.client.setRecently(settingPath, reported)) continue
+			if (values[i] !== ours || reported === ours) continue
 			const control = claims?.control(bank, column, part)
 			if (control) await claims?.keepOriginalName(control, reported)
 		}
@@ -519,16 +486,16 @@ export class TakeBacks {
 		const host = this.#host
 		const parts = this.#warnings.parts(bank, column)
 		const name = this.#warnings.name(bank, column)
-		if (!parts || name === undefined || !host.client.isConnected) return
+		if (!parts || name === undefined || !host.link.isReachable) return
 		const path = columnPath(bank, column)
 		const written = host.written.get(path) ?? { names: {} }
 		host.written.set(path, written)
 		for (const part of parts) {
 			written.names[part] = name
-			host.client.set(`${partPath(bank, column, part)}/name`, name)
+			host.link.write(`${partPath(bank, column, part)}/name`, name)
 		}
 		written.col = WARNING_COLOR
-		host.client.set(`${path}/col`, String(WARNING_COLOR))
+		host.link.write(`${path}/col`, String(WARNING_COLOR))
 	}
 
 	/**

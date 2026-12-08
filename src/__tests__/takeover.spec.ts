@@ -2,9 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WingConsole } from '../console.js'
 import type { TakeBack } from '../takeback.js'
 import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
-import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import type { View } from '../wing/banks.js'
-import { compactBankValues, fakeInitialValues, FakeWing } from './fake-wing.js'
+import { compactBankValues, fakeInitialValues, FakeWing, wingConsole } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
 	const start = performance.now()
@@ -27,10 +26,13 @@ describe('WingConsole on a fake full WING: takes over and gives back', () => {
 		wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), ...extra })
 		await wing.start()
 		let ready: View[] | null = null
-		console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'], ...config },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['1'],
+			...config,
+		})
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.start()
 		await waitFor(() => ready !== null && wing.holder !== null)
@@ -155,18 +157,15 @@ describe('WingConsole on a fake Compact: takes over only used buttons', () => {
 		})
 		await wing.start()
 		let ready: View[] | null = null
-		console_ = new WingConsole(
-			{
-				...DEFAULT_CONNECTION_CONFIG,
-				model: 'compact',
-				address: '127.0.0.1',
-				oscPort: wing.port,
-				views: ['U'],
-				compactWingPage: false,
-				compactOnlyUsed: true,
-			},
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			model: 'compact',
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['U'],
+			compactWingPage: false,
+			compactOnlyUsed: true,
+		})
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.start()
 		await waitFor(() => ready !== null)
@@ -204,10 +203,13 @@ describe('WingConsole: takeover edge cases', () => {
 		wing = new FakeWing(config.model === 'compact' ? 'wing-compact' : 'ngc-full', initial)
 		await wing.start()
 		let ready: View[] | null = null
-		console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'], ...config },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['1'],
+			...config,
+		})
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.start()
 		await waitFor(() => ready !== null && wing.holder !== null)
@@ -245,10 +247,7 @@ describe('WingConsole: takeover edge cases', () => {
 		delete initial['/$ctl/user/sel']
 		wing = new FakeWing('ngc-full', initial)
 		await wing.start()
-		console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] })
 		const intervals: unknown[] = []
 		const realSetInterval = globalThis.setInterval
 		const spy = vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms: number) => {
@@ -363,17 +362,14 @@ describe('WingConsole: takeover edge cases', () => {
 		})
 		await wing.start()
 		let ready = false
-		console_ = new WingConsole(
-			{
-				...DEFAULT_CONNECTION_CONFIG,
-				model: 'compact',
-				address: '127.0.0.1',
-				oscPort: wing.port,
-				views: ['U'],
-				compactWingPage: false,
-			},
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			model: 'compact',
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['U'],
+			compactWingPage: false,
+		})
 		console_.on('ready', () => (ready = true))
 		console_.start()
 		await new Promise((r) => setTimeout(r, 300))

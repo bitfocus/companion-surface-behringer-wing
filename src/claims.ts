@@ -1,7 +1,7 @@
 import { createModuleLogger } from '@companion-surface/base'
 import { columnPath, COLUMN_COUNT, partPath, type Bank, type ControlPart } from './wing/banks.js'
 import { BUTTON_UNLIT_VALUE, ENCODER_CENTRE } from './events/decoder.js'
-import type { WingOscClient } from './wing/osc-client.js'
+import type { WingLink } from './wing/link.js'
 import type { DrawOptions } from './takeback.js'
 
 /** MIDI CC, push (WRP p.130) */
@@ -67,7 +67,7 @@ const logger = createModuleLogger('Claims')
  * snapshot recall can undo it. `takeBack()` keeps such a change as the new original and takes the control back.
  */
 export class ControlClaims {
-	readonly #client: WingOscClient
+	readonly #link: Pick<WingLink, 'read' | 'write'>
 	readonly #midiChannel: number
 	readonly #writes: (control: ClaimedControl) => DrawOptions
 	readonly #controls: ClaimedControl[] = []
@@ -84,12 +84,12 @@ export class ControlClaims {
 
 	/** `writes`: whether Companion writes the control's label and its column's colour; only those are restored. */
 	constructor(
-		client: WingOscClient,
+		link: Pick<WingLink, 'read' | 'write'>,
 		banks: readonly Bank[],
 		midiChannel: number,
 		writes: (control: ClaimedControl) => DrawOptions,
 	) {
-		this.#client = client
+		this.#link = link
 		this.#midiChannel = midiChannel
 		this.#writes = writes
 
@@ -265,21 +265,21 @@ export class ControlClaims {
 		this.#originalParts.delete(control.path)
 		const writes = this.#writes(control)
 		if (original) {
-			this.#client.set(`${control.path}/mode`, original.mode)
+			this.#link.write(`${control.path}/mode`, original.mode)
 			if (original.midi) {
 				for (const [key, value] of Object.entries(original.midi)) {
-					if (value !== undefined) this.#client.set(`${control.path}/${key}`, value)
+					if (value !== undefined) this.#link.write(`${control.path}/${key}`, value)
 				}
 			}
-			if (writes.names && original.name !== undefined) this.#client.set(`${control.path}/name`, original.name)
+			if (writes.names && original.name !== undefined) this.#link.write(`${control.path}/name`, original.name)
 		}
 		if (this.isColumnTaken(control.bank, control.column)) return
 
 		const column = columnPath(control.bank, control.column)
 		const originalColumn = this.#originalColumns.get(column)
 		this.#originalColumns.delete(column)
-		if (writes.colors && originalColumn?.led !== undefined) this.#client.set(`${column}/led`, originalColumn.led)
-		if (writes.colors && originalColumn?.col !== undefined) this.#client.set(`${column}/col`, originalColumn.col)
+		if (writes.colors && originalColumn?.led !== undefined) this.#link.write(`${column}/led`, originalColumn.led)
+		if (writes.colors && originalColumn?.col !== undefined) this.#link.write(`${column}/col`, originalColumn.col)
 		logger.debug(`Gave back ${control.path}`)
 	}
 
@@ -300,7 +300,7 @@ export class ControlClaims {
 
 	async #readMidi(control: ClaimedControl): Promise<OriginalPart['midi']> {
 		const [ch, cc, note, val] = await Promise.all(
-			['ch', 'cc', 'note', 'val'].map(async (k) => this.#client.get(`${control.path}/${k}`)),
+			['ch', 'cc', 'note', 'val'].map(async (k) => this.#value(`${control.path}/${k}`)),
 		)
 		return { ch, cc, note, val }
 	}
@@ -312,16 +312,22 @@ export class ControlClaims {
 
 	/** Once more if the reply is lost: once taken over, the console's value is ours and no longer the original. */
 	async #readOriginal(path: string): Promise<string | undefined> {
-		return (await this.#client.get(path)) ?? this.#client.get(path)
+		return (await this.#value(path)) ?? this.#value(path)
+	}
+
+	async #value(path: string): Promise<string | undefined> {
+		return (await this.#link.read(path)).value
 	}
 
 	#applyMode(control: ClaimedControl): void {
 		// The mode first: `ch`, `cc` and `val` only exist once the mode is a MIDI mode (WRP p.128–131)
-		this.#client.set(`${control.path}/mode`, modeFor(control.part))
-		this.#client.set(`${control.path}/ch`, this.#midiChannel)
-		this.#client.set(`${control.path}/cc`, control.cc)
-		// A button's LED shows its `val`: unlit until the console writes what Companion draws
-		this.#client.set(`${control.path}/val`, control.part === 'enc' ? ENCODER_CENTRE : BUTTON_UNLIT_VALUE)
+		this.#link.write([
+			[`${control.path}/mode`, modeFor(control.part)],
+			[`${control.path}/ch`, this.#midiChannel],
+			[`${control.path}/cc`, control.cc],
+			// A button's LED shows its `val`: unlit until the console writes what Companion draws
+			[`${control.path}/val`, control.part === 'enc' ? ENCODER_CENTRE : BUTTON_UNLIT_VALUE],
+		])
 	}
 }
 

@@ -2,6 +2,11 @@ import dgram from 'node:dgram'
 import EventEmitter from 'node:events'
 import osc from 'osc'
 import type { ControlEventSource, ControlEventSourceEvents } from '../events/source.js'
+import { OscSubscriptionSource } from '../events/osc-subscription.js'
+import { WingConsole } from '../console.js'
+import type { ConnectionConfig } from '../config.js'
+import { WingLink } from '../wing/link.js'
+import { OscAdapter } from '../wing/osc-adapter.js'
 
 const MIDI_CC_BUTTON_MODES = new Set(['MIDICCP', 'MIDICCT'])
 
@@ -247,4 +252,12 @@ export function fakeInitialValues(model: string): Record<string, string> {
 		}
 	}
 	return initial
+}
+
+/** A console on a link over OSC: its events from the OSC Subscription, or from `native` as the native stream. */
+export function wingConsole(config: ConnectionConfig, native: FakeWing | null = null): WingConsole {
+	const adapter = new OscAdapter({ host: config.address, port: config.oscPort }, (client) =>
+		native ? new FakeNativeSource(native) : new OscSubscriptionSource(client),
+	)
+	return new WingConsole(config, new WingLink(adapter))
 }

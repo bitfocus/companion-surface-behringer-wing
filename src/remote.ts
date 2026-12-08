@@ -8,9 +8,9 @@ import {
 } from '@companion-surface/base'
 import EventEmitter from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { WingConsole, type EventSourceFactory } from './console.js'
-import { OscSubscriptionSource } from './events/osc-subscription.js'
-import { NativeEventSource } from './events/native/index.js'
+import { WingConsole } from './console.js'
+import { WingLink } from './wing/link.js'
+import { nativeAdapter, subscriptionAdapter } from './wing/osc-adapter.js'
 import { WingDiscovery } from './wing/discovery.js'
 import { modelDisplayName, type WingInfo } from './wing/info.js'
 import {
@@ -27,10 +27,9 @@ import {
 // Companion saves a connection as a stop and then a start, without waiting between them (Surface/Outbound.ts saveConfig)
 const SAVE_GRACE_MS = 1000
 
-const createEventSource: EventSourceFactory = (config, client) =>
-	config.eventSource === 'native'
-		? new NativeEventSource({ host: config.address, port: config.nativePort })
-		: new OscSubscriptionSource(client)
+function linkTo(config: ConnectionConfig): WingLink {
+	return new WingLink(config.eventSource === 'native' ? nativeAdapter(config) : subscriptionAdapter(config))
+}
 
 /** Every setting but the type and first layer at its default: see `defaultConnectionOptions`. */
 export function discoveredConnection(info: WingInfo): DiscoveredRemoteSurfaceInfo {
@@ -121,7 +120,7 @@ export class WingRemoteService
 						'In Surfaces > Remote, remove the connection and add it again.',
 				)
 			}
-			const wing = new WingConsole(config, createEventSource)
+			const wing = new WingConsole(config, linkTo(config))
 			wing.on('ready', (info) => {
 				this.emit('surfacesConnected', [
 					{

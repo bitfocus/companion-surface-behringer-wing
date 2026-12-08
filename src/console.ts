@@ -1,6 +1,6 @@
 import EventEmitter from 'node:events'
 import { createModuleLogger, type ModuleLogger } from '@companion-surface/base'
-import { GET_TIMEOUT_MS, LOST_AFTER_MS, WingOscClient } from './wing/osc-client.js'
+import { GET_TIMEOUT_MS, LOST_AFTER_MS, type WingLink, type WingValue } from './wing/link.js'
 import {
 	columnPath,
 	compactViewForMode,
@@ -23,7 +23,6 @@ import {
 	ENCODER_CENTRE,
 	type ControlInput,
 } from './events/decoder.js'
-import type { ControlEventSource } from './events/source.js'
 import { hasWingPage, sameSetup, setupProblems, type ConnectionConfig } from './config.js'
 import { PAGE_LOCK_WARNING_NAME, SETUP_WARNING_NAME, WARNING_COLOR } from './warning.js'
 import { TakeBacks, type ColumnWritten, type DrawOptions, type TakeBack } from './takeback.js'
@@ -36,8 +35,6 @@ const VERIFY_INTERVAL = 10000
  */
 const VIEW_POLL_INTERVAL = 1000
 const CONSOLE_WARNING_COLUMN = 1
-/** ms */
-const HELD_ECHO_WINDOW_MS = 100
 /** ms. After Companion's redraw that follows a release. */
 const RELIGHT_FALLBACK_MS = 300
 const BUTTON_PRESSED_VALUE = 127
@@ -74,9 +71,6 @@ export interface WingConsoleEvents {
 	takenBack: [takeBack: TakeBack]
 }
 
-/** The OSC client is passed for sources that share it. */
-export type EventSourceFactory = (config: ConnectionConfig, client: WingOscClient) => ControlEventSource
-
 export interface InputListener {
 	onInput(input: ControlInput): void
 }
@@ -84,10 +78,9 @@ export interface InputListener {
 export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#config: ConnectionConfig
 	readonly #logger: ModuleLogger
-	readonly #client: WingOscClient
-	readonly #createSource: EventSourceFactory
+	readonly #link: WingLink
 	/** Only while the console matches the configured type: a refused console must keep its Subscription free */
-	#source: ControlEventSource | null = null
+	#listening = false
 	readonly #decoder: ControlInputDecoder
 	readonly #display = new Map<string, PartDisplay>()
 	readonly #written = new Map<string, ColumnWritten>()
@@ -127,15 +120,14 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	#viewTimer: NodeJS.Timeout | undefined
 	#stopped = false
 
-	constructor(config: ConnectionConfig, createSource: EventSourceFactory) {
+	constructor(config: ConnectionConfig, link: WingLink) {
 		super()
 		this.#config = config
 		this.#logger = createModuleLogger(`Console/${config.address}`)
-		this.#client = new WingOscClient({ host: config.address, port: config.oscPort })
-		this.#createSource = createSource
-		this.#decoder = new ControlInputDecoder((valPath) => this.#client.set(valPath, ENCODER_CENTRE))
+		this.#link = link
+		this.#decoder = new ControlInputDecoder((valPath) => this.#link.write(valPath, ENCODER_CENTRE))
 		this.#takeBacks = new TakeBacks({
-			client: this.#client,
+			link: this.#link,
 			logger: this.#logger,
 			written: this.#written,
 			claims: () => this.#claims,
@@ -153,12 +145,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			warningEnded: (bank, column) => this.#releaseSetupHolds(bank, column),
 		})
 
-		this.#client.on('connected', (info) => {
+		this.#link.on('reachable', (info) => {
 			this.#onConnected(info).catch((e) => this.#logger.error(`Failed to prepare the console: ${e}`))
 		})
-		this.#client.on('lost', () => this.#onLost())
+		this.#link.on('unreachable', () => this.#onLost())
 		// The release of a held control may be lost with it: Companion must not keep the key down
-		this.#client.on('interrupted', () => this.#confirmHeld())
+		this.#link.on('may-have-missed', () => this.#confirmHeld())
+		this.#link.on('change', (path, value) => this.#onValue(path, value))
 	}
 
 	get config(): ConnectionConfig {
@@ -181,7 +174,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	}
 
 	get info(): WingInfo | null {
-		return this.#client.info
+		return this.#link.info
 	}
 
 	/** Once true, the console emits nothing more, `lost` included. */
@@ -203,9 +196,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		return this.#readyCount > 1
 	}
 
-	/** The event source starts once the console is known to be the configured type. */
+	/** Console changes are listened to once the console is known to be the configured type. */
 	start(): void {
-		this.#client.start()
+		this.#link.start()
 	}
 
 	/** Restores the originals if configured, and controls borrowed for the setup warning or the set menu always. Waits briefly so the restore is actually sent. */
@@ -215,13 +208,13 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#clearTimers()
 		this.#takeBacks.flushLog()
 		// Close the surface now: Companion may open the next connection's surface before this one finishes
-		if (this.#client.isConnected) this.emit('lost')
-		this.#stopSource()
+		if (this.#link.isReachable) this.emit('lost')
+		this.#stopListening()
 		const borrowed =
 			this.#claims?.controls.filter((control) => this.#isBorrowed(control) || this.#menuPaths.has(control.path)) ?? []
 		// A warning ends with Companion's label, colour and LED, which the restore may then replace
-		let written = this.#takeBacks.endAll() && this.#client.isConnected
-		if (this.#claims && this.#client.isConnected) {
+		let written = this.#takeBacks.endAll() && this.#link.isReachable
+		if (this.#claims && this.#link.isReachable) {
 			const claims = this.#claims
 			await claims.settled()
 			if (this.config.restoreOnClose) claims.restore()
@@ -229,7 +222,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			written ||= this.config.restoreOnClose || borrowed.length > 0
 		}
 		if (written) await new Promise((resolve) => setTimeout(resolve, 250))
-		this.#client.stop()
+		this.#link.stop()
 		this.removeAllListeners()
 	}
 
@@ -344,10 +337,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	/** WING and Rack only. Emits `viewChanged` at once, without waiting for the console to report the layer. */
 	selectView(index: number): void {
 		const view = this.#views[index]
-		if (!view || this.#config.model === 'compact' || !this.#client.isConnected) return
+		if (!view || this.#config.model === 'compact' || !this.#link.isReachable) return
 		this.#selections++
 		// As ascii, the form a Get answers, which avoids the 0- or 1-based int (WRP p.72 fn 66)
-		this.#client.set(LAYER_SELECT_PATH, view.id)
+		this.#link.write(LAYER_SELECT_PATH, view.id)
 		if (index === this.#activeView) return
 		this.#activeView = index
 		this.emit('viewChanged', index)
@@ -395,7 +388,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	async #showColumnWarning(name: string): Promise<void> {
 		const claims = this.#claims
-		if (!claims || !this.#client.isConnected) return
+		if (!claims || !this.#link.isReachable) return
 		const bank = this.#views[this.#activeView ?? 0]?.banks[0]
 		if (!bank) return
 		const controls = bank.parts.flatMap((part) => claims.control(bank, CONSOLE_WARNING_COLUMN, part) ?? [])
@@ -413,17 +406,17 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/** Normally run every second. Public for tests. */
 	async readActiveViewNow(): Promise<void> {
-		const info = this.#client.info
+		const info = this.#link.info
 		if (!info || this.#views.length === 0) return
 
 		let viewId: string | null = null
 		const selections = this.#selections
 		if (info.model === 'compact') {
-			const mode = await this.#client.get(COMPACT_MODE_PATH)
+			const { value: mode } = await this.#link.read(COMPACT_MODE_PATH)
 			if (mode === undefined) return
 			viewId = compactViewForMode(mode)
 		} else {
-			const sel = await this.#client.get(LAYER_SELECT_PATH)
+			const { value: sel } = await this.#link.read(LAYER_SELECT_PATH)
 			if (sel === undefined) return
 			viewId = String(Number(sel))
 		}
@@ -468,7 +461,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		// After a reconnect the same claims go on, so they keep the originals and know what was taken over
 		const resumed = this.#claims !== null && this.#views.map((v) => v.id).join() === views.map((v) => v.id).join()
 		if (!resumed) {
-			this.#claims = new ControlClaims(this.#client, banks, this.config.midiChannel, (control) =>
+			this.#claims = new ControlClaims(this.#link, banks, this.config.midiChannel, (control) =>
 				this.#restoreOptionsOf(control),
 			)
 			this.#onWingPage = new Set(hasWingPage(this.config) ? views.map((v) => v.id) : [])
@@ -494,14 +487,11 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			this.#reconcile()
 			this.#reconcileControls((control) => claims.isUnreadable(control))
 		}
-		this.#startSource()
+		this.#listening = true
 		this.#onTakenChanged()
 		// The engineer may have edited the console during the drop: their values become the originals
-		if (resumed) await this.#takeBacks.checkAll(true)
+		if (resumed) await this.#takeBacks.checkAll()
 		if (this.#stopped) return
-		// After the check, so what Companion wrote during the drop is not taken for the engineer's
-		if (resumed) this.#client.resendUnconfirmed()
-		else this.#client.dropUnconfirmed()
 		await this.readActiveViewNow()
 		if (this.#stopped) return
 
@@ -568,14 +558,14 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/** Does nothing before the console answers: connecting applies it then. */
 	#reconcile(filter: (control: ClaimedControl) => boolean = () => true): void {
-		if (this.#client.info?.model !== 'compact') return
+		if (this.#link.info?.model !== 'compact') return
 		this.#reconcileControls(filter)
 	}
 
 	/** Does nothing once stopping, so nothing is taken over again after the restore. */
 	#reconcileControls(filter: (control: ClaimedControl) => boolean): void {
 		const claims = this.#claims
-		if (!claims || !this.#client.isConnected || this.#stopped) return
+		if (!claims || !this.#link.isReachable || this.#stopped) return
 		for (const control of claims.controls) {
 			if (!filter(control)) continue
 			const { bank, column, part } = control
@@ -589,8 +579,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/** Hold nothing on a console of another type: no claims to restore, and no Subscription or native connection. */
 	#refuse(): void {
-		this.#client.dropUnconfirmed()
-		this.#stopSource()
+		this.#stopListening()
 		if (this.#claims) {
 			const written = new Map(this.#written)
 			this.#parked = { claims: this.#claims, views: this.#views, written, onWingPage: this.#onWingPage }
@@ -608,19 +597,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#written.clear()
 	}
 
-	#startSource(): ControlEventSource {
-		if (this.#source) return this.#source
-		const source = this.#createSource(this.#config, this.#client)
-		source.on('value', (path, value, text) => this.#onValue(path, value, text))
-		source.start()
-		this.#source = source
-		return source
-	}
-
-	#stopSource(): void {
-		this.#source?.stop()
-		this.#source?.removeAllListeners()
-		this.#source = null
+	#stopListening(): void {
+		this.#listening = false
+		this.#link.watch([])
 	}
 
 	#onLost(): void {
@@ -653,7 +632,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	async #confirmHeldControl(valPath: string, deadline: number): Promise<void> {
 		// Bounded by count too: a Get with no socket answers at once
 		for (let read = 0; read < LOST_AFTER_MS / GET_TIMEOUT_MS; read++) {
-			const value = await this.#client.get(valPath)
+			const { value } = await this.#link.read(valPath)
 			if (this.#stopped || !this.#decoder.heldValPaths.includes(valPath)) return
 			if (value !== undefined && Number(value) > 0) return
 			if (value !== undefined || Date.now() >= deadline) break
@@ -720,7 +699,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#claimedValPaths = valPaths
 
 		this.#takeBacks.follow(this.#claims?.taken ?? [])
-		this.#source?.setWatchedPaths(this.#watchedPaths())
+		if (this.#listening) this.#link.watch(this.#watchedPaths())
 	}
 
 	#watchedPaths(): string[] {
@@ -754,39 +733,26 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		}
 	}
 
-	/** Lets its encoder and the native source follow a changed mode. */
 	#onTakenBack(takeBack: TakeBack, edit: WingEdit): void {
-		const modes = Object.values(edit.parts).some((values) => values.mode !== undefined)
-		if (modes) {
-			const path = columnPath(takeBack.bank, takeBack.column)
-			if (edit.parts.enc?.mode !== undefined) this.#decoder.setEncoderValue(`${path}/enc/val`, ENCODER_CENTRE)
-			// A recall recreates the `val` nodes: let the native source resolve their ids again
-			this.#source?.setWatchedPaths(this.#watchedPaths())
+		if (edit.parts.enc?.mode !== undefined) {
+			this.#decoder.setEncoderValue(`${columnPath(takeBack.bank, takeBack.column)}/enc/val`, ENCODER_CENTRE)
 		}
 		this.emit('takenBack', takeBack)
 	}
 
-	#onValue(path: string, value: number, text?: string): void {
+	#onValue(path: string, value: WingValue): void {
 		if (path === LAYER_SELECT_PATH || path === COMPACT_MODE_PATH) {
 			// The event's own value may be 0- or 1-based (WRP p.72 fn 66), so read the ascii form instead
 			this.readActiveViewNow().catch((e) => this.#logger.debug(`Reading the layer failed: ${e}`))
 			return
 		}
-		if (this.#takeBacks.onValue(path, text)) return
-		if (Number.isNaN(value)) return
-		// A WING that reports our Sets back would turn our own `val` writes into presses. The native stream always
-		// does, and repeats the `val` while the console rebuilds the control (real Compact, FW 3.1.1: +10, +31, +44 ms)
-		const heldWindow = this.#heldEchoWindow(path, value)
-		const ownSet =
-			this.#source?.kind === 'native'
-				? this.#client.isReportOfOwnSet(path, String(value), heldWindow)
-				: (heldWindow === undefined || this.#client.isReportOfOwnSet(path, String(value), heldWindow)) &&
-					this.#client.isEchoOfOwnSet(path, String(value))
-		if (ownSet) return
+		if (this.#takeBacks.onValue(path, typeof value === 'string' ? value : undefined)) return
+		const number = Number(value)
+		if (Number.isNaN(number)) return
 		// The Subscription reports every control; a control that is not claimed (or nothing, when nothing is) is
 		// someone else's, and must not be decoded, let alone re-centred
 		if (!this.#claimedValPaths.has(path)) return
-		const input = this.#decoder.decode(path, value)
+		const input = this.#decoder.decode(path, number)
 		if (!input) return
 		const control = this.#claims?.taken.find((c) => `${c.path}/val` === path)
 		if (control && input.type !== 'rotate') this.#onButtonMoved(control, input.type === 'down')
@@ -794,15 +760,6 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		if (control && this.#isBorrowed(control)) return
 		this.#logger.debug(`${input.type} ${path}${input.type === 'rotate' ? ` ${input.delta}` : ''}`)
 		this.#listener.onInput(input)
-	}
-
-	/**
-	 * We never write a held button's `val`, so while it is held a report of our unlit value is the release, unless
-	 * it is the echo of a Set sent just before the press (real Compact: within 50 ms).
-	 */
-	#heldEchoWindow(path: string, value: number): number | undefined {
-		if (value !== BUTTON_UNLIT_VALUE || !this.#decoder.heldValPaths.includes(path)) return undefined
-		return HELD_ECHO_WINDOW_MS
 	}
 
 	/**
@@ -832,7 +789,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		column: number,
 		options: DrawOptions & { force?: boolean; parts?: readonly ControlPart[] },
 	): void {
-		if (!this.#client.isConnected) return
+		if (!this.#link.isReachable) return
 		const claims = this.#claims
 		// A column with no control taken over is the engineer's, and so is a control that is not taken over
 		if (!claims?.isColumnTaken(bank, column)) return
@@ -854,7 +811,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 				const kept = unkept?.asked === name ? unkept.kept : name
 				if (options.force || written.names[part] !== kept) {
 					written.names[part] = name
-					this.#client.set(`${path}/${part}/name`, name)
+					this.#link.write(`${path}/${part}/name`, name)
 				}
 			}
 		}
@@ -870,11 +827,11 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			if (options.force || written.col !== col) {
 				written.col = col
 				// As ascii text, which avoids the unverified int offset (research §2.4)
-				this.#client.set(`${path}/col`, String(col))
+				this.#link.write(`${path}/col`, String(col))
 			}
 			if (!warning && (options.force || written.led !== led)) {
 				written.led = led
-				this.#client.set(`${path}/led`, led)
+				this.#link.write(`${path}/led`, led)
 			}
 		}
 
@@ -898,6 +855,6 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const vals = (written.vals ??= {})
 		if (!force && vals[part] === val) return
 		vals[part] = val
-		this.#client.set(valPath, val)
+		this.#link.write(valPath, val)
 	}
 }

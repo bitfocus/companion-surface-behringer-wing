@@ -2,11 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SurfaceContext } from '@companion-surface/base'
 import { WingConsole } from '../console.js'
 import { DEFAULT_CONNECTION_CONFIG, parseConnectionConfig, SURFACE_CONFIG_FIELDS } from '../config.js'
-import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import { createGrid } from '../grid.js'
 import { WingSurface } from '../surface.js'
 import type { SetTimer } from '../page-follower.js'
-import { FakeNativeSource, fakeInitialValues, FakeWing } from './fake-wing.js'
+import { fakeInitialValues, FakeWing, wingConsole } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
 	const start = Date.now()
@@ -107,10 +106,13 @@ describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21
 		}
 		wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '2' })
 		await wing.start()
-		console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['2', '5'], startPage: 20 },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['2', '5'],
+			startPage: 20,
+		})
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -243,7 +245,7 @@ describe('WingSurface on a fake full WING, layers typed as "9, 1-4" from page 10
 			layers: '9, 1-4',
 			startPage: 10,
 		})
-		const console_ = new WingConsole(config, (_config, client) => new OscSubscriptionSource(client))
+		const console_ = wingConsole(config)
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -313,10 +315,7 @@ describe('WingSurface on a fake full WING, layers "1-4, 9" with sets 21-25 and 3
 	beforeEach(async () => {
 		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
 		await wing.start()
-		console_ = new WingConsole(
-			parseConnectionConfig({ ...raw, oscPort: wing.port }),
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole(parseConnectionConfig({ ...raw, oscPort: wing.port }))
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -436,10 +435,7 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-25 and 31-33,
 	beforeEach(async () => {
 		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
 		await wing.start()
-		console_ = new WingConsole(
-			parseConnectionConfig({ ...raw, oscPort: wing.port }),
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole(parseConnectionConfig({ ...raw, oscPort: wing.port }))
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -553,7 +549,7 @@ describe('WingSurface on a fake full WING whose Layers "1000" left only the Home
 			layers: '1000',
 			homeLayer: '16',
 		})
-		const console_ = new WingConsole(config, (_config, client) => new OscSubscriptionSource(client))
+		const console_ = wingConsole(config)
 		let readyCount = 0
 		let lost = false
 		console_.on('ready', () => readyCount++)
@@ -627,7 +623,7 @@ describe('WingSurface on a fake WING Compact, User on pages 1-3, saved with DCA 
 			compactMainFirstPage: 20,
 			compactMainLastPage: 0,
 		}
-		const console_ = new WingConsole(parseConnectionConfig(raw), (_config, client) => new OscSubscriptionSource(client))
+		const console_ = wingConsole(parseConnectionConfig(raw))
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -700,7 +696,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			...BEFORE_DEFAULTS,
 			...raw,
 		})
-		const console_ = new WingConsole(config, (_config, client) => new OscSubscriptionSource(client))
+		const console_ = wingConsole(config)
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -1298,7 +1294,7 @@ describe('WingSurface on a fake WING Compact, with a host that pages like Compan
 			compactUserLastPage: 0,
 			compactPageButtons: 'bottom',
 		})
-		const console_ = new WingConsole(config, (_config, client) => new OscSubscriptionSource(client))
+		const console_ = wingConsole(config)
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -1382,9 +1378,7 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 	async function start(extra: Record<string, unknown> = {}, surfaceConfig: Record<string, unknown> = {}) {
 		wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
 		await wing.start()
-		console_ = new WingConsole(parseConnectionConfig({ ...raw, ...extra, oscPort: wing.port }), (_config, client) =>
-			native ? new FakeNativeSource(wing) : new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole(parseConnectionConfig({ ...raw, ...extra, oscPort: wing.port }), native ? wing : null)
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -1572,7 +1566,7 @@ describe('WingSurface on a fake WING Compact, flipping from a full page to an em
 			...BEFORE_DEFAULTS,
 			compactOnlyUsed,
 		})
-		const console_ = new WingConsole(config, (_config, client) => new OscSubscriptionSource(client))
+		const console_ = wingConsole(config)
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -1638,7 +1632,7 @@ describe('WingSurface on a fake WING Compact: a button borrowed for SETUP? on th
 	it('does not pass its presses to Companion', async () => {
 		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
 		await wing.start()
-		const console_ = new WingConsole(
+		const console_ = wingConsole(
 			parseConnectionConfig({
 				model: 'compact',
 				address: '127.0.0.1',
@@ -1648,7 +1642,6 @@ describe('WingSurface on a fake WING Compact: a button borrowed for SETUP? on th
 				// Overlapping sets: a setup problem
 				sets: '21-23, 22-24',
 			}),
-			(_config, client) => new OscSubscriptionSource(client),
 		)
 		let ready = false
 		console_.on('ready', () => (ready = true))
@@ -1683,10 +1676,13 @@ describe('WingSurface on a fake WING that cannot change page: PAGE LOCK? after a
 	it('shows PAGE LOCK? again after a Save while the surface still cannot change page', async () => {
 		const wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '2' })
 		await wing.start()
-		const console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['2', '5'], startPage: 20 },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		const console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['2', '5'],
+			startPage: 20,
+		})
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -1743,10 +1739,7 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 	async function start(selected: string, extra: Record<string, unknown> = {}) {
 		wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': selected })
 		await wing.start()
-		console_ = new WingConsole(
-			parseConnectionConfig({ ...raw, ...extra, oscPort: wing.port }),
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole(parseConnectionConfig({ ...raw, ...extra, oscPort: wing.port }))
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()

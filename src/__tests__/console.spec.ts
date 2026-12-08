@@ -2,10 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WingConsole } from '../console.js'
 import type { TakeBack } from '../takeback.js'
 import { DEFAULT_CONNECTION_CONFIG, parseConnectionConfig, type ConnectionConfig } from '../config.js'
-import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import type { ControlInput } from '../events/decoder.js'
 import { banksForModel, type Bank, type View } from '../wing/banks.js'
-import { compactBankValues, fakeInitialValues, FakeNativeSource, FakeWing } from './fake-wing.js'
+import { compactBankValues, fakeInitialValues, FakeWing, wingConsole } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
 	const start = performance.now()
@@ -36,15 +35,12 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 		ready = null
 		inputs.length = 0
 		views.length = 0
-		console_ = new WingConsole(
-			{
-				...parseConnectionConfig({ model: 'compact', compactDca: true, compactMain: true }),
-				address: '127.0.0.1',
-				oscPort: wing.port,
-				compactWingPage: false,
-			},
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({
+			...parseConnectionConfig({ model: 'compact', compactDca: true, compactMain: true }),
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			compactWingPage: false,
+		})
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.on('viewChanged', (i) => views.push(i))
 		console_.attach({ onInput: (i) => inputs.push(i) })
@@ -172,10 +168,13 @@ describe('WingConsole configured for another console type', () => {
 		const wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
 		await wing.start()
 		let ready = false
-		const console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, model: 'rack', address: '127.0.0.1', oscPort: wing.port, views: ['1'] },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		const console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			model: 'rack',
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['1'],
+		})
 		console_.on('ready', () => (ready = true))
 		console_.start()
 		try {
@@ -199,10 +198,7 @@ describe('WingConsole whose console is replaced by one of another type', () => {
 		const full = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
 		await full.start()
 		const port = full.port
-		const console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: port, views: ['1'] },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		const console_ = wingConsole({ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: port, views: ['1'] })
 		let ready = false
 		let lost = false
 		console_.on('ready', () => (ready = true))
@@ -242,10 +238,7 @@ describe('WingConsole on a fake full WING, with layers 1, 2, 4 and 9 chosen', ()
 	async function connect(views: string[]) {
 		const wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
 		await wing.start()
-		const console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		const console_ = wingConsole({ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views })
 		let ready: View[] | null = null
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.start()
@@ -327,10 +320,13 @@ describe('WingConsole on a fake full WING: takes over only the controls Companio
 		await wing.start()
 		inputs.length = 0
 		let ready: View[] | null = null
-		console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1', '2'], ...config },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['1', '2'],
+			...config,
+		})
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.attach({ onInput: (i) => inputs.push(i) })
 		console_.start()
@@ -561,10 +557,7 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
 		await wing.start()
 		let ready: View[] | null = null
-		console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] })
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.start()
 		await waitFor(() => ready !== null && wing.holder !== null)
@@ -694,10 +687,7 @@ describe('WingConsole on a fake full WING: takes a control back as soon as it is
 		wing.echoRemoteSets = true
 		await wing.start()
 		let ready: View[] | null = null
-		console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] })
 		const takenBack: TakeBack[] = []
 		console_.on('takenBack', (t) => takenBack.push(t))
 		console_.on('ready', (_info, v) => (ready = v))
@@ -779,10 +769,7 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		wing.echoRemoteSets = options.echo ?? false
 		await wing.start()
 		let ready: View[] | null = null
-		console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] })
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.start()
 		await waitFor(() => ready !== null && wing.holder !== null)
@@ -957,10 +944,13 @@ describe('WingConsole on a fake full WING: warns on the WING when it takes a con
 		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
 		await wing.start()
 		let ready: View[] | null = null
-		console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'], restoreOnClose: false },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['1'],
+			restoreOnClose: false,
+		})
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.start()
 		await waitFor(() => ready !== null && wing.holder !== null)
@@ -1032,10 +1022,13 @@ describe('WingConsole on a fake full WING: warns SETUP? when the layers or sets 
 		wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '2' })
 		await wing.start()
 		let ready: View[] | null = null
-		console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1', '2'], ...config },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['1', '2'],
+			...config,
+		})
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.start()
 		await waitFor(() => ready !== null && wing.holder !== null)
@@ -1132,10 +1125,7 @@ describe('WingConsole on a fake full WING: warns PAGE LOCK? when the surface can
 		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
 		await wing.start()
 		let ready = false
-		console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] })
 		console_.on('ready', () => (ready = true))
 		console_.start()
 		await waitFor(() => ready && wing.holder !== null)
@@ -1181,19 +1171,16 @@ describe('WingConsole on a fake Compact: warns SETUP? on button 1', () => {
 		wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
 		await wing.start()
 		let ready = false
-		console_ = new WingConsole(
-			{
-				...DEFAULT_CONNECTION_CONFIG,
-				model: 'compact',
-				address: '127.0.0.1',
-				oscPort: wing.port,
-				views: ['U'],
-				sets: [{ first: 21, last: 23 }],
-				ignoredSets: [{ set: 'abc', reason: 'unreadable' }],
-				compactPageButtons: 'bottom',
-			},
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			model: 'compact',
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['U'],
+			sets: [{ first: 21, last: 23 }],
+			ignoredSets: [{ set: 'abc', reason: 'unreadable' }],
+			compactPageButtons: 'bottom',
+		})
 		console_.on('ready', () => (ready = true))
 		console_.start()
 		await waitFor(() => ready && wing.holder !== null)
@@ -1217,20 +1204,17 @@ describe('WingConsole on a fake Compact: warns SETUP? on button 1', () => {
 		wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
 		await wing.start()
 		let ready = false
-		console_ = new WingConsole(
-			{
-				...DEFAULT_CONNECTION_CONFIG,
-				model: 'compact',
-				address: '127.0.0.1',
-				oscPort: wing.port,
-				views: ['U'],
-				sets: [{ first: 21, last: 23 }],
-				ignoredSets: [{ set: 'abc', reason: 'unreadable' }],
-				compactPageButtons: 'bottom',
-				restoreOnClose: false,
-			},
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			model: 'compact',
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['U'],
+			sets: [{ first: 21, last: 23 }],
+			ignoredSets: [{ set: 'abc', reason: 'unreadable' }],
+			compactPageButtons: 'bottom',
+			restoreOnClose: false,
+		})
 		console_.on('ready', () => (ready = true))
 		console_.start()
 		await waitFor(() => ready && wing.holder !== null)
@@ -1261,10 +1245,13 @@ describe('WingConsole after a network drop', () => {
 		wing = new FakeWing(config.model === 'compact' ? 'wing-compact' : 'ngc-full', initial)
 		await wing.start()
 		let ready: View[] | null = null
-		console_ = new WingConsole(
-			{ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'], ...config },
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['1'],
+			...config,
+		})
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.start()
 		await waitFor(() => ready !== null && wing.holder !== null)
@@ -1494,7 +1481,7 @@ describe.each([
 		await wing.start()
 		inputs.length = 0
 		let ready: View[] | null = null
-		console_ = new WingConsole(
+		console_ = wingConsole(
 			{
 				...DEFAULT_CONNECTION_CONFIG,
 				model: 'compact',
@@ -1503,7 +1490,7 @@ describe.each([
 				views: ['U'],
 				compactWingPage: false,
 			},
-			(_config, client) => (native ? new FakeNativeSource(wing) : new OscSubscriptionSource(client)),
+			native ? wing : null,
 		)
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.attach({ onInput: (i) => inputs.push(i) })
@@ -1626,17 +1613,14 @@ describe('WingConsole on a fake Compact: restores a button that was in MIDI CC m
 		})
 		await wing.start()
 		let ready: View[] | null = null
-		const console_ = new WingConsole(
-			{
-				...DEFAULT_CONNECTION_CONFIG,
-				model: 'compact',
-				address: '127.0.0.1',
-				oscPort: wing.port,
-				views: ['U'],
-				compactWingPage: false,
-			},
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		const console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			model: 'compact',
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['U'],
+			compactWingPage: false,
+		})
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.attach({ onInput: () => {} })
 		console_.start()
@@ -1669,17 +1653,14 @@ describe('WingConsole on a fake Compact: logs how many controls it claimed', () 
 		wing = new FakeWing('wing-compact', { ...values, '/$ctl/cfg/cscmode': 'USER' })
 		await wing.start()
 		let ready = false
-		console_ = new WingConsole(
-			{
-				...DEFAULT_CONNECTION_CONFIG,
-				model: 'compact',
-				address: '127.0.0.1',
-				oscPort: wing.port,
-				views: ['U'],
-				compactWingPage,
-			},
-			(_config, client) => new OscSubscriptionSource(client),
-		)
+		console_ = wingConsole({
+			...DEFAULT_CONNECTION_CONFIG,
+			model: 'compact',
+			address: '127.0.0.1',
+			oscPort: wing.port,
+			views: ['U'],
+			compactWingPage,
+		})
 		console_.on('ready', () => (ready = true))
 		console_.start()
 		await waitFor(() => ready, 8000)
