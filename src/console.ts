@@ -187,6 +187,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		return this.#views
 	}
 
+	get takenPaths(): string[] {
+		return this.#claims?.taken.map((control) => control.path) ?? []
+	}
+
 	/** null: a view that is not used, or not known yet */
 	get activeView(): number | null {
 		return this.#activeView

@@ -1,48 +1,42 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { WingConsole } from '../console.js'
+import type { WingConsole } from '../console.js'
 import type { TakeBack } from '../takeback.js'
 import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
 import type { View } from '../wing/banks.js'
-import { compactBankValues, fakeInitialValues, FakeWing, wingConsole } from './fake-wing.js'
-
-async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
-	const start = performance.now()
-	while (!check()) {
-		if (performance.now() - start > timeout) throw new Error('Timed out')
-		await new Promise((r) => setTimeout(r, 10))
-	}
-}
+import { compactBankValues, fakeInitialValues } from './fake-wing.js'
+import { SimulatedWing } from './simulated-wing.js'
+import { during, elapse, simulatedConsole, useSimulatedTime, type SimulatedAdapter } from './simulated-adapter.js'
 
 const opts = { names: true, colors: true }
 const go = { text: 'Go', color: '#ff0000' }
 const empty = { text: '', color: '#000000' }
 
-describe('WingConsole on a fake full WING: takes over and gives back', () => {
-	let wing: FakeWing
+async function stop(console_: WingConsole): Promise<void> {
+	await during(console_.stop())
+}
+
+describe('WingConsole on a simulated full WING: takes over and gives back', () => {
+	let wing: SimulatedWing
 	let console_: WingConsole
+	let adapter: SimulatedAdapter
 	let views: View[]
 
 	async function connect(extra: Record<string, string> = {}, config: Partial<typeof DEFAULT_CONNECTION_CONFIG> = {}) {
-		wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), ...extra })
-		await wing.start()
+		useSimulatedTime()
+		wing = new SimulatedWing('ngc-full', { ...fakeInitialValues('ngc-full'), ...extra })
 		let ready: View[] | null = null
-		console_ = wingConsole({
-			...DEFAULT_CONNECTION_CONFIG,
-			address: '127.0.0.1',
-			oscPort: wing.port,
-			views: ['1'],
-			...config,
-		})
+		;({ console_, adapter } = simulatedConsole(wing, { ...DEFAULT_CONNECTION_CONFIG, views: ['1'], ...config }))
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.start()
-		await waitFor(() => ready !== null && wing.holder !== null)
+		await elapse(100)
+		expect(ready).not.toBeNull()
+		expect(adapter.isListening).toBe(true)
 		views = ready!
 	}
 
 	afterEach(async () => {
+		await stop(console_)
 		vi.useRealTimers()
-		await console_.stop()
-		wing.stop()
 	})
 
 	it('gives back a control whose original was itself MIDI CC push (its channel, CC and name)', async () => {
@@ -55,10 +49,12 @@ describe('WingConsole on a fake full WING: takes over and gives back', () => {
 		})
 		const layer1 = views[0].banks[0]
 		console_.draw(layer1, 1, 'bu', go, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		// Its note is read too, and the simulated WING has none: that read times out
+		await elapse(1100)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
 		console_.draw(layer1, 1, 'bu', empty, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '3')
-		await new Promise((r) => setTimeout(r, 100))
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('3')
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Fog')
 		expect(wing.values.get('/$ctl/user/1/1/bu/ch')).toBe('3')
 		expect(wing.values.get('/$ctl/user/1/1/bu/cc')).toBe('40')
@@ -68,14 +64,17 @@ describe('WingConsole on a fake full WING: takes over and gives back', () => {
 	it('reads an original mode again when the reply to its Get is lost', async () => {
 		await connect()
 		const layer1 = views[0].banks[0]
-		// The fake does not answer a path it does not know: the first reply is lost, the next one comes
+		// The simulated WING does not answer a path it does not know: the first reply is lost, the next one comes
 		wing.values.delete('/$ctl/user/1/1/bu/mode')
 		console_.draw(layer1, 1, 'bu', go, opts)
-		await waitFor(() => wing.received.some((m) => m.address === '/$ctl/user/1/1/bu/mode' && m.args.length === 0))
+		await elapse(10)
+		expect(wing.received.some((m) => m.address === '/$ctl/user/1/1/bu/mode' && m.args.length === 0)).toBe(true)
 		wing.values.set('/$ctl/user/1/1/bu/mode', 'MUTE')
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go', 4000)
+		await elapse(4000)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
 		console_.draw(layer1, 1, 'bu', empty, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
 	})
 
@@ -84,29 +83,32 @@ describe('WingConsole on a fake full WING: takes over and gives back', () => {
 		const layer1 = views[0].banks[0]
 		wing.values.delete('/$ctl/user/1/1/bu/mode')
 		console_.draw(layer1, 1, 'bu', go, opts)
-		await new Promise((r) => setTimeout(r, 2500))
+		await elapse(2500)
 		console_.draw(layer1, 1, 'bu', go, opts)
-		await new Promise((r) => setTimeout(r, 2500))
+		await elapse(2500)
 		expect(wing.setsTo('/$ctl/user/1/1/bu/mode')).toEqual([])
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
 		wing.values.set('/$ctl/user/1/1/bu/mode', 'MUTE')
 		console_.draw(layer1, 1, 'bu', go, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
 		console_.draw(layer1, 1, 'bu', empty, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
-	}, 10000)
+	})
 
 	it("keeps the console's value when an original cannot be read at all", async () => {
 		await connect()
 		const layer1 = views[0].banks[0]
 		wing.values.delete('/$ctl/user/1/1/bu/name')
 		console_.draw(layer1, 1, 'bu', go, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go', 4000)
+		await elapse(4000)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
 		wing.received.length = 0
 		console_.draw(layer1, 1, 'bu', empty, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
-		await new Promise((r) => setTimeout(r, 100))
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
 		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual([])
 	})
@@ -117,109 +119,109 @@ describe('WingConsole on a fake full WING: takes over and gives back', () => {
 		console_.on('takenBack', (t) => takenBack.push(t))
 		const layer1 = views[0].banks[0]
 		console_.draw(layer1, 1, 'bu', go, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/col') === '9')
+		await elapse(100)
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('9')
 		console_.draw(layer1, 1, 'bu', go, { names: true, colors: false })
-		await new Promise((r) => setTimeout(r, 50))
+		await elapse(50)
 		wing.consoleSet('/$ctl/user/1/1/col', '5')
-		await new Promise((r) => setTimeout(r, 300))
+		await elapse(300)
 		expect(takenBack).toEqual([])
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
 	})
 
 	it('takes a control back again when the engineer repeats the same edit within 2 s', async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true })
 		await connect()
 		const layer1 = views[0].banks[0]
 		console_.draw(layer1, 1, 'bu', go, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await elapse(100)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
 		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP')
-		await new Promise((r) => setTimeout(r, 200))
+		await elapse(100)
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
+		await elapse(200)
 		// The engineer insists: sets TAP again a moment later
 		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
-		await new Promise((r) => setTimeout(r, 300))
+		await elapse(300)
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
 	})
 })
 
-describe('WingConsole on a fake Compact: takes over only used buttons', () => {
-	let wing: FakeWing
+describe('WingConsole on a simulated Compact: takes over only used buttons', () => {
+	let wing: SimulatedWing
 	let console_: WingConsole
 	let views: View[]
 
 	beforeEach(async () => {
-		wing = new FakeWing('wing-compact', {
+		useSimulatedTime()
+		wing = new SimulatedWing('wing-compact', {
 			...compactBankValues('U1'),
 			...compactBankValues('U2'),
 			...compactBankValues('U3'),
 			...compactBankValues('U4'),
 			'/$ctl/cfg/cscmode': 'USER',
 		})
-		await wing.start()
 		let ready: View[] | null = null
-		console_ = wingConsole({
+		;({ console_ } = simulatedConsole(wing, {
 			...DEFAULT_CONNECTION_CONFIG,
 			model: 'compact',
-			address: '127.0.0.1',
-			oscPort: wing.port,
 			views: ['U'],
 			compactWingPage: false,
 			compactOnlyUsed: true,
-		})
+		}))
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.start()
-		await waitFor(() => ready !== null)
+		await elapse(100)
+		expect(ready).not.toBeNull()
 		views = ready!
 	})
 
 	afterEach(async () => {
-		await console_.stop()
-		wing.stop()
+		await stop(console_)
+		vi.useRealTimers()
 	})
 
 	it('keeps its buttons when Companion blanks the surface and a live setting then changes', async () => {
 		const u1 = views[0].banks[0]
 		console_.draw(u1, 1, 'bu', go, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/name') === 'Go')
+		await elapse(100)
+		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Go')
 		console_.blank()
-		await waitFor(() => wing.values.get('/$ctl/user/U1/1/led') === '0')
+		await elapse(100)
+		expect(wing.values.get('/$ctl/user/U1/1/led')).toBe('0')
 		// Any live setting change (here Wrap around) reconciles the takeovers
 		console_.updateConfig({ ...console_.config, compactWrap: !console_.config.compactWrap })
-		await new Promise((r) => setTimeout(r, 200))
+		await elapse(200)
 		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')
 		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Go')
 	})
 })
 
 describe('WingConsole: takeover edge cases', () => {
-	let wing: FakeWing
+	let wing: SimulatedWing
 	let console_: WingConsole
+	let adapter: SimulatedAdapter
 	let views: View[]
 
 	async function connect(
 		initial: Record<string, string> = fakeInitialValues('ngc-full'),
 		config: Partial<typeof DEFAULT_CONNECTION_CONFIG> = {},
 	) {
-		wing = new FakeWing(config.model === 'compact' ? 'wing-compact' : 'ngc-full', initial)
-		await wing.start()
+		wing = new SimulatedWing(config.model === 'compact' ? 'wing-compact' : 'ngc-full', initial)
 		let ready: View[] | null = null
-		console_ = wingConsole({
-			...DEFAULT_CONNECTION_CONFIG,
-			address: '127.0.0.1',
-			oscPort: wing.port,
-			views: ['1'],
-			...config,
-		})
+		;({ console_, adapter } = simulatedConsole(wing, { ...DEFAULT_CONNECTION_CONFIG, views: ['1'], ...config }))
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.start()
-		await waitFor(() => ready !== null && wing.holder !== null)
+		await elapse(100)
+		expect(ready).not.toBeNull()
+		expect(adapter.isListening).toBe(true)
 		views = ready!
 	}
 
+	beforeEach(() => useSimulatedTime())
+
 	afterEach(async () => {
+		await stop(console_)
 		vi.useRealTimers()
-		await console_.stop()
-		wing.stop()
 	})
 
 	it("keeps the engineer's label edited while the takeover is being written", async () => {
@@ -229,15 +231,16 @@ describe('WingConsole: takeover edge cases', () => {
 		wing.onChange = (path, value, source) => {
 			if (source === 'remote' && path === '/$ctl/user/1/1/bu/mode' && value === 'MIDICCP') {
 				wing.onChange = null
-				wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
+				setTimeout(() => wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk'), 0)
 			}
 		}
 		console_.draw(layer1, 1, 'bu', go, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/led') === '1')
-		await new Promise((r) => setTimeout(r, 300))
+		await elapse(100)
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
+		await elapse(300)
 		console_.draw(layer1, 1, 'bu', empty, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
-		await new Promise((r) => setTimeout(r, 100))
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
 	})
 
@@ -245,25 +248,14 @@ describe('WingConsole: takeover edge cases', () => {
 		const initial = fakeInitialValues('ngc-full')
 		// The layer read at the end of the start takes its full timeout
 		delete initial['/$ctl/user/sel']
-		wing = new FakeWing('ngc-full', initial)
-		await wing.start()
-		console_ = wingConsole({ ...DEFAULT_CONNECTION_CONFIG, address: '127.0.0.1', oscPort: wing.port, views: ['1'] })
-		const intervals: unknown[] = []
-		const realSetInterval = globalThis.setInterval
-		const spy = vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms: number) => {
-			const t = realSetInterval(fn, ms)
-			intervals.push(t)
-			return t
-		}) as typeof setInterval)
+		wing = new SimulatedWing('ngc-full', initial)
+		;({ console_, adapter } = simulatedConsole(wing, { ...DEFAULT_CONNECTION_CONFIG, views: ['1'] }))
 		console_.start()
-		await waitFor(() => wing.holder !== null)
-		const before = intervals.length
-		await console_.stop()
-		await new Promise((r) => setTimeout(r, 1500))
-		spy.mockRestore()
-		const leaked = intervals.slice(before)
-		for (const t of leaked) clearInterval(t as NodeJS.Timeout)
-		expect(leaked).toHaveLength(0)
+		await elapse(50)
+		expect(adapter.isListening).toBe(true)
+		await stop(console_)
+		await elapse(1500)
+		expect(vi.getTimerCount()).toBe(0)
 	})
 
 	it("with labels and colours off, giving back keeps the engineer's later label and colour", async () => {
@@ -271,15 +263,16 @@ describe('WingConsole: takeover edge cases', () => {
 		const layer1 = views[0].banks[0]
 		const off = { names: false, colors: false }
 		console_.draw(layer1, 1, 'bu', go, off)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP')
+		await elapse(100)
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
 		// Companion writes neither, so the engineer may change both while Companion uses the button
 		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
 		wing.consoleSet('/$ctl/user/1/1/col', '5')
-		await new Promise((r) => setTimeout(r, 300))
+		await elapse(300)
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
 		console_.draw(layer1, 1, 'bu', empty, off)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MUTE')
-		await new Promise((r) => setTimeout(r, 100))
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
 	})
@@ -294,8 +287,9 @@ describe('WingConsole: takeover edge cases', () => {
 		})
 		const layer1 = views[0].banks[0]
 		console_.draw(layer1, 1, 'bu', go, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
-		await console_.stop()
+		await elapse(1100)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
+		await stop(console_)
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('DAW PLAY')
 		expect(wing.values.get('/$ctl/user/1/1/bu/ch')).toBe('3')
@@ -307,11 +301,12 @@ describe('WingConsole: takeover edge cases', () => {
 		const layer1 = views[0].banks[0]
 		// As the start scan takes over a layer that is not shown
 		console_.draw(layer1, 1, 'bu', go, { names: false, colors: false })
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/mode') === 'MIDICCP')
+		await elapse(100)
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
 		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Mine')
 		wing.consoleSet('/$ctl/user/1/1/led', '1')
-		await new Promise((r) => setTimeout(r, 300))
-		await console_.stop()
+		await elapse(300)
+		await stop(console_)
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Mine')
 		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
@@ -321,14 +316,13 @@ describe('WingConsole: takeover edge cases', () => {
 		await connect()
 		const layer1 = views[0].banks[0]
 		console_.draw(layer1, 1, 'bu', go, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await elapse(100)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
 		// Both snapshots keep the engineer's SOF on the button
-		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'SOF')
-		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Snap A')
-		await new Promise((r) => setTimeout(r, 30))
-		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'SOF')
-		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Snap B')
-		await new Promise((r) => setTimeout(r, 1000))
+		wing.recall({ '/$ctl/user/1/1/bu/mode': 'SOF', '/$ctl/user/1/1/bu/name': 'Snap A' })
+		await elapse(30)
+		wing.recall({ '/$ctl/user/1/1/bu/mode': 'SOF', '/$ctl/user/1/1/bu/name': 'Snap B' })
+		await elapse(1000)
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
 	})
 
@@ -336,47 +330,45 @@ describe('WingConsole: takeover edge cases', () => {
 		await connect()
 		const layer1 = views[0].banks[0]
 		console_.draw(layer1, 1, 'bu', go, opts)
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await elapse(100)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
 		// Right after the blink turns the LED off, a recall turns it on and changes the colour
 		wing.onChange = (path, value, source) => {
 			if (source === 'remote' && path === '/$ctl/user/1/1/led' && value === '0') {
 				wing.onChange = null
-				wing.consoleSet('/$ctl/user/1/1/led', '1')
-				wing.consoleSet('/$ctl/user/1/1/col', '10')
+				wing.recall({ '/$ctl/user/1/1/led': '1', '/$ctl/user/1/1/col': '10' })
 			}
 		}
 		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
-		await waitFor(() => wing.onChange === null)
-		await new Promise((r) => setTimeout(r, 200))
-		await console_.stop()
+		await elapse(1000)
+		expect(wing.onChange).toBeNull()
+		await stop(console_)
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('10')
 		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
 	})
 
 	it('an edit made while the start still reads originals is kept on close', async () => {
-		wing = new FakeWing('wing-compact', {
+		wing = new SimulatedWing('wing-compact', {
 			...fakeInitialValues('wing-compact'),
 			'/$ctl/cfg/cscmode': 'USER',
 			// A MIDI mode: its takeover also reads ch, cc, note and val, and the missing ones time out
 			'/$ctl/user/U1/1/bu/mode': 'MIDINP',
 		})
-		await wing.start()
 		let ready = false
-		console_ = wingConsole({
+		;({ console_ } = simulatedConsole(wing, {
 			...DEFAULT_CONNECTION_CONFIG,
 			model: 'compact',
-			address: '127.0.0.1',
-			oscPort: wing.port,
 			views: ['U'],
 			compactWingPage: false,
-		})
+		}))
 		console_.on('ready', () => (ready = true))
 		console_.start()
-		await new Promise((r) => setTimeout(r, 300))
+		await elapse(300)
 		expect(ready).toBe(false)
 		wing.values.set('/$ctl/user/U2/1/bu/name', 'Mine')
-		await waitFor(() => ready, 5000)
-		await console_.stop()
+		await elapse(5000)
+		expect(ready).toBe(true)
+		await stop(console_)
 		expect(wing.values.get('/$ctl/user/U2/1/bu/name')).toBe('Mine')
 	})
 
@@ -385,13 +377,14 @@ describe('WingConsole: takeover edge cases', () => {
 			{ ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' },
 			{ model: 'compact', views: ['U'], compactWingPage: true },
 		)
-		await new Promise((r) => setTimeout(r, 100))
+		await elapse(100)
 		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
 		const stopping = console_.stop()
 		// A late draw moves the surface off the WING page while the connection closes
 		console_.setWingPages([])
+		await elapse(1000)
 		await stopping
-		await new Promise((r) => setTimeout(r, 300))
+		await elapse(300)
 		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
 	})
 
@@ -400,29 +393,30 @@ describe('WingConsole: takeover edge cases', () => {
 			{ ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' },
 			{ model: 'compact', views: ['U'], compactWingPage: false, compactOnlyUsed: true },
 		)
-		await new Promise((r) => setTimeout(r, 100))
+		await elapse(100)
 		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
 		const stopping = console_.stop()
 		console_.updateConfig({ ...console_.config, compactOnlyUsed: false })
+		await elapse(1000)
 		await stopping
-		await new Promise((r) => setTimeout(r, 300))
+		await elapse(300)
 		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
 	})
 
 	it("a blank leaves the WING's colour alone when Write button colours is off", async () => {
 		await connect()
-		await waitFor(() => console_.activeView === 0)
+		expect(console_.activeView).toBe(0)
 		const layer1 = views[0].banks[0]
 		console_.draw(layer1, 1, 'bu', go, { names: true, colors: false })
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Go')
+		await elapse(100)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
 		console_.blank()
-		await new Promise((r) => setTimeout(r, 200))
+		await elapse(200)
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('3')
 		expect(wing.setsTo('/$ctl/user/1/1/col')).toEqual([])
 	})
 
 	it('a label the WING does not keep warns once, not again on every later redraw', async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true })
 		await connect()
 		const takenBack: TakeBack[] = []
 		console_.on('takenBack', (t) => takenBack.push(t))
@@ -434,15 +428,11 @@ describe('WingConsole: takeover edge cases', () => {
 		}
 		const layer1 = views[0].banks[0]
 		console_.draw(layer1, 1, 'bu', go, opts)
-		await new Promise((r) => setTimeout(r, 500))
-		await vi.advanceTimersByTimeAsync(6100)
-		await new Promise((r) => setTimeout(r, 500))
-		await vi.advanceTimersByTimeAsync(6100)
-		await new Promise((r) => setTimeout(r, 500))
+		await elapse(14000)
 		const settled = takenBack.length
 		// Later, Companion redraws the same button (a feedback changed)
 		console_.draw(layer1, 1, 'bu', { ...go }, opts)
-		await new Promise((r) => setTimeout(r, 500))
+		await elapse(500)
 		expect(takenBack.length).toBe(settled)
 	})
 })

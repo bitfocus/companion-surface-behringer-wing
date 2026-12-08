@@ -68,6 +68,12 @@ export class WingRemoteService
 	readonly #pendingStops = new Map<string, { timer: NodeJS.Timeout; done: Promise<void>; settle: () => void }>()
 	readonly #stopping = new Set<Promise<void>>()
 	#discovery: WingDiscovery | undefined
+	readonly #linkTo: (config: ConnectionConfig) => WingLink
+
+	constructor(options: { linkTo?: (config: ConnectionConfig) => WingLink } = {}) {
+		super()
+		this.#linkTo = options.linkTo ?? linkTo
+	}
 
 	readonly configFields = CONNECTION_CONFIG_FIELDS
 	readonly checkConfigMatchesExpression = '$(objA:address) == $(objB:address) && $(objA:oscPort) == $(objB:oscPort)'
@@ -122,7 +128,7 @@ export class WingRemoteService
 						'In Surfaces > Remote, remove the connection and add it again.',
 				)
 			}
-			const wing = new WingConsole(config, linkTo(config))
+			const wing = new WingConsole(config, this.#linkTo(config))
 			const navigator = new Navigator(config)
 			wing.on('ready', (info) => {
 				this.emit('surfacesConnected', [
