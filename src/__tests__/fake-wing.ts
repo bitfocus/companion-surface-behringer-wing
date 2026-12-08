@@ -1,12 +1,5 @@
 import dgram from 'node:dgram'
-import EventEmitter from 'node:events'
 import osc from 'osc'
-import type { ControlEventSource, ControlEventSourceEvents } from '../events/source.js'
-import { OscSubscriptionSource } from '../events/osc-subscription.js'
-import { WingConsole } from '../console.js'
-import type { ConnectionConfig } from '../config.js'
-import { WingLink } from '../wing/link.js'
-import { OscAdapter } from '../wing/osc-adapter.js'
 
 const MIDI_CC_BUTTON_MODES = new Set(['MIDICCP', 'MIDICCT'])
 
@@ -168,43 +161,6 @@ export class FakeWing {
 	}
 }
 
-/**
- * The native TCP stream as a real Compact (FW 3.1.1) sent it: every change, our own Sets included, and the
- * takeover's `val` again while the console rebuilds the control (10, 31 and 44 ms after the Set). Text is NaN.
- */
-export class FakeNativeSource extends EventEmitter<ControlEventSourceEvents> implements ControlEventSource {
-	readonly kind = 'native' as const
-	readonly #wing: FakeWing
-	readonly #timers = new Set<NodeJS.Timeout>()
-
-	constructor(wing: FakeWing) {
-		super()
-		this.#wing = wing
-	}
-
-	start(): void {
-		this.#wing.onChange = (path, value, from) => {
-			const delays = from === 'console' ? [0] : path.endsWith('/val') ? [10, 31, 44] : [10]
-			const reported = value.trim() === '' ? NaN : Number(value)
-			for (const ms of delays) {
-				const timer = setTimeout(() => {
-					this.#timers.delete(timer)
-					this.emit('value', path, reported)
-				}, ms)
-				this.#timers.add(timer)
-			}
-		}
-	}
-
-	stop(): void {
-		this.#wing.onChange = null
-		for (const timer of this.#timers) clearTimeout(timer)
-		this.#timers.clear()
-	}
-
-	setWatchedPaths(): void {}
-}
-
 /** As the real Compact (FW 3.1.1) labels a MIDI control with an empty name: `CC 16:2` for channel 16, CC 2. */
 export function defaultName(values: ReadonlyMap<string, string>, partPath: string): string {
 	const [ch, cc] = [values.get(`${partPath}/ch`), values.get(`${partPath}/cc`)]
@@ -252,12 +208,4 @@ export function fakeInitialValues(model: string): Record<string, string> {
 		}
 	}
 	return initial
-}
-
-/** A console on a link over OSC: its events from the OSC Subscription, or from `native` as the native stream. */
-export function wingConsole(config: ConnectionConfig, native: FakeWing | null = null): WingConsole {
-	const adapter = new OscAdapter({ host: config.address, port: config.oscPort }, (client) =>
-		native ? new FakeNativeSource(native) : new OscSubscriptionSource(client),
-	)
-	return new WingConsole(config, new WingLink(adapter))
 }

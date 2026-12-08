@@ -1,20 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SurfaceContext } from '@companion-surface/base'
-import { WingConsole } from '../console.js'
+import type { WingConsole } from '../console.js'
 import { DEFAULT_CONNECTION_CONFIG, parseConnectionConfig, SURFACE_CONFIG_FIELDS } from '../config.js'
 import { createGrid } from '../grid.js'
 import { WingSurface } from '../surface.js'
 import { defaultSetTimer, type SetTimer } from '../navigator/pages.js'
 import { Navigator } from '../navigator/navigator.js'
-import { fakeInitialValues, FakeWing, wingConsole } from './fake-wing.js'
+import { fakeInitialValues } from './fake-wing.js'
+import { SimulatedWing } from './simulated-wing.js'
+import { during, elapse, simulatedConsole, useSimulatedTime } from './simulated-adapter.js'
 
-async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
-	const start = Date.now()
-	while (!check()) {
-		if (Date.now() - start > timeout) throw new Error('Timed out')
-		await new Promise((r) => setTimeout(r, 10))
-	}
-}
+beforeEach(() => useSimulatedTime())
+afterEach(() => vi.useRealTimers())
 
 function fakeContext() {
 	const calls: string[] = []
@@ -101,8 +98,8 @@ function navigatorOf(console_: WingConsole, holdTimer?: SetTimer): Navigator {
 
 const STUCK_WARNING = 'Follows the layer selected on the WING'
 
-describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21', () => {
-	let wing: FakeWing
+describe('WingSurface on a simulated full WING, layers 2 and 5 chosen, on pages 20-21', () => {
+	let wing: SimulatedWing
 	let console_: WingConsole
 	let surface: WingSurface | undefined
 	const warnings: string[] = []
@@ -119,26 +116,23 @@ describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21
 		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
 			if (level === 'warn') warnings.push(message)
 		}
-		wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '2' })
-		await wing.start()
-		console_ = wingConsole({
+		wing = new SimulatedWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '2' })
+		console_ = simulatedConsole(wing, {
 			...DEFAULT_CONNECTION_CONFIG,
-			address: '127.0.0.1',
-			oscPort: wing.port,
 			views: ['2', '5'],
 			startPage: 20,
-		})
+		}).console_
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
-		await waitFor(() => ready)
+		await elapse(10)
+		expect(ready).toBe(true)
 	})
 
 	afterEach(async () => {
-		await surface?.close()
+		if (surface) await during(surface.close())
 		surface = undefined
-		await console_.stop()
-		wing.stop()
+		await during(console_.stop())
 		delete global_.SURFACE_LOGGER
 	})
 
@@ -169,7 +163,7 @@ describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21
 		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
 			if (level === 'error' || message.includes('stopped responding')) logged.push(message)
 		}
-		await console_.stop()
+		await during(console_.stop())
 		expect(logged).toEqual([])
 		const closes = calls.filter((call) => call.startsWith('disconnect'))
 		expect(closes).toEqual(['disconnect The connection was stopped'])
@@ -178,20 +172,25 @@ describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21
 	it("visits every layer's page once at start, then ends on the shown layer's page", async () => {
 		const companion = new FakeCompanion(5, pages)
 		await open(companion)
-		await waitFor(() => companion.pagesDrawn.filter((p) => p >= 20).length === 3)
+		await elapse(530)
+		expect(companion.pagesDrawn.filter((p) => p >= 20)).toHaveLength(3)
 		expect(companion.pagesDrawn.filter((p) => p >= 20)).toEqual([20, 21, 20])
 		expect(companion.page).toBe(20)
-		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'Layer 2')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/2/1/bu/name')).toBe('Layer 2')
 		expect(wing.setsTo('/$ctl/user/2/1/bu/name')).toEqual(['Layer 2'])
 	})
 
 	it("takes over every layer's used controls during the scan, but writes only the shown layer's labels", async () => {
 		const companion = new FakeCompanion(5, pages)
 		await open(companion)
-		await waitFor(() => wing.values.get('/$ctl/user/5/3/bu/mode') === 'MIDICCP')
-		await waitFor(() => wing.values.get('/$ctl/user/5/4/enc/mode') === 'MIDICC')
-		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/mode') === 'MIDICCP')
-		await new Promise((r) => setTimeout(r, 300))
+		await elapse(530)
+		expect(wing.values.get('/$ctl/user/5/3/bu/mode')).toBe('MIDICCP')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/5/4/enc/mode')).toBe('MIDICC')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/2/1/bu/mode')).toBe('MIDICCP')
+		await elapse(300)
 		// Layer 5 is not shown: no labels, colours or LEDs written there
 		for (const suffix of ['/name', '/col', '/led']) expect(written('/$ctl/user/5/', suffix)).toBe(false)
 		// Empty controls stay the engineer's
@@ -201,18 +200,22 @@ describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21
 		// Switching to layer 5 needs no takeover: only its labels are written
 		const before = modeSets()
 		wing.consoleSet('/$ctl/user/sel', 5)
-		await waitFor(() => wing.values.get('/$ctl/user/5/3/bu/name') === 'Later')
-		await waitFor(() => wing.values.get('/$ctl/user/5/4/enc/name') === 'Gain')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/5/3/bu/name')).toBe('Later')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/5/4/enc/name')).toBe('Gain')
 		expect(modeSets()).toBe(before)
 	})
 
 	it('takes over only the page it sees if page changes are not allowed, and warns', async () => {
 		const companion = new FakeCompanion(20, pages, false)
 		await open(companion)
-		await waitFor(() => warnings.some((w) => w.includes(STUCK_WARNING)), 4000)
+		await elapse(1760)
+		expect(warnings).toContainEqual(expect.stringContaining(STUCK_WARNING))
 		// After the 6 s PAGE LOCK? warning
-		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'Layer 2', 8000)
-		await new Promise((r) => setTimeout(r, 300))
+		await elapse(7010)
+		expect(wing.values.get('/$ctl/user/2/1/bu/name')).toBe('Layer 2')
+		await elapse(300)
 		expect(written('/$ctl/user/5/')).toBe(false)
 		expect(warnings.filter((w) => w.includes(STUCK_WARNING))).toHaveLength(1)
 	}, 15000)
@@ -220,9 +223,10 @@ describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21
 	it('shows PAGE LOCK? on the console once when page changes are not allowed, in red for 6 s', async () => {
 		const companion = new FakeCompanion(5, pages, false)
 		await open(companion)
-		await waitFor(() => wing.values.get('/$ctl/user/2/1/bu/name') === 'PAGE LOCK?', 4000)
+		await elapse(1520)
+		expect(wing.values.get('/$ctl/user/2/1/bu/name')).toBe('PAGE LOCK?')
 		expect(wing.values.get('/$ctl/user/2/1/col')).toBe('9')
-		await new Promise((r) => setTimeout(r, 7000))
+		await elapse(7000)
 		expect(wing.values.get('/$ctl/user/2/1/bu/name')).toBe('Wrong page')
 		const shown = wing.received.filter((m) => m.address.endsWith('/name') && m.args[0]?.value === 'PAGE LOCK?')
 		expect(new Set(shown.map((m) => m.address))).toEqual(
@@ -237,31 +241,33 @@ describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21
 			21: { 'bu-1': { text: 'Used' } },
 		})
 		const calls = await open(companion)
-		await waitFor(() => wing.values.get('/$ctl/user/2/1/enc/mode') === 'MIDICC')
-		await waitFor(() => wing.values.get('/$ctl/user/2/3/bd/mode') === 'MIDICCP')
-		await waitFor(() => wing.values.get('/$ctl/user/5/1/bu/mode') === 'MIDICCP')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/2/1/enc/mode')).toBe('MIDICC')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/2/3/bd/mode')).toBe('MIDICCP')
+		await elapse(520)
+		expect(wing.values.get('/$ctl/user/5/1/bu/mode')).toBe('MIDICCP')
 		wing.press('/$ctl/user/2/3/bd')
 		wing.consoleSet('/$ctl/user/2/1/enc/val', 66)
 		wing.press('/$ctl/user/5/1/bu') // layer 5 is not shown
-		await waitFor(() => calls.includes('rotate enc-1 2'))
+		await elapse(10)
+		expect(calls).toContain('rotate enc-1 2')
 		wing.release('/$ctl/user/2/3/bd')
-		await waitFor(() => calls.includes('up bd-3'))
+		await elapse(10)
+		expect(calls).toContain('up bd-3')
 		expect(calls.filter((c) => !c.startsWith('page'))).toEqual(['down bd-3', 'rotate enc-1 2', 'up bd-3'])
 	})
 })
 
-describe('WingSurface on a fake full WING, layers typed as "9, 1-4" from page 10', () => {
+describe('WingSurface on a simulated full WING, layers typed as "9, 1-4" from page 10', () => {
 	it('puts the layers in number order on pages 10-14: layer 1 on page 10, layer 9 on page 14', async () => {
-		const wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '9' })
-		await wing.start()
+		const wing = new SimulatedWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '9' })
 		const config = parseConnectionConfig({
 			model: 'full',
-			address: '127.0.0.1',
-			oscPort: wing.port,
 			layers: '9, 1-4',
 			startPage: 10,
 		})
-		const console_ = wingConsole(config)
+		const console_ = simulatedConsole(wing, config).console_
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -278,36 +284,38 @@ describe('WingSurface on a fake full WING, layers typed as "9, 1-4" from page 10
 		companion.surface = surface
 		const pageCalls = () => companion.calls.filter((c) => c.startsWith('page'))
 		try {
-			await waitFor(() => ready)
+			await elapse(10)
+			expect(ready).toBe(true)
 			expect(console_.views.map((v) => v.id)).toEqual(['1', '2', '3', '4', '9'])
 			await surface.init()
 
 			// Layer 9 is shown: the scan visits pages 10 to 14 and stays on 14
 			await companion.drawPage()
-			await waitFor(() => companion.pagesDrawn.length === 5)
-			await new Promise((r) => setTimeout(r, 400))
+			await elapse(1030)
+			expect(companion.pagesDrawn).toHaveLength(5)
+			await elapse(400)
 			expect(companion.pagesDrawn).toEqual([10, 11, 12, 13, 14])
 			expect(pageCalls()).toEqual(['page+', 'page+', 'page+', 'page+'])
 
 			// Layer 1 is selected: back to page 10
 			companion.calls.length = 0
 			wing.consoleSet('/$ctl/user/sel', 1)
-			await waitFor(() => pageCalls().length === 4)
+			await elapse(10)
+			expect(pageCalls()).toHaveLength(4)
 			expect(pageCalls()).toEqual(['page-', 'page-', 'page-', 'page-'])
 		} finally {
-			await surface.close()
-			await console_.stop()
-			wing.stop()
+			await during(surface.close())
+			await during(console_.stop())
 		}
 	})
 })
 
-describe('WingSurface on a fake full WING, layers "1-4, 9" with sets 21-25 and 31-33', () => {
-	let wing: FakeWing
+describe('WingSurface on a simulated full WING, layers "1-4, 9" with sets 21-25 and 31-33', () => {
+	let wing: SimulatedWing
 	let console_: WingConsole
 	let surface: WingSurface
 	let companion: FakeCompanion
-	const raw = { model: 'full', address: '127.0.0.1', layers: '1-4, 9', sets: '21-25, 31-33', startPage: 5 }
+	const raw = { model: 'full', layers: '1-4, 9', sets: '21-25, 31-33', startPage: 5 }
 	const used = (text: string) => ({ 'bu-1': { text } })
 	const pages: Record<number, PageContent> = {
 		7: used('Outside'),
@@ -321,7 +329,7 @@ describe('WingSurface on a fake full WING, layers "1-4, 9" with sets 21-25 and 3
 		33: used('Set 2, layer 3'),
 	}
 	const pageCalls = () => companion.calls.filter((c) => c.startsWith('page'))
-	const settle = async () => new Promise((r) => setTimeout(r, 1600))
+	const settle = async () => elapse(1600)
 
 	/** As "Surface: Set to page" in Companion: the surface moves, and the new page is drawn */
 	async function companionGoesTo(page: number): Promise<void> {
@@ -330,9 +338,8 @@ describe('WingSurface on a fake full WING, layers "1-4, 9" with sets 21-25 and 3
 	}
 
 	beforeEach(async () => {
-		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
-		await wing.start()
-		console_ = wingConsole(parseConnectionConfig({ ...raw, oscPort: wing.port }))
+		wing = new SimulatedWing('ngc-full', fakeInitialValues('ngc-full'))
+		console_ = simulatedConsole(wing, parseConnectionConfig({ ...raw })).console_
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -346,85 +353,97 @@ describe('WingSurface on a fake full WING, layers "1-4, 9" with sets 21-25 and 3
 			companion.context,
 		)
 		companion.surface = surface
-		await waitFor(() => ready)
+		await elapse(10)
+		expect(ready).toBe(true)
 		await surface.init()
 		await companion.drawPage()
 		// The first set is current: the scan visits its pages and ends on layer 1's
-		await waitFor(() => companion.pagesDrawn.at(-1) === 21 && companion.pagesDrawn.includes(25))
+		await elapse(1290)
+		expect(companion.pagesDrawn.at(-1)).toBe(21)
+		expect(companion.pagesDrawn).toContain(25)
 		await settle()
 		companion.calls.length = 0
 	})
 
 	afterEach(async () => {
-		await surface.close()
-		await console_.stop()
-		wing.stop()
+		await during(surface.close())
+		await during(console_.stop())
 	})
 
 	it('enters the set of a page Companion goes to, and selects the layer that shows that page', async () => {
 		expect(wing.values.get('/$ctl/user/9/1/bu/mode')).toBe('MIDICCP')
 		await companionGoesTo(33)
-		await waitFor(() => wing.values.get('/$ctl/user/sel') === '3')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/sel')).toBe('3')
 		expect(console_.activeView).toBe(2)
-		await waitFor(() => wing.values.get('/$ctl/user/3/1/bu/name') === 'Set 2, layer 3')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/3/1/bu/name')).toBe('Set 2, layer 3')
 		expect(pageCalls()).toEqual([])
 		expect(companion.page).toBe(33)
 
 		wing.consoleSet('/$ctl/user/sel', 2)
-		await waitFor(() => companion.page === 32)
+		await elapse(10)
+		expect(companion.page).toBe(32)
 
 		// Set 2 has no page for layer 9: it is given back to the engineer, and the surface stays where it is
-		await waitFor(() => wing.values.get('/$ctl/user/9/1/bu/mode') === 'MUTE')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/9/1/bu/mode')).toBe('MUTE')
 		await settle()
 		companion.calls.length = 0
 		wing.consoleSet('/$ctl/user/sel', 9)
-		await waitFor(() => console_.activeView === 4)
-		await new Promise((r) => setTimeout(r, 100))
+		await elapse(10)
+		expect(console_.activeView).toBe(4)
+		await elapse(100)
 		expect(pageCalls()).toEqual([])
 		expect(wing.values.get('/$ctl/user/9/1/bu/name')).toBe('Orig 1')
 	})
 
 	it('selects the matching layer for a page of the current set too, and enters a set with no layer shown', async () => {
 		await companionGoesTo(22)
-		await waitFor(() => wing.values.get('/$ctl/user/sel') === '2')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/sel')).toBe('2')
 		wing.consoleSet('/$ctl/user/sel', 7)
-		await waitFor(() => console_.activeView === null)
+		await elapse(10)
+		expect(console_.activeView).toBe(null)
 		await settle()
 		await companionGoesTo(31)
-		await waitFor(() => wing.values.get('/$ctl/user/sel') === '1')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/sel')).toBe('1')
 		expect(pageCalls()).toEqual([])
 	})
 
 	it('pulls a page outside every set back into the current set', async () => {
 		await companionGoesTo(32)
-		await waitFor(() => wing.values.get('/$ctl/user/sel') === '2')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/sel')).toBe('2')
 		await settle()
 		await companionGoesTo(7)
-		await waitFor(() => companion.page === 32)
+		await elapse(10)
+		expect(companion.page).toBe(32)
 		expect(wing.values.get('/$ctl/user/sel')).toBe('2')
 	})
 
 	it('applies changed sets without a reconnect, back in the first set', async () => {
 		await companionGoesTo(32)
-		await waitFor(() => wing.values.get('/$ctl/user/sel') === '2')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/sel')).toBe('2')
 		await settle()
-		expect(console_.updateConfig(parseConnectionConfig({ ...raw, oscPort: wing.port, sets: '41-45, 51-55' }))).toBe(
-			true,
-		)
-		await waitFor(() => companion.page === 42)
-		expect(console_.updateConfig(parseConnectionConfig({ ...raw, oscPort: wing.port, sets: '' }))).toBe(true)
-		await waitFor(() => companion.page === 6)
+		expect(console_.updateConfig(parseConnectionConfig({ ...raw, sets: '41-45, 51-55' }))).toBe(true)
+		await elapse(10)
+		expect(companion.page).toBe(42)
+		expect(console_.updateConfig(parseConnectionConfig({ ...raw, sets: '' }))).toBe(true)
+		await elapse(10)
+		expect(companion.page).toBe(6)
 	})
 })
 
-describe('WingSurface on a fake full WING, layers 1-3 with sets 21-25 and 31-33, Home layer 8', () => {
-	let wing: FakeWing
+describe('WingSurface on a simulated full WING, layers 1-3 with sets 21-25 and 31-33, Home layer 8', () => {
+	let wing: SimulatedWing
 	let console_: WingConsole
 	let surface: WingSurface
 	let companion: FakeCompanion
 	const raw = {
 		model: 'full',
-		address: '127.0.0.1',
 		layers: '1-3',
 		sets: '21-25, 31-33',
 		homePage: '10',
@@ -443,7 +462,7 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-25 and 31-33,
 		32: used('Set 2, layer 2'),
 		33: used('Set 2, layer 3'),
 	}
-	const settle = async () => new Promise((r) => setTimeout(r, 1600))
+	const settle = async () => elapse(1600)
 
 	async function companionGoesTo(page: number): Promise<void> {
 		companion.page = page
@@ -451,9 +470,8 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-25 and 31-33,
 	}
 
 	beforeEach(async () => {
-		wing = new FakeWing('ngc-full', fakeInitialValues('ngc-full'))
-		await wing.start()
-		console_ = wingConsole(parseConnectionConfig({ ...raw, oscPort: wing.port }))
+		wing = new SimulatedWing('ngc-full', fakeInitialValues('ngc-full'))
+		console_ = simulatedConsole(wing, parseConnectionConfig({ ...raw })).console_
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -467,17 +485,19 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-25 and 31-33,
 			companion.context,
 		)
 		companion.surface = surface
-		await waitFor(() => ready)
+		await elapse(10)
+		expect(ready).toBe(true)
 		await surface.init()
 		await companion.drawPage()
-		await waitFor(() => companion.page === 21 && companion.pagesDrawn.includes(23))
+		await elapse(780)
+		expect(companion.page).toBe(21)
+		expect(companion.pagesDrawn).toContain(23)
 		await settle()
 	})
 
 	afterEach(async () => {
-		await surface.close()
-		await console_.stop()
-		wing.stop()
+		await during(surface.close())
+		await during(console_.stop())
 	})
 
 	it('starts on the layer the WING shows, not the Home layer, and ignores a stored Home page', async () => {
@@ -488,7 +508,8 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-25 and 31-33,
 
 	it("shows the set menu on the Home layer while Companion waits on the set's first page, and the set on the other layers", async () => {
 		wing.consoleSet('/$ctl/user/sel', 2)
-		await waitFor(() => companion.page === 22)
+		await elapse(10)
+		expect(companion.page).toBe(22)
 		await settle()
 		wing.consoleSet('/$ctl/user/sel', 8)
 		await settle()
@@ -496,25 +517,28 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-25 and 31-33,
 		expect(wing.values.get(HOME_NAME)).toBe('|SET 1')
 		expect(wing.setsTo(HOME_NAME)).not.toContain('Home')
 		wing.consoleSet('/$ctl/user/sel', 3)
-		await waitFor(() => companion.page === 23)
+		await elapse(10)
+		expect(companion.page).toBe(23)
 	})
 
 	it('a Companion jump to the page that was home does not select the Home layer', async () => {
 		await companionGoesTo(32)
-		await waitFor(() => wing.values.get('/$ctl/user/sel') === '2')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/sel')).toBe('2')
 		await settle()
 		await companionGoesTo(10)
-		await new Promise((r) => setTimeout(r, 2000))
+		await elapse(2000)
 		expect(wing.values.get('/$ctl/user/sel')).toBe('2')
 		expect(companion.page).toBe(32)
 	}, 15000)
 
 	it('stays in the set it was in after a network drop', async () => {
 		await companionGoesTo(32)
-		await waitFor(() => wing.values.get('/$ctl/user/sel') === '2')
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/sel')).toBe('2')
 		await settle()
 		// Companion closes the surface and opens a new one once the console is ready again
-		await surface.close()
+		await during(surface.close())
 		Object.defineProperty(console_, 'reconnected', { get: () => true, configurable: true })
 		surface = new WingSurface(
 			'wing-test',
@@ -527,49 +551,48 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-25 and 31-33,
 		companion.surface = surface
 		await surface.init()
 		await companion.drawPage()
-		await new Promise((r) => setTimeout(r, 3000))
+		await elapse(3000)
 		expect(wing.values.get('/$ctl/user/sel')).toBe('2')
 		expect(companion.page).toBe(32)
 	}, 20000)
 
 	it('a Companion jump made while a layer change is settling is followed, not ignored or undone', async () => {
 		wing.consoleSet('/$ctl/user/sel', 2)
-		await waitFor(() => companion.page === 22)
-		await new Promise((r) => setTimeout(r, 100))
+		await elapse(10)
+		expect(companion.page).toBe(22)
+		await elapse(100)
 		await companionGoesTo(31)
 		await settle()
-		await new Promise((r) => setTimeout(r, 500))
+		await elapse(500)
 		await companion.drawPage()
-		await new Promise((r) => setTimeout(r, 500))
+		await elapse(500)
 		expect(companion.page).toBe(31)
 		expect(wing.values.get('/$ctl/user/sel')).toBe('1')
-		await waitFor(() => wing.values.get('/$ctl/user/1/1/bu/name') === 'Set 2, layer 1', 1000)
+		await elapse(10)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Set 2, layer 1')
 	}, 15000)
 
 	it('a Companion jump to a set page past the chosen layers does not select the Home layer', async () => {
 		wing.consoleSet('/$ctl/user/sel', 1)
-		await waitFor(() => companion.page === 21)
+		await elapse(10)
+		expect(companion.page).toBe(21)
 		await settle()
 		await companionGoesTo(24)
-		await new Promise((r) => setTimeout(r, 2000))
+		await elapse(2000)
 		expect(wing.values.get('/$ctl/user/sel')).toBe('1')
 		expect(companion.page).toBe(21)
 	}, 15000)
 })
 
-describe('WingSurface on a fake full WING whose Layers "1000" left only the Home layer', () => {
+describe('WingSurface on a simulated full WING whose Layers "1000" left only the Home layer', () => {
 	it('shows SETUP? on column 1 of the Home layer the WING is on, and not again after a network drop', async () => {
-		const wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '16' })
-		await wing.start()
-		const port = wing.port
+		const wing = new SimulatedWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '16' })
 		const config = parseConnectionConfig({
 			model: 'full',
-			address: '127.0.0.1',
-			oscPort: port,
 			layers: '1000',
 			homeLayer: '16',
 		})
-		const console_ = wingConsole(config)
+		const console_ = simulatedConsole(wing, config).console_
 		let readyCount = 0
 		let lost = false
 		console_.on('ready', () => readyCount++)
@@ -589,51 +612,49 @@ describe('WingSurface on a fake full WING whose Layers "1000" left only the Home
 			return surface
 		}
 		let surface = open()
-		let again = wing
 		const NAME = '/$ctl/user/16/1/bu/name'
 		const own = wing.values.get(NAME)
 		try {
-			await waitFor(() => readyCount === 1)
+			await elapse(10)
+			expect(readyCount).toBe(1)
 			await surface.init()
 			await companion.drawPage()
-			await waitFor(() => wing.values.get(NAME) === 'SETUP?' && wing.values.get('/$ctl/user/16/1/col') === '9')
-			await waitFor(() => wing.values.get(NAME) === own, 8000)
+			await elapse(10)
+			expect(wing.values.get(NAME)).toBe('SETUP?')
+			expect(wing.values.get('/$ctl/user/16/1/col')).toBe('9')
+			await elapse(6010)
+			expect(wing.values.get(NAME)).toBe(own)
 
-			// The network drops, and the console answers again
-			wing.stop()
-			await new Promise((r) => setTimeout(r, 100))
-			const realNow = Date.now
-			const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 11000)
-			await waitFor(() => lost, 8000)
-			now.mockRestore()
+			// The network drops, and the console answers again: it kept what it showed through the drop
+			wing.silent = true
+			await elapse(11010)
+			expect(lost).toBe(true)
 			expect(companion.calls).toContain('disconnect The WING stopped responding')
-			await surface.close()
-			// The console kept what it showed through the drop
-			again = new FakeWing('ngc-full', { ...Object.fromEntries(wing.values), '/$ctl/user/sel': '16' })
-			await again.start(port)
-			await waitFor(() => readyCount === 2, 8000)
+			await during(surface.close())
+			wing.received.length = 0
+			wing.silent = false
+			await elapse(1010)
+			expect(readyCount).toBe(2)
 			surface = open()
 			await surface.init()
 			await companion.drawPage()
-			await new Promise((r) => setTimeout(r, 1000))
-			expect(again.setsTo(NAME)).not.toContain('SETUP?')
+			await elapse(1000)
+			expect(wing.setsTo(NAME)).not.toContain('SETUP?')
 		} finally {
-			await surface.close()
-			await console_.stop()
-			wing.stop()
-			again.stop()
+			await during(surface.close())
+			await during(console_.stop())
 		}
 	}, 30000)
 })
 
-describe('WingSurface on a fake WING Compact, User on pages 1-3, saved with DCA and Main/Matrix ticked', () => {
+describe('WingSurface on a simulated WING Compact, User on pages 1-3, saved with DCA and Main/Matrix ticked', () => {
 	it('passes no press to Companion and changes no page in DCA or MAIN mode, and goes back to the User page left', async () => {
-		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
-		await wing.start()
+		const wing = new SimulatedWing('wing-compact', {
+			...fakeInitialValues('wing-compact'),
+			'/$ctl/cfg/cscmode': 'USER',
+		})
 		const raw = {
 			model: 'compact',
-			address: '127.0.0.1',
-			oscPort: wing.port,
 			compactUser: false,
 			compactUserFirstPage: 1,
 			compactUserLastPage: 3,
@@ -644,7 +665,7 @@ describe('WingSurface on a fake WING Compact, User on pages 1-3, saved with DCA 
 			compactMainFirstPage: 20,
 			compactMainLastPage: 0,
 		}
-		const console_ = wingConsole(parseConnectionConfig(raw))
+		const console_ = simulatedConsole(wing, parseConnectionConfig(raw)).console_
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -660,33 +681,38 @@ describe('WingSurface on a fake WING Compact, User on pages 1-3, saved with DCA 
 		const signal = new AbortController().signal
 		const pageCalls = () => fake.calls.filter((c) => c.startsWith('page'))
 		try {
-			await waitFor(() => ready)
+			await elapse(10)
+			expect(ready).toBe(true)
 			await surface.init()
 
 			// User mode is shown and the surface is on its first page; Companion pages forward to page 2: it sticks
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
 			expect(pageCalls()).toEqual([])
-			await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/name') === 'Two')
+			await elapse(10)
+			expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Two')
 
 			for (const mode of ['DCA', 'MAIN']) {
 				wing.consoleSet('/$ctl/cfg/cscmode', mode)
-				await waitFor(() => console_.activeView === null)
+				await elapse(10)
+				expect(console_.activeView).toBe(null)
 				for (const bank of ['D1', 'MM', 'U1']) {
 					wing.press(`/$ctl/user/${bank}/1/bu`)
 					wing.release(`/$ctl/user/${bank}/1/bu`)
 				}
-				await new Promise((r) => setTimeout(r, 200))
+				await elapse(200)
 				expect(fake.calls, mode).toEqual([])
 				wing.consoleSet('/$ctl/cfg/cscmode', 'USER')
-				await waitFor(() => console_.activeView === 0)
+				await elapse(10)
+				expect(console_.activeView).toBe(0)
 			}
 
-			await new Promise((r) => setTimeout(r, 200))
+			await elapse(200)
 			expect(pageCalls()).toEqual([])
 			wing.press('/$ctl/user/U1/1/bu')
 			wing.release('/$ctl/user/U1/1/bu')
-			await waitFor(() => fake.calls.includes('up b1'))
+			await elapse(10)
+			expect(fake.calls).toContain('up b1')
 			expect(fake.calls).toEqual(['down b1', 'up b1'])
 
 			// A new last page applies without a reconnect: page 2 is past it, so the surface goes to the first page
@@ -694,9 +720,8 @@ describe('WingSurface on a fake WING Compact, User on pages 1-3, saved with DCA 
 			expect(console_.updateConfig(parseConnectionConfig({ ...raw, compactUserLastPage: 1 }))).toBe(true)
 			expect(pageCalls()).toEqual(['page-'])
 		} finally {
-			await surface.close()
-			await console_.stop()
-			wing.stop()
+			await during(surface.close())
+			await during(console_.stop())
 		}
 	})
 })
@@ -707,18 +732,18 @@ describe('WingSurface surface settings', () => {
 	})
 })
 
-describe('WingSurface on a fake WING Compact with page buttons', () => {
+describe('WingSurface on a simulated WING Compact with page buttons', () => {
 	async function setup(raw: Record<string, unknown>, holdTimer?: SetTimer) {
-		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
-		await wing.start()
+		const wing = new SimulatedWing('wing-compact', {
+			...fakeInitialValues('wing-compact'),
+			'/$ctl/cfg/cscmode': 'USER',
+		})
 		const config = parseConnectionConfig({
 			model: 'compact',
-			address: '127.0.0.1',
-			oscPort: wing.port,
 			...BEFORE_DEFAULTS,
 			...raw,
 		})
-		const console_ = wingConsole(config)
+		const console_ = simulatedConsole(wing, config).console_
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -732,24 +757,27 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			grid,
 			fake.context,
 		)
-		await waitFor(() => ready)
+		await elapse(10)
+		expect(ready).toBe(true)
 		await surface.init()
+		// The native stream reports our takeover's `val` back for a while: a release in that window reads as its echo
+		await elapse(300)
 		const cleanup = async () => {
-			await surface.close()
-			await console_.stop()
-			wing.stop()
+			await during(surface.close())
+			await during(console_.stop())
 		}
 		return { wing, console_, surface, calls: fake.calls, cleanup }
 	}
 	const signal = new AbortController().signal
-	const name = (wing: FakeWing, path: string) => wing.values.get(`/$ctl/user/${path}/bu/name`)
+	const name = (wing: SimulatedWing, path: string) => wing.values.get(`/$ctl/user/${path}/bu/name`)
 
 	it('writes button text as WING labels even with Write button colours off', async () => {
 		const { wing, surface, cleanup } = await setup({ compactPageButtons: 'none' })
 		try {
 			await surface.updateConfig({ writeColors: false })
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', color: '#ff0000', pressed: false })
-			await waitFor(() => name(wing, 'U1/1') === 'One')
+			await elapse(10)
+			expect(name(wing, 'U1/1')).toBe('One')
 			expect(wing.setsTo('/$ctl/user/U1/1/col')).toEqual([])
 		} finally {
 			await cleanup()
@@ -765,19 +793,26 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await draw('b1', '#000000', false)
 			await draw('b9', undefined, false)
 			await draw('b2', '#ff0000', false)
-			await waitFor(() => name(wing, 'U1/1') === 'b1' && name(wing, 'U1/2') === 'b9' && led('U1/3') === '1')
+			await elapse(10)
+			expect(name(wing, 'U1/1')).toBe('b1')
+			expect(name(wing, 'U1/2')).toBe('b9')
+			expect(led('U1/3')).toBe('1')
 			expect([led('U1/1'), led('U1/2')]).toEqual(['0', '0'])
 
 			await draw('b1', '#000000', true)
 			await draw('b9', undefined, true)
 			await draw('b2', '#ff0000', true)
-			await waitFor(() => led('U1/1') === '1' && led('U1/2') === '1')
+			await elapse(10)
+			expect(led('U1/1')).toBe('1')
+			expect(led('U1/2')).toBe('1')
 			expect(led('U1/3')).toBe('1')
 
 			await draw('b1', '#000000', false)
 			await draw('b9', undefined, false)
 			await draw('b2', '#ff0000', false)
-			await waitFor(() => led('U1/1') === '0' && led('U1/2') === '0')
+			await elapse(10)
+			expect(led('U1/1')).toBe('0')
+			expect(led('U1/2')).toBe('0')
 			expect(led('U1/3')).toBe('1')
 		} finally {
 			await cleanup()
@@ -793,7 +828,8 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		const pageCalls = () => calls.filter((c) => c.startsWith('page'))
 		try {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2 >')
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 2 >')
 			expect(name(wing, 'U4/3')).toBe('< PAGE 3')
 			expect(Number(wing.values.get('/$ctl/user/U4/4/led'))).toBe(0)
 			expect(Number(wing.values.get('/$ctl/user/U4/3/led'))).toBe(0)
@@ -801,9 +837,11 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 
 			// Next: a page step, not a Companion press
 			wing.press('/$ctl/user/U4/4/bu')
-			await waitFor(() => pageCalls().length === 1)
+			await elapse(10)
+			expect(pageCalls()).toHaveLength(1)
 			wing.release('/$ctl/user/U4/4/bu')
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 3 >')
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 3 >')
 			expect(name(wing, 'U4/3')).toBe('< PAGE 1')
 			expect(pageCalls()).toEqual(['page+'])
 
@@ -811,20 +849,34 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
 			wing.press('/$ctl/user/U4/3/bu')
 			wing.release('/$ctl/user/U4/3/bu')
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2 >')
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 2 >')
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
 			wing.press('/$ctl/user/U4/3/bu')
 			wing.release('/$ctl/user/U4/3/bu')
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 1 >')
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 1 >')
 			expect(name(wing, 'U4/3')).toBe('< PAGE 2')
 			expect(pageCalls()).toEqual(['page+', 'page-', 'page+', 'page+'])
 			expect(calls.filter((c) => !c.startsWith('page'))).toEqual([])
 
 			// A page change made in Companion updates the label too
-			await new Promise((r) => setTimeout(r, 1600)) // let the step settle
+			await elapse(1600) // let the step settle
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 3, text: 'Three', pressed: false })
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 3 >')
+			await elapse(500)
+			console.log(
+				'DBG',
+				name(wing, 'U4/4'),
+				name(wing, 'U4/3'),
+				calls,
+				wing.received
+					.filter((m) => m.address.includes('U4/4'))
+					.map((m) => m.address + '=' + m.args[0]?.value)
+					.slice(-8),
+			)
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 3 >')
 		} finally {
 			await cleanup()
 		}
@@ -833,7 +885,6 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 	it('stops at the first and last page with Wrap around unticked: no label, no light, a press does nothing', async () => {
 		const raw = {
 			model: 'compact',
-			address: '127.0.0.1',
 			compactPageButtons: 'bottom',
 			compactUserFirstPage: 1,
 			compactUserLastPage: 2,
@@ -845,43 +896,45 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		try {
 			// On the first page: previous goes nowhere
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2 >')
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 2 >')
 			expect(name(wing, 'U4/3')).toBe(' ')
-			await waitFor(() => led('U4/3') === 0)
+			await elapse(10)
+			expect(led('U4/3')).toBe(0)
 			wing.press('/$ctl/user/U4/3/bu')
 			wing.release('/$ctl/user/U4/3/bu')
-			await new Promise((r) => setTimeout(r, 100))
+			await elapse(100)
 			expect(pageCalls()).toEqual([])
 			expect(calls).toEqual([])
 
 			// On the last page: next goes nowhere
 			wing.press('/$ctl/user/U4/4/bu')
 			wing.release('/$ctl/user/U4/4/bu')
-			await waitFor(() => pageCalls().length === 1)
+			await elapse(10)
+			expect(pageCalls()).toHaveLength(1)
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
-			await waitFor(() => name(wing, 'U4/3') === '< PAGE 1')
+			await elapse(10)
+			expect(name(wing, 'U4/3')).toBe('< PAGE 1')
 			expect(name(wing, 'U4/4')).toBe(' ')
-			await waitFor(() => led('U4/4') === 0)
+			await elapse(10)
+			expect(led('U4/4')).toBe(0)
 			expect(led('U4/3')).toBe(0)
 			wing.press('/$ctl/user/U4/4/bu')
 			wing.release('/$ctl/user/U4/4/bu')
-			await new Promise((r) => setTimeout(r, 100))
+			await elapse(100)
 			expect(pageCalls()).toEqual(['page+'])
 
 			// A page change made in Companion past the last page is pulled back, not wrapped to the first
-			await new Promise((r) => setTimeout(r, 1600)) // let the step settle
+			await elapse(1600) // let the step settle
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 3, text: 'Three', pressed: false })
 			expect(pageCalls()).toEqual(['page+', 'page-'])
 
 			// Ticking Wrap around applies without a reconnect: next goes round to page 1 again
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
-			expect(
-				console_.updateConfig(
-					parseConnectionConfig({ ...BEFORE_DEFAULTS, ...raw, oscPort: wing.port, compactWrap: true }),
-				),
-			).toBe(true)
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 1 >')
+			expect(console_.updateConfig(parseConnectionConfig({ ...BEFORE_DEFAULTS, ...raw, compactWrap: true }))).toBe(true)
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 1 >')
 		} finally {
 			await cleanup()
 		}
@@ -900,7 +953,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			surface.draw(signal, { controlId, pageNumber: page, text, color, pressed: false })
 		try {
 			// Only the page buttons are taken over before Companion draws
-			await new Promise((r) => setTimeout(r, 100))
+			await elapse(100)
 			const modesSet = wing.received.filter((m) => m.address.endsWith('/mode') && m.args.length > 0)
 			expect([...new Set(modesSet.map((m) => m.address))].sort()).toEqual([
 				'/$ctl/user/U4/3/bu/mode',
@@ -910,8 +963,11 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			// Page 1: b1 (U1/1) used, b9 (U1/2) empty. The previous page button goes nowhere (no label, black), but is taken over
 			await draw(1, 'b1', 'One')
 			await draw(1, 'b9', '')
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2 >')
-			await waitFor(() => mode('U1/1') === 'MIDICCP' && mode('U4/3') === 'MIDICCP')
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 2 >')
+			await elapse(10)
+			expect(mode('U1/1')).toBe('MIDICCP')
+			expect(mode('U4/3')).toBe('MIDICCP')
 			expect(name(wing, 'U1/1')).toBe('One')
 			expect(mode('U4/4')).toBe('MIDICCP')
 			expect(name(wing, 'U4/3')).toBe(' ')
@@ -922,26 +978,36 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			// A press of an empty button is not Companion's; a used one is
 			wing.press('/$ctl/user/U1/2/bu')
 			wing.press('/$ctl/user/U1/1/bu')
-			await waitFor(() => calls.includes('down b1'))
+			await elapse(10)
+			expect(calls).toContain('down b1')
 			expect(calls.some((c) => c.includes('b9'))).toBe(false)
 			wing.release('/$ctl/user/U1/1/bu')
 			wing.release('/$ctl/user/U1/2/bu')
 
 			// Adding a button takes it over at once; emptying one gives it back at once
 			await draw(1, 'b9', '', '#ff0000')
-			await waitFor(() => mode('U1/2') === 'MIDICCP')
+			await elapse(10)
+			expect(mode('U1/2')).toBe('MIDICCP')
 			await draw(1, 'b1', '  ')
-			await waitFor(() => mode('U1/1') === 'MUTE' && name(wing, 'U1/1') === 'Orig 1')
+			await elapse(10)
+			expect(mode('U1/1')).toBe('MUTE')
+			expect(name(wing, 'U1/1')).toBe('Orig 1')
 
 			// Page 2: b1 (U1/1) used, b9 (U1/2) empty. Flipping gives b9 back and takes b1 over; the page buttons stay taken
 			wing.press('/$ctl/user/U4/4/bu')
 			wing.release('/$ctl/user/U4/4/bu')
-			await waitFor(() => calls.includes('page+'))
+			await elapse(10)
+			expect(calls).toContain('page+')
 			await draw(2, 'b1', 'Two')
 			await draw(2, 'b9', '')
-			await waitFor(() => mode('U1/1') === 'MIDICCP' && name(wing, 'U1/1') === 'Two')
-			await waitFor(() => mode('U1/2') === 'MUTE' && name(wing, 'U1/2') === 'Orig 2')
-			await waitFor(() => name(wing, 'U4/3') === '< PAGE 1')
+			await elapse(10)
+			expect(mode('U1/1')).toBe('MIDICCP')
+			expect(name(wing, 'U1/1')).toBe('Two')
+			await elapse(10)
+			expect(mode('U1/2')).toBe('MUTE')
+			expect(name(wing, 'U1/2')).toBe('Orig 2')
+			await elapse(10)
+			expect(name(wing, 'U4/3')).toBe('< PAGE 1')
 			expect(name(wing, 'U4/4')).toBe(' ')
 			expect(mode('U4/3')).toBe('MIDICCP')
 			expect(mode('U4/4')).toBe('MIDICCP')
@@ -957,8 +1023,6 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		const config = (compactOnlyUsed: boolean) =>
 			parseConnectionConfig({
 				model: 'compact',
-				address: '127.0.0.1',
-				oscPort: wing.port,
 				...BEFORE_DEFAULTS,
 				...raw,
 				compactOnlyUsed,
@@ -966,19 +1030,27 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		try {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
 			await surface.draw(signal, { controlId: 'b9', pageNumber: 1, text: '', color: '#000000', pressed: false })
-			await waitFor(() => name(wing, 'U1/1') === 'One' && name(wing, 'U1/2') === ' ')
+			await elapse(10)
+			expect(name(wing, 'U1/1')).toBe('One')
+			expect(name(wing, 'U1/2')).toBe(' ')
 
 			expect(console_.updateConfig(config(true))).toBe(true)
-			await waitFor(() => mode('U1/2') === 'MUTE' && name(wing, 'U1/2') === 'Orig 2')
-			await waitFor(() => mode('U2/1') === 'MUTE')
+			await elapse(10)
+			expect(mode('U1/2')).toBe('MUTE')
+			expect(name(wing, 'U1/2')).toBe('Orig 2')
+			await elapse(10)
+			expect(mode('U2/1')).toBe('MUTE')
 			expect(mode('U1/1')).toBe('MIDICCP')
 			expect(name(wing, 'U1/1')).toBe('One')
 			expect(mode('U4/3')).toBe('MIDICCP')
 			expect(name(wing, 'U4/4')).toBe('PAGE 2 >')
 
 			expect(console_.updateConfig(config(false))).toBe(true)
-			await waitFor(() => mode('U1/2') === 'MIDICCP' && mode('U2/1') === 'MIDICCP')
-			await waitFor(() => name(wing, 'U1/2') === ' ')
+			await elapse(10)
+			expect(mode('U1/2')).toBe('MIDICCP')
+			expect(mode('U2/1')).toBe('MIDICCP')
+			await elapse(10)
+			expect(name(wing, 'U1/2')).toBe(' ')
 			expect(name(wing, 'U1/1')).toBe('One')
 		} finally {
 			await cleanup()
@@ -991,8 +1063,9 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		try {
 			await surface.draw(signal, { controlId: 'b16', pageNumber: 1, text: 'Go', pressed: false })
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: '', color: '#000000', pressed: false })
-			await waitFor(() => mode('U4/4') === 'MIDICCP')
-			await new Promise((r) => setTimeout(r, 100))
+			await elapse(10)
+			expect(mode('U4/4')).toBe('MIDICCP')
+			await elapse(100)
 			expect(mode('U1/1')).toBe('MUTE')
 			expect(mode('U4/3')).toBe('MUTE')
 		} finally {
@@ -1012,25 +1085,29 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			wing.received.filter((m) => m.address === `/$ctl/user/${path}/led` && m.args.length > 0).length
 		try {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2 >')
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 2 >')
 			expect(led('U4/4')).toBe(0)
 
 			wing.press('/$ctl/user/U4/4/bu')
-			await waitFor(() => led('U4/4') === 1)
+			await elapse(10)
+			expect(led('U4/4')).toBe(1)
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
-			await waitFor(() => name(wing, 'U4/3') === '< PAGE 1')
+			await elapse(10)
+			expect(name(wing, 'U4/3')).toBe('< PAGE 1')
 			wing.release('/$ctl/user/U4/4/bu')
-			await waitFor(() => led('U4/4') === 0)
+			await elapse(10)
+			expect(led('U4/4')).toBe(0)
 
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two again', pressed: false })
-			await console_.verifyNow()
-			await new Promise((r) => setTimeout(r, 100))
+			await during(console_.verifyNow())
+			await elapse(100)
 			expect(led('U4/4')).toBe(0)
 			expect(led('U4/3')).toBe(0)
 
 			const before = ledSets('U4/4')
 			wing.press('/$ctl/user/U4/4/bu')
-			await new Promise((r) => setTimeout(r, 100))
+			await elapse(100)
 			expect(led('U4/4')).toBe(0)
 			expect(ledSets('U4/4')).toBe(before)
 			wing.release('/$ctl/user/U4/4/bu')
@@ -1044,14 +1121,18 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		const led = (path: string) => Number(wing.values.get(`/$ctl/user/${path}/led`))
 		try {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2 >')
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 2 >')
 
 			wing.press('/$ctl/user/U4/4/bu')
-			await waitFor(() => led('U4/4') === 1)
+			await elapse(10)
+			expect(led('U4/4')).toBe(1)
 			wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
-			await waitFor(() => console_.activeView === null)
+			await elapse(10)
+			expect(console_.activeView).toBe(null)
 			wing.release('/$ctl/user/U4/4/bu')
-			await waitFor(() => led('U4/4') === 0)
+			await elapse(10)
+			expect(led('U4/4')).toBe(0)
 		} finally {
 			await cleanup()
 		}
@@ -1071,17 +1152,21 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			wing.received.filter((m) => m.address === `/$ctl/user/${path}/bu/mode` && m.args.length > 0)
 		try {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
-			await waitFor(() => name(wing, 'U4/3') === '< PAGE 3')
+			await elapse(10)
+			expect(name(wing, 'U4/3')).toBe('< PAGE 3')
 
 			// Back from the WING page wraps to page 3, which Companion has not drawn yet
 			wing.press('/$ctl/user/U4/3/bu')
 			wing.release('/$ctl/user/U4/3/bu')
-			await waitFor(() => name(wing, 'U4/4') === 'WING >')
-			await new Promise((r) => setTimeout(r, 100))
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('WING >')
+			await elapse(100)
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 3, text: '', color: '#000000', pressed: false })
 			await surface.draw(signal, { controlId: 'b9', pageNumber: 3, text: 'Three', pressed: false })
-			await waitFor(() => mode('U1/2') === 'MIDICCP' && name(wing, 'U1/2') === 'Three')
-			await new Promise((r) => setTimeout(r, 100))
+			await elapse(10)
+			expect(mode('U1/2')).toBe('MIDICCP')
+			expect(name(wing, 'U1/2')).toBe('Three')
+			await elapse(100)
 			expect(modeSets('U1/1')).toEqual([])
 			expect(mode('U1/1')).toBe('MUTE')
 		} finally {
@@ -1092,7 +1177,6 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 	it('jumps when a page button is held for 0.6 s, from the page the press started on, instead of stepping', async () => {
 		const raw = {
 			model: 'compact',
-			address: '127.0.0.1',
 			compactPageButtons: 'bottom',
 			compactUserFirstPage: 1,
 			compactUserLastPage: 8,
@@ -1114,48 +1198,55 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		const pageCalls = () => calls.filter((c) => c.startsWith('page'))
 		const led = (path: string) => Number(wing.values.get(`/$ctl/user/${path}/led`))
 		const configure = (extra: Record<string, unknown>) =>
-			expect(
-				console_.updateConfig(parseConnectionConfig({ ...BEFORE_DEFAULTS, ...raw, oscPort: wing.port, ...extra })),
-			).toBe(true)
+			expect(console_.updateConfig(parseConnectionConfig({ ...BEFORE_DEFAULTS, ...raw, ...extra }))).toBe(true)
 		try {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 2 >')
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 2 >')
 
 			// A short press steps at once, and nothing more happens after it
 			wing.press('/$ctl/user/U4/4/bu')
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 3 >')
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 3 >')
 			wing.release('/$ctl/user/U4/4/bu')
-			await waitFor(() => led('U4/4') === 0)
+			await elapse(10)
+			expect(led('U4/4')).toBe(0)
 			expect(holds.size).toBe(0)
 			expect(pageCalls()).toEqual(['page+'])
 
 			// Held: the step comes at once, then the jump to the last page at 0.6 s, before the release
 			wing.press('/$ctl/user/U4/4/bu')
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 4 >')
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 4 >')
 			expect(led('U4/4')).toBe(1)
 			fireHolds()
-			await waitFor(() => name(wing, 'U4/3') === '< PAGE 7')
+			await elapse(10)
+			expect(name(wing, 'U4/3')).toBe('< PAGE 7')
 			expect(name(wing, 'U4/4')).toBe('PAGE 1 >')
 			expect(pageCalls()).toEqual(['page+', 'page+', 'page+', 'page+', 'page+', 'page+', 'page+'])
 			expect(led('U4/4')).toBe(1)
 			wing.release('/$ctl/user/U4/4/bu')
-			await waitFor(() => led('U4/4') === 0)
+			await elapse(10)
+			expect(led('U4/4')).toBe(0)
 
 			// Jump by N, applied without a reconnect: back 3 from page 8 is page 5, not 7 - 3
 			configure({ compactHold: 'jump', compactHoldPages: 3 })
 			wing.press('/$ctl/user/U4/3/bu')
-			await waitFor(() => name(wing, 'U4/3') === '< PAGE 6')
+			await elapse(10)
+			expect(name(wing, 'U4/3')).toBe('< PAGE 6')
 			fireHolds()
-			await waitFor(() => name(wing, 'U4/3') === '< PAGE 4')
+			await elapse(10)
+			expect(name(wing, 'U4/3')).toBe('< PAGE 4')
 			wing.release('/$ctl/user/U4/3/bu')
 
 			// Nothing: a hold is a step
 			configure({ compactHold: 'none' })
 			wing.press('/$ctl/user/U4/3/bu')
-			await waitFor(() => name(wing, 'U4/3') === '< PAGE 3')
+			await elapse(10)
+			expect(name(wing, 'U4/3')).toBe('< PAGE 3')
 			fireHolds()
 			wing.release('/$ctl/user/U4/3/bu')
-			await new Promise((r) => setTimeout(r, 100))
+			await elapse(100)
 			expect(name(wing, 'U4/3')).toBe('< PAGE 3')
 
 			// Without wrapping, back from the first page goes nowhere, and a hold there does not jump to the last
@@ -1166,13 +1257,14 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			wing.release('/$ctl/user/U4/3/bu')
 			wing.press('/$ctl/user/U4/3/bu')
 			wing.release('/$ctl/user/U4/3/bu')
-			await waitFor(() => name(wing, 'U4/3') === ' ')
+			await elapse(10)
+			expect(name(wing, 'U4/3')).toBe(' ')
 			configure({ compactWrap: false, compactHold: 'ends' })
 			const before = pageCalls().length
 			wing.press('/$ctl/user/U4/3/bu')
 			fireHolds()
 			wing.release('/$ctl/user/U4/3/bu')
-			await new Promise((r) => setTimeout(r, 100))
+			await elapse(100)
 			expect(pageCalls()).toHaveLength(before)
 			expect(name(wing, 'U4/4')).toBe('PAGE 2 >')
 		} finally {
@@ -1194,48 +1286,60 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			wing.release(`/$ctl/user/${path}/bu`)
 		}
 		try {
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 1 >')
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 1 >')
 			expect(name(wing, 'U4/3')).toBe('< PAGE 3')
 			expect(mode('U4/4')).toBe('MIDICCP')
 			expect(mode('U4/3')).toBe('MIDICCP')
 
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
-			await new Promise((r) => setTimeout(r, 100))
+			await elapse(100)
 			expect(mode('U1/1')).toBe('MUTE')
 			expect(name(wing, 'U1/1')).toBe('Orig 1')
 			expect(mode('U1/2')).toBe('MUTE')
 			tap('U1/1')
-			await new Promise((r) => setTimeout(r, 100))
+			await elapse(100)
 			expect(calls).toEqual([])
 
 			tap('U4/4')
-			await waitFor(() => mode('U1/1') === 'MIDICCP' && name(wing, 'U1/1') === 'One')
-			await waitFor(() => mode('U1/2') === 'MIDICCP')
+			await elapse(10)
+			expect(mode('U1/1')).toBe('MIDICCP')
+			expect(name(wing, 'U1/1')).toBe('One')
+			await elapse(10)
+			expect(mode('U1/2')).toBe('MIDICCP')
 			expect(name(wing, 'U4/3')).toBe('< WING')
 			expect(name(wing, 'U4/4')).toBe('PAGE 2 >')
 			expect(pageCalls()).toEqual([])
 			tap('U1/1')
-			await waitFor(() => calls.includes('down b1'))
+			await elapse(10)
+			expect(calls).toContain('down b1')
 
 			tap('U4/3')
-			await waitFor(() => mode('U1/1') === 'MUTE' && name(wing, 'U1/1') === 'Orig 1')
-			await waitFor(() => mode('U1/2') === 'MUTE')
+			await elapse(10)
+			expect(mode('U1/1')).toBe('MUTE')
+			expect(name(wing, 'U1/1')).toBe('Orig 1')
+			await elapse(10)
+			expect(mode('U1/2')).toBe('MUTE')
 			expect(mode('U4/3')).toBe('MIDICCP')
 			expect(name(wing, 'U4/4')).toBe('PAGE 1 >')
 			expect(pageCalls()).toEqual([])
 
 			tap('U4/3')
-			await waitFor(() => pageCalls().length === 2)
+			await elapse(10)
+			expect(pageCalls()).toHaveLength(2)
 			expect(pageCalls()).toEqual(['page+', 'page+'])
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 3, text: 'Three', pressed: false })
-			await waitFor(() => mode('U1/1') === 'MIDICCP')
+			await elapse(10)
+			expect(mode('U1/1')).toBe('MIDICCP')
 			expect(name(wing, 'U4/4')).toBe('WING >')
 
 			wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
-			await waitFor(() => console_.activeView === null)
+			await elapse(10)
+			expect(console_.activeView).toBe(null)
 			wing.consoleSet('/$ctl/cfg/cscmode', 'USER')
-			await waitFor(() => console_.activeView === 0)
-			await new Promise((r) => setTimeout(r, 100))
+			await elapse(10)
+			expect(console_.activeView).toBe(0)
+			await elapse(100)
 			expect(name(wing, 'U4/4')).toBe('WING >')
 			expect(mode('U1/1')).toBe('MIDICCP')
 		} finally {
@@ -1250,33 +1354,39 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		try {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
 			await surface.draw(signal, { controlId: 'b9', pageNumber: 1, text: '', color: '#000000', pressed: false })
-			await waitFor(() => name(wing, 'U4/4') === 'PAGE 1 >')
-			await new Promise((r) => setTimeout(r, 100))
+			await elapse(10)
+			expect(name(wing, 'U4/4')).toBe('PAGE 1 >')
+			await elapse(100)
 			expect(mode('U1/1')).toBe('MUTE')
 
 			wing.press('/$ctl/user/U4/4/bu')
 			wing.release('/$ctl/user/U4/4/bu')
-			await waitFor(() => mode('U1/1') === 'MIDICCP' && name(wing, 'U1/1') === 'One')
-			await new Promise((r) => setTimeout(r, 100))
+			await elapse(10)
+			expect(mode('U1/1')).toBe('MIDICCP')
+			expect(name(wing, 'U1/1')).toBe('One')
+			await elapse(100)
 			expect(mode('U1/2')).toBe('MUTE')
 
 			const config = (compactWingPage: boolean) =>
 				parseConnectionConfig({
 					model: 'compact',
-					address: '127.0.0.1',
-					oscPort: wing.port,
 					...BEFORE_DEFAULTS,
 					...raw,
 					compactWingPage,
 				})
 			wing.press('/$ctl/user/U4/3/bu')
 			wing.release('/$ctl/user/U4/3/bu')
-			await waitFor(() => mode('U1/1') === 'MUTE')
+			await elapse(10)
+			expect(mode('U1/1')).toBe('MUTE')
 			expect(console_.updateConfig(config(false))).toBe(true)
-			await waitFor(() => mode('U1/1') === 'MIDICCP' && name(wing, 'U1/1') === 'One')
-			await waitFor(() => name(wing, 'U4/3') === ' ')
+			await elapse(10)
+			expect(mode('U1/1')).toBe('MIDICCP')
+			expect(name(wing, 'U1/1')).toBe('One')
+			await elapse(10)
+			expect(name(wing, 'U4/3')).toBe(' ')
 			expect(console_.updateConfig(config(true))).toBe(true)
-			await waitFor(() => name(wing, 'U4/3') === '< WING')
+			await elapse(10)
+			expect(name(wing, 'U4/3')).toBe('< WING')
 			expect(mode('U1/1')).toBe('MIDICCP')
 		} finally {
 			await cleanup()
@@ -1287,12 +1397,15 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		const top = await setup({ compactPageButtons: 'top', compactUserFirstPage: 4, compactUserLastPage: 0 })
 		try {
 			await top.surface.draw(signal, { controlId: 'b2', pageNumber: 4, text: 'x', pressed: false })
-			await waitFor(() => name(top.wing, 'U1/2') === 'PAGE 2 >')
+			await elapse(10)
+			expect(name(top.wing, 'U1/2')).toBe('PAGE 2 >')
 			expect(name(top.wing, 'U1/1')).toBe(' ')
 			top.wing.press('/$ctl/user/U1/2/bu')
-			await waitFor(() => top.calls.includes('page+'))
+			await elapse(10)
+			expect(top.calls).toContain('page+')
 			top.wing.press('/$ctl/user/U4/4/bu')
-			await waitFor(() => top.calls.includes('down b16'))
+			await elapse(10)
+			expect(top.calls).toContain('down b16')
 		} finally {
 			await top.cleanup()
 		}
@@ -1300,9 +1413,11 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		const none = await setup({ compactPageButtons: 'none' })
 		try {
 			await none.surface.draw(signal, { controlId: 'b16', pageNumber: 1, text: 'Go', pressed: false })
-			await waitFor(() => name(none.wing, 'U4/4') === 'Go')
+			await elapse(10)
+			expect(name(none.wing, 'U4/4')).toBe('Go')
 			none.wing.press('/$ctl/user/U4/4/bu')
-			await waitFor(() => none.calls.includes('down b16'))
+			await elapse(10)
+			expect(none.calls).toContain('down b16')
 			expect(none.calls.filter((c) => c.startsWith('page'))).toEqual([])
 		} finally {
 			await none.cleanup()
@@ -1310,20 +1425,20 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 	})
 })
 
-describe('WingSurface on a fake WING Compact, with a host that pages like Companion', () => {
+describe('WingSurface on a simulated WING Compact, with a host that pages like Companion', () => {
 	it('flips one page per press of a page button, however quickly they come', async () => {
-		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
-		await wing.start()
+		const wing = new SimulatedWing('wing-compact', {
+			...fakeInitialValues('wing-compact'),
+			'/$ctl/cfg/cscmode': 'USER',
+		})
 		const config = parseConnectionConfig({
 			model: 'compact',
-			address: '127.0.0.1',
-			oscPort: wing.port,
 			compactUserFirstPage: 3,
 			compactWingPage: false,
 			compactUserLastPage: 0,
 			compactPageButtons: 'bottom',
 		})
-		const console_ = wingConsole(config)
+		const console_ = simulatedConsole(wing, config).console_
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -1342,14 +1457,18 @@ describe('WingSurface on a fake WING Compact, with a host that pages like Compan
 		companion.surface = surface
 		const tap = async (button: string, held: number) => {
 			wing.press(`/$ctl/user/${button}/bu`)
-			await new Promise((r) => setTimeout(r, held))
+			await elapse(held)
 			wing.release(`/$ctl/user/${button}/bu`)
 		}
 		try {
-			await waitFor(() => ready)
+			await elapse(10)
+			expect(ready).toBe(true)
 			await surface.init()
 			await companion.drawPage()
-			await waitFor(() => companion.page === 3)
+			await elapse(10)
+			expect(companion.page).toBe(3)
+			// Past the echo of the takeover's `val`, as in the setup above
+			await elapse(300)
 
 			// Forward and back, with gaps shorter and longer than the time a step takes to settle
 			const gaps = [0, 30, 300, 0, 1600, 10, 200, 0]
@@ -1358,25 +1477,24 @@ describe('WingSurface on a fake WING Compact, with a host that pages like Compan
 				const forward = i % 4 !== 3
 				await tap(forward ? 'U4/4' : 'U4/3', i % 3 === 0 ? 0 : 60)
 				expected += forward ? 1 : -1
-				await new Promise((r) => setTimeout(r, gap))
+				await elapse(gap)
 			}
-			await waitFor(() => companion.page === expected)
-			await new Promise((r) => setTimeout(r, 200))
+			await elapse(10)
+			expect(companion.page).toBe(expected)
+			await elapse(200)
 			expect(companion.page).toBe(expected)
 		} finally {
-			await surface.close()
-			await console_.stop()
-			wing.stop()
+			await during(surface.close())
+			await during(console_.stop())
 		}
 	}, 10000)
 })
 
-describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 and 31-33: the set menu', () => {
-	let wing: FakeWing
+describe('WingSurface on a simulated WING Compact, User mode with sets Opener 21-23 and 31-33: the set menu', () => {
+	let wing: SimulatedWing
 	let console_: WingConsole
 	let surface: WingSurface
 	let companion: FakeCompanion
-	let native = false
 	const holds = new Set<() => void>()
 	const holdTimer: SetTimer = (fn) => {
 		holds.add(fn)
@@ -1390,7 +1508,6 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 	}
 	const raw = {
 		model: 'compact',
-		address: '127.0.0.1',
 		compactPageButtons: 'bottom',
 		compactWrap: false,
 		compactWingPage: true,
@@ -1399,22 +1516,22 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 	const value = (path: string) => wing.values.get(`/$ctl/user/${path}`)
 	const name = (path: string) => value(`${path}/bu/name`)
 	const labels = () => [name('U4/3'), name('U4/4')]
-	const settle = async () => new Promise((r) => setTimeout(r, 1600))
+	const settle = async () => elapse(1600)
 	const tap = (path: string) => {
 		wing.press(`/$ctl/user/${path}/bu`)
 		wing.release(`/$ctl/user/${path}/bu`)
 	}
 	const holdBack = async () => {
 		wing.press('/$ctl/user/U4/3/bu')
-		await waitFor(() => holds.size > 0)
+		await elapse(10)
+		expect(holds.size).toBeGreaterThan(0)
 		fireHolds()
 		wing.release('/$ctl/user/U4/3/bu')
 	}
 
 	async function start(extra: Record<string, unknown> = {}, surfaceConfig: Record<string, unknown> = {}) {
-		wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
-		await wing.start()
-		console_ = wingConsole(parseConnectionConfig({ ...raw, ...extra, oscPort: wing.port }), native ? wing : null)
+		wing = new SimulatedWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+		console_ = simulatedConsole(wing, parseConnectionConfig({ ...raw, ...extra })).console_
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -1432,7 +1549,8 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 		)
 		await surface.updateConfig(surfaceConfig)
 		companion.surface = surface
-		await waitFor(() => ready)
+		await elapse(10)
+		expect(ready).toBe(true)
 		await surface.init()
 		await companion.drawPage()
 	}
@@ -1443,25 +1561,28 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 	}
 
 	afterEach(async () => {
-		native = false
 		holds.clear()
-		await surface.close()
-		await console_.stop()
-		wing.stop()
+		await during(surface.close())
+		await during(console_.stop())
 	})
 
 	it('holding back on the WING page shows the menu: one grey button per set, the current one lit, the rest blank', async () => {
 		await start()
-		await waitFor(() => companion.page === 21 && labels().join() === 'HOLD HOME,Opener >')
+		await elapse(10)
+		expect(companion.page).toBe(21)
+		expect(labels().join()).toBe('HOLD HOME,Opener >')
 		await settle()
 		await holdBack()
-		await waitFor(() => name('U1/1') === 'Opener' && name('U1/2') === 'SET 2')
+		await elapse(10)
+		expect(name('U1/1')).toBe('Opener')
+		expect(name('U1/2')).toBe('SET 2')
 		expect(labels().join()).toBe(' ,Opener >')
 		expect(value('U1/1/col')).toBe(value('U4/4/col'))
 		expect(value('U1/2/col')).toBe(value('U4/4/col'))
 		expect(value('U1/1/led')).toBe('1')
 		expect(value('U1/2/led')).toBe('0')
-		await waitFor(() => ['U1/3', 'U2/4', 'U4/2'].every((free) => name(free) === ' '))
+		await elapse(10)
+		expect(['U1/3', 'U2/4', 'U4/2'].map(name)).toEqual([' ', ' ', ' '])
 		for (const free of ['U1/3', 'U2/4', 'U4/2']) {
 			expect(value(`${free}/bu/mode`), free).toBe('MIDICCP')
 			expect(value(`${free}/col`), free).toBe('18')
@@ -1472,17 +1593,20 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 
 	async function onMenu(extra: Record<string, unknown> = {}, surfaceConfig: Record<string, unknown> = {}) {
 		await start(extra, surfaceConfig)
-		await waitFor(() => companion.page === 21 && labels().join() === 'HOLD HOME,Opener >')
+		await elapse(10)
+		expect(companion.page).toBe(21)
+		expect(labels().join()).toBe('HOLD HOME,Opener >')
 		await settle()
 		await holdBack()
-		await waitFor(() => name('U1/1') === 'Opener')
+		await elapse(10)
+		expect(name('U1/1')).toBe('Opener')
 		await settle()
 	}
 
 	it('a press on a free button does nothing and never reaches Companion', async () => {
 		await onMenu()
 		tap('U1/3')
-		await new Promise((r) => setTimeout(r, 300))
+		await elapse(300)
 		expect(name('U1/1')).toBe('Opener')
 		expect(companion.page).toBe(21)
 		expect(companion.calls.filter((c) => c.startsWith('down') || c.startsWith('up'))).toEqual([])
@@ -1491,31 +1615,43 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 	it('a press on a set enters it at its first page, gives the menu back, and never reaches Companion', async () => {
 		await onMenu()
 		tap('U1/2')
-		await waitFor(() => companion.page === 31 && labels().join() === '< WING,PAGE 2 >')
-		await waitFor(() => name('U1/1') === 'P31' && name('U1/2') === 'Orig 2')
+		await elapse(10)
+		expect(companion.page).toBe(31)
+		expect(labels().join()).toBe('< WING,PAGE 2 >')
+		await elapse(10)
+		expect(name('U1/1')).toBe('P31')
+		expect(name('U1/2')).toBe('Orig 2')
 		expect(companion.calls.filter((c) => c.startsWith('down') || c.startsWith('up'))).toEqual([])
 		await settle()
 		tap('U1/1')
-		await waitFor(() => companion.calls.includes('down b1'))
+		await elapse(10)
+		expect(companion.calls).toContain('down b1')
 	}, 15000)
 
 	it('with native events, which report the takeover back: the menu stays up past the release, and a set press enters it', async () => {
-		native = true
 		await start()
-		await waitFor(() => companion.page === 21 && labels().join() === 'HOLD HOME,Opener >')
+		await elapse(10)
+		expect(companion.page).toBe(21)
+		expect(labels().join()).toBe('HOLD HOME,Opener >')
 		await settle()
 		wing.press('/$ctl/user/U4/3/bu')
-		await waitFor(() => holds.size > 0)
+		await elapse(10)
+		expect(holds.size).toBeGreaterThan(0)
 		fireHolds()
-		await waitFor(() => wing.setsTo('/$ctl/user/U1/2/bu/name').includes('SET 2'))
-		await new Promise((r) => setTimeout(r, 600))
+		await elapse(10)
+		expect(wing.setsTo('/$ctl/user/U1/2/bu/name')).toContain('SET 2')
+		await elapse(600)
 		wing.release('/$ctl/user/U4/3/bu')
 		await settle()
 		expect([name('U1/1'), name('U1/2'), value('U1/3/bu/mode')]).toEqual(['Opener', 'SET 2', 'MIDICCP'])
 		expect(labels().join()).toBe(' ,Opener >')
 		tap('U1/2')
-		await waitFor(() => companion.page === 31 && labels().join() === '< WING,PAGE 2 >')
-		await waitFor(() => name('U1/1') === 'P31' && name('U1/2') === 'Orig 2')
+		await elapse(10)
+		expect(companion.page).toBe(31)
+		expect(labels().join()).toBe('< WING,PAGE 2 >')
+		await elapse(10)
+		expect(name('U1/1')).toBe('P31')
+		expect(name('U1/2')).toBe('Orig 2')
 		expect(companion.calls.filter((c) => c.startsWith('down') || c.startsWith('up'))).toEqual([])
 	}, 15000)
 
@@ -1523,42 +1659,53 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 		await onMenu()
 		expect(value('U4/3/led')).toBe('0')
 		tap('U4/3')
-		await new Promise((r) => setTimeout(r, 200))
+		await elapse(200)
 		expect(name('U1/1')).toBe('Opener')
 		tap('U4/4')
-		await waitFor(() => labels().join() === 'HOLD HOME,Opener >' && name('U1/1') === 'Orig 1')
-		await waitFor(() => name('U1/3') === 'Orig 3' && value('U1/3/bu/mode') === 'MUTE')
+		await elapse(10)
+		expect(labels().join()).toBe('HOLD HOME,Opener >')
+		expect(name('U1/1')).toBe('Orig 1')
+		await elapse(10)
+		expect(name('U1/3')).toBe('Orig 3')
+		expect(value('U1/3/bu/mode')).toBe('MUTE')
 		expect(companion.page).toBe(21)
 	}, 15000)
 
 	it('with colours off, writes the menu grey anyway and gives the WING its colour back on leaving', async () => {
 		await start({ compactWingPage: false }, { writeColors: false })
-		await waitFor(() => name('U1/1') === 'Opener')
+		await elapse(10)
+		expect(name('U1/1')).toBe('Opener')
 		await settle()
 		expect(value('U1/1/col')).toBe(value('U4/4/col'))
 		expect(value('U1/1/col')).not.toBe('3')
 		tap('U1/1')
-		await waitFor(() => name('U1/1') === 'P21' && value('U1/1/col') === '3' && value('U1/2/col') === '3')
+		await elapse(10)
+		expect(name('U1/1')).toBe('P21')
+		expect(value('U1/1/col')).toBe('3')
+		expect(value('U1/2/col')).toBe('3')
 		expect(name('U1/2')).toBe('Orig 2')
 	}, 15000)
 
 	it('a Companion jump to a set page enters that set; any other page is pulled back to the menu', async () => {
 		await onMenu()
 		await companionGoesTo(50)
-		await waitFor(() => companion.page === 21)
+		await elapse(10)
+		expect(companion.page).toBe(21)
 		await settle()
 		expect(name('U1/1')).toBe('Opener')
 		await companionGoesTo(32)
 		await settle()
 		expect(companion.page).toBe(32)
-		await waitFor(() => name('U1/1') === 'P32' && labels().join() === '< PAGE 1,PAGE 3 >')
+		await elapse(10)
+		expect(name('U1/1')).toBe('P32')
+		expect(labels().join()).toBe('< PAGE 1,PAGE 3 >')
 		expect(name('U1/2')).toBe('Orig 2')
 	}, 15000)
 
 	it('gives the menu back on close, even without restoring', async () => {
 		await onMenu({ restoreOnClose: false })
-		await surface.close()
-		await console_.stop()
+		await during(surface.close())
+		await during(console_.stop())
 		expect(name('U1/1')).toBe('Orig 1')
 		expect(value('U1/1/col')).toBe('3')
 		expect(value('U1/1/bu/mode')).toBe('MUTE')
@@ -1569,23 +1716,30 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 
 	it('without the WING page, starts on the menu', async () => {
 		await start({ compactWingPage: false })
-		await waitFor(() => name('U1/1') === 'Opener' && labels().join() === ' ,Opener >')
+		await elapse(10)
+		expect(name('U1/1')).toBe('Opener')
+		expect(labels().join()).toBe(' ,Opener >')
 		expect(companion.page).toBe(21)
 	}, 10000)
 
 	it('writes a space to back, which goes nowhere, and to a free button, so the WING shows them blank', async () => {
 		await start({ compactWingPage: false })
-		await waitFor(() => name('U1/1') === 'Opener' && name('U4/3') === ' ' && name('U1/3') === ' ')
+		await elapse(10)
+		expect(name('U1/1')).toBe('Opener')
+		expect(name('U4/3')).toBe(' ')
+		expect(name('U1/3')).toBe(' ')
 		expect(wing.shownName('/$ctl/user/U4/3/bu')).toBe('')
 		expect(wing.shownName('/$ctl/user/U1/3/bu')).toBe('')
 	}, 10000)
 
 	it('keeps the set names on the menu when Companion blanks the surface after the menu is shown', async () => {
 		await start({ compactWingPage: false })
-		await waitFor(() => name('U1/1') === 'Opener')
+		await elapse(10)
+		expect(name('U1/1')).toBe('Opener')
 		await surface.blank()
 		wing.consoleSet('/$ctl/user/U1/1/bu/name', 'EDIT')
-		await waitFor(() => !['EDIT', 'COMPANION'].includes(name('U1/1') ?? ''), 12000)
+		await elapse(6020)
+		expect(['EDIT', 'COMPANION']).not.toContain(name('U1/1'))
 		await settle()
 		expect(name('U1/1')).toBe('Opener')
 		expect(name('U1/2')).toBe('SET 2')
@@ -1593,23 +1747,25 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 
 	it('ignores a stored Home page: the menu is still home', async () => {
 		await start({ compactWingPage: false, homePage: '1' })
-		await waitFor(() => name('U1/1') === 'Opener' && labels().join() === ' ,Opener >')
+		await elapse(10)
+		expect(name('U1/1')).toBe('Opener')
+		expect(labels().join()).toBe(' ,Opener >')
 		expect(companion.page).not.toBe(1)
 	}, 10000)
 })
 
-describe('WingSurface on a fake WING Compact, flipping from a full page to an empty one', () => {
+describe('WingSurface on a simulated WING Compact, flipping from a full page to an empty one', () => {
 	async function flipToEmpty(compactOnlyUsed: boolean, empty: { text?: string; color?: string }) {
-		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
-		await wing.start()
+		const wing = new SimulatedWing('wing-compact', {
+			...fakeInitialValues('wing-compact'),
+			'/$ctl/cfg/cscmode': 'USER',
+		})
 		const config = parseConnectionConfig({
 			model: 'compact',
-			address: '127.0.0.1',
-			oscPort: wing.port,
 			...BEFORE_DEFAULTS,
 			compactOnlyUsed,
 		})
-		const console_ = wingConsole(config)
+		const console_ = simulatedConsole(wing, config).console_
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -1632,17 +1788,20 @@ describe('WingSurface on a fake WING Compact, flipping from a full page to an em
 		companion.surface = surface
 		const name = (path: string) => wing.values.get(`/$ctl/user/${path}/bu/name`)
 		try {
-			await waitFor(() => ready)
+			await elapse(10)
+			expect(ready).toBe(true)
 			await surface.init()
 			await companion.drawPage()
 			const checked = ['U1/3', 'U2/1', 'U3/2', 'U4/4']
-			await waitFor(() =>
-				checked.every((p) => name(p)?.startsWith('Full') && wing.values.get(`/$ctl/user/${p}/led`) === '1'),
+			await elapse(10)
+			expect(checked.every((p) => name(p)?.startsWith('Full') && wing.values.get(`/$ctl/user/${p}/led`) === '1')).toBe(
+				true,
 			)
 			wing.press('/$ctl/user/U1/2/bu')
 			wing.release('/$ctl/user/U1/2/bu')
-			await waitFor(() => companion.pagesDrawn.includes(2))
-			await new Promise((r) => setTimeout(r, 300))
+			await elapse(10)
+			expect(companion.pagesDrawn).toContain(2)
+			await elapse(300)
 			const value = (path: string) => wing.values.get(`/$ctl/user/${path}`)
 			return Object.fromEntries(
 				checked.map((p) => [
@@ -1651,9 +1810,8 @@ describe('WingSurface on a fake WING Compact, flipping from a full page to an em
 				]),
 			)
 		} finally {
-			await surface.close()
-			await console_.stop()
-			wing.stop()
+			await during(surface.close())
+			await during(console_.stop())
 		}
 	}
 
@@ -1678,21 +1836,22 @@ describe('WingSurface on a fake WING Compact, flipping from a full page to an em
 	})
 })
 
-describe('WingSurface on a fake WING Compact: a button borrowed for SETUP? on the WING page', () => {
+describe('WingSurface on a simulated WING Compact: a button borrowed for SETUP? on the WING page', () => {
 	it('does not pass its presses to Companion', async () => {
-		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
-		await wing.start()
-		const console_ = wingConsole(
+		const wing = new SimulatedWing('wing-compact', {
+			...fakeInitialValues('wing-compact'),
+			'/$ctl/cfg/cscmode': 'USER',
+		})
+		const console_ = simulatedConsole(
+			wing,
 			parseConnectionConfig({
 				model: 'compact',
-				address: '127.0.0.1',
-				oscPort: wing.port,
 				compactPageButtons: 'bottom',
 				compactWingPage: true,
 				// Overlapping sets: a setup problem
 				sets: '21-23, 22-24',
 			}),
-		)
+		).console_
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -1707,33 +1866,31 @@ describe('WingSurface on a fake WING Compact: a button borrowed for SETUP? on th
 		)
 		companion.surface = surface
 		try {
-			await waitFor(() => ready)
+			await elapse(10)
+			expect(ready).toBe(true)
 			await surface.init()
 			await companion.drawPage()
-			await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/name') === 'SETUP?')
+			await elapse(10)
+			expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('SETUP?')
 			wing.press('/$ctl/user/U1/1/bu')
 			wing.release('/$ctl/user/U1/1/bu')
-			await new Promise((r) => setTimeout(r, 200))
+			await elapse(200)
 			expect(companion.calls.filter((c) => c.endsWith(' b1'))).toEqual([])
 		} finally {
-			await surface.close()
-			await console_.stop()
-			wing.stop()
+			await during(surface.close())
+			await during(console_.stop())
 		}
 	})
 })
 
-describe('WingSurface on a fake WING that cannot change page: PAGE LOCK? after a Save', () => {
+describe('WingSurface on a simulated WING that cannot change page: PAGE LOCK? after a Save', () => {
 	it('shows PAGE LOCK? again after a Save while the surface still cannot change page', async () => {
-		const wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '2' })
-		await wing.start()
-		const console_ = wingConsole({
+		const wing = new SimulatedWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '2' })
+		const console_ = simulatedConsole(wing, {
 			...DEFAULT_CONNECTION_CONFIG,
-			address: '127.0.0.1',
-			oscPort: wing.port,
 			views: ['2', '5'],
 			startPage: 20,
-		})
+		}).console_
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -1750,38 +1907,39 @@ describe('WingSurface on a fake WING that cannot change page: PAGE LOCK? after a
 		const NAME = '/$ctl/user/2/1/bu/name'
 		const shown = () => wing.setsTo(NAME).filter((n) => n === 'PAGE LOCK?').length
 		try {
-			await waitFor(() => ready)
+			await elapse(10)
+			expect(ready).toBe(true)
 			await surface.init()
 			await companion.drawPage()
-			await waitFor(() => shown() === 1, 4000)
-			await waitFor(() => wing.values.get(NAME) === 'Wrong page', 8000)
+			await elapse(1520)
+			expect(shown()).toBe(1)
+			await elapse(6010)
+			expect(wing.values.get(NAME)).toBe('Wrong page')
 			expect(console_.updateConfig({ ...console_.config, restoreOnClose: false })).toBe(true)
-			await new Promise((r) => setTimeout(r, 1600))
+			await elapse(1600)
 			await companion.drawPage()
-			await new Promise((r) => setTimeout(r, 300))
+			await elapse(300)
 			expect(shown()).toBe(2)
 		} finally {
-			await surface.close()
-			await console_.stop()
-			wing.stop()
+			await during(surface.close())
+			await during(console_.stop())
 		}
 	}, 20000)
 })
 
-describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headliner 31-33, Home layer 8: the set menu', () => {
-	let wing: FakeWing
+describe('WingSurface on a simulated full WING, layers 1-3 with sets 21-23 and Headliner 31-33, Home layer 8: the set menu', () => {
+	let wing: SimulatedWing
 	let console_: WingConsole
 	let surface: WingSurface
 	let companion: FakeCompanion
 	const raw = {
 		model: 'full',
-		address: '127.0.0.1',
 		layers: '1-3',
 		sets: '21-23, Headliner 31-33',
 		homeLayer: '8',
 	}
 	const value = (path: string) => wing.values.get(`/$ctl/user/${path}`)
-	const settle = async () => new Promise((r) => setTimeout(r, 1600))
+	const settle = async () => elapse(1600)
 	const tap = (path: string) => {
 		wing.press(`/$ctl/user/${path}`)
 		wing.release(`/$ctl/user/${path}`)
@@ -1789,9 +1947,8 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 	const presses = () => companion.calls.filter((c) => /^(down|up|rotate) /.test(c))
 
 	async function start(selected: string, extra: Record<string, unknown> = {}) {
-		wing = new FakeWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': selected })
-		await wing.start()
-		console_ = wingConsole(parseConnectionConfig({ ...raw, ...extra, oscPort: wing.port }))
+		wing = new SimulatedWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': selected })
+		console_ = simulatedConsole(wing, parseConnectionConfig({ ...raw, ...extra })).console_
 		let ready = false
 		console_.on('ready', () => (ready = true))
 		console_.start()
@@ -1803,7 +1960,8 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 		const grid = createGrid('full', { grid: '2x8', pageButtons: 'none' })
 		surface = new WingSurface('wing-test', 'WING', console_, navigatorOf(console_), grid, companion.context)
 		companion.surface = surface
-		await waitFor(() => ready)
+		await elapse(10)
+		expect(ready).toBe(true)
 		await surface.init()
 		await companion.drawPage()
 	}
@@ -1814,14 +1972,15 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 	}
 
 	afterEach(async () => {
-		await surface.close()
-		await console_.stop()
-		wing.stop()
+		await during(surface.close())
+		await during(console_.stop())
 	})
 
 	it('at start on the Home layer, shows the menu: upper row then lower row, the current set inverted, LEDs off, all else blank', async () => {
 		await start('8', { sets: '21-23, Headliner 31-33, 41, 42, 43, 44' })
-		await waitFor(() => value('8/1/bu/name') === '|SET 1' && value('8/1/bd/name') === 'SET 5')
+		await elapse(10)
+		expect(value('8/1/bu/name')).toBe('|SET 1')
+		expect(value('8/1/bd/name')).toBe('SET 5')
 		expect([1, 2, 3, 4].map((c) => value(`8/${c}/bu/name`))).toEqual(['|SET 1', 'Headliner', 'SET 3', 'SET 4'])
 		expect([1, 2, 3, 4].map((c) => value(`8/${c}/bd/name`))).toEqual(['SET 5', 'SET 6', ' ', ' '])
 		for (const column of [1, 2, 3, 4]) expect(value(`8/${column}/led`)).toBe('0')
@@ -1833,7 +1992,9 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 
 	it('on another layer at start, Companion pages never reach the Home layer, which keeps the menu', async () => {
 		await start('2')
-		await waitFor(() => companion.page === 22 && value('2/1/bu/name') === 'P22')
+		await elapse(280)
+		expect(companion.page).toBe(22)
+		expect(value('2/1/bu/name')).toBe('P22')
 		await settle()
 		expect(companion.pagesDrawn.filter((page) => page === 21)).toHaveLength(1)
 		expect(wing.setsTo('/$ctl/user/8/1/bu/name').filter((name) => name !== '|SET 1')).toEqual([])
@@ -1842,27 +2003,36 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 
 	async function onMenu(extra: Record<string, unknown> = {}) {
 		await start('8', extra)
-		await waitFor(() => value('8/2/bu/name') === 'Headliner')
+		await elapse(10)
+		expect(value('8/2/bu/name')).toBe('Headliner')
 		await settle()
 	}
 
 	it('a press on a set enters it at its first page and selects the first layer, never reaching Companion', async () => {
 		await onMenu()
 		tap('8/2/bu')
-		await waitFor(() => value('sel') === '1' && companion.page === 31)
-		await waitFor(() => value('1/1/bu/name') === 'P31')
+		await elapse(10)
+		expect(value('sel')).toBe('1')
+		expect(companion.page).toBe(31)
+		await elapse(10)
+		expect(value('1/1/bu/name')).toBe('P31')
 		expect(presses()).toEqual([])
 		wing.consoleSet('/$ctl/user/sel', 8)
-		await waitFor(() => value('8/2/bu/name') === '|Headliner' && value('8/1/bu/name') === 'SET 1')
+		await elapse(10)
+		expect(value('8/2/bu/name')).toBe('|Headliner')
+		expect(value('8/1/bu/name')).toBe('SET 1')
 		expect(value('8/2/led')).toBe('0')
 	}, 15000)
 
 	it('a set on a lower button is marked by its inverted label, with every LED off, as the WING has one LED per column', async () => {
 		await onMenu({ sets: '21-23, Headliner 31-33, 41, 42, 43, 44' })
 		tap('8/1/bd')
-		await waitFor(() => value('sel') === '1' && companion.page === 43)
+		await elapse(10)
+		expect(value('sel')).toBe('1')
+		expect(companion.page).toBe(43)
 		wing.consoleSet('/$ctl/user/sel', 8)
-		await waitFor(() => value('8/1/bd/name') === '|SET 5')
+		await elapse(10)
+		expect(value('8/1/bd/name')).toBe('|SET 5')
 		expect(value('8/1/bu/name')).toBe('SET 1')
 		for (const column of [1, 2, 3, 4]) expect(value(`8/${column}/led`)).toBe('0')
 	}, 15000)
@@ -1877,7 +2047,7 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 		tap('8/1/bd')
 		tap('8/1/enc')
 		wing.consoleSet('/$ctl/user/8/2/enc/val', 70)
-		await new Promise((r) => setTimeout(r, 500))
+		await elapse(500)
 		expect(presses()).toEqual([])
 		expect(companion.page).toBe(21)
 		expect(value('sel')).toBe('8')
@@ -1886,12 +2056,15 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 	it('a Companion jump to a set page enters that set and selects its layer; any other page is pulled back', async () => {
 		await onMenu()
 		await companionGoesTo(50)
-		await waitFor(() => companion.page === 21)
+		await elapse(10)
+		expect(companion.page).toBe(21)
 		await settle()
 		expect(value('sel')).toBe('8')
 		expect(value('8/1/bu/name')).toBe('|SET 1')
 		await companionGoesTo(32)
-		await waitFor(() => value('sel') === '2' && value('2/1/bu/name') === 'P32')
+		await elapse(10)
+		expect(value('sel')).toBe('2')
+		expect(value('2/1/bu/name')).toBe('P32')
 		await settle()
 		expect(companion.page).toBe(32)
 		expect(value('8/2/bu/name')).toBe('|Headliner')
@@ -1900,8 +2073,8 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 
 	it('gives every borrowed control back on close, encoders included, even without restoring', async () => {
 		await onMenu({ restoreOnClose: false })
-		await surface.close()
-		await console_.stop()
+		await during(surface.close())
+		await during(console_.stop())
 		for (const column of [1, 2, 3, 4]) {
 			expect(value(`8/${column}/bu/name`)).toBe(`Orig ${column}`)
 			expect(value(`8/${column}/bu/mode`)).toBe('MUTE')
@@ -1913,8 +2086,10 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 
 	it('gives the Home layer back when Sets is emptied', async () => {
 		await onMenu()
-		console_.updateConfig(parseConnectionConfig({ ...raw, sets: '', oscPort: wing.port }))
-		await waitFor(() => value('8/1/bu/name') === 'Orig 1' && value('8/1/enc/mode') === 'OFF')
+		console_.updateConfig(parseConnectionConfig({ ...raw, sets: '' }))
+		await elapse(10)
+		expect(value('8/1/bu/name')).toBe('Orig 1')
+		expect(value('8/1/enc/mode')).toBe('OFF')
 		expect(value('8/1/bd/mode')).toBe('OFF')
 	}, 15000)
 })

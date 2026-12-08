@@ -75,7 +75,6 @@ export class SimulatedWing {
 		this.#apply(path, String(value), 'console')
 	}
 
-	/** A scene or snapshot recall: many settings at once, each reported. */
 	recall(values: Record<string, string | number>): void {
 		for (const [path, value] of Object.entries(values)) this.consoleSet(path, value)
 	}
