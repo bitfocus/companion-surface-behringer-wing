@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { WingLink, type WingValue } from '../wing/link.js'
-import type { SetTimer } from '../page-follower.js'
+import type { SetTimer } from '../navigator/pages.js'
 import { MemoryAdapter } from './memory-adapter.js'
 
 const NAME = '/$ctl/user/U1/1/bu/name'

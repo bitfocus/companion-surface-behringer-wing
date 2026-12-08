@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { WingConsole } from './console.js'
 import { WingLink } from './wing/link.js'
 import { nativeAdapter, subscriptionAdapter } from './wing/osc-adapter.js'
+import { Navigator } from './navigator/navigator.js'
 import { WingDiscovery } from './wing/discovery.js'
 import { modelDisplayName, type WingInfo } from './wing/info.js'
 import {
@@ -54,6 +55,7 @@ function chosenViews(config: ConnectionConfig): string {
 
 export interface WingSurfaceInfo {
 	console: WingConsole
+	navigator: Navigator
 }
 
 /** Each connection is one console, announced as one surface once it answers and its layers are claimed. */
@@ -121,13 +123,14 @@ export class WingRemoteService
 				)
 			}
 			const wing = new WingConsole(config, linkTo(config))
+			const navigator = new Navigator(config)
 			wing.on('ready', (info) => {
 				this.emit('surfacesConnected', [
 					{
 						deviceHandle: `${connectionId}/${randomUUID()}`,
 						surfaceId: `wing-${info.serial || info.address}`,
 						description: `Behringer ${modelDisplayName(config.model)}`,
-						pluginInfo: { console: wing },
+						pluginInfo: { console: wing, navigator },
 					},
 				])
 			})

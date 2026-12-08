@@ -3,15 +3,22 @@ import { ParseExpression, ResolveExpression, type ResolveExpressionOptions } fro
 import { banksForModel, compactViewForMode, parseControlId, parseValPath, viewsForModel } from '../wing/banks.js'
 import { createGrid } from '../grid.js'
 import { compactBankColumn, compactPhysicalPosition, type CompactPhysicalPosition } from '../wing/compact.js'
-import { holdPage, MENU_PAGE, PageFollower, stepPage, WING_PAGE, type PageRange } from '../page-follower.js'
+import {
+	holdPage,
+	MENU_PAGE,
+	pageButtonDisplay,
+	PageFollower,
+	stepPage,
+	WING_PAGE,
+	type PageRange,
+} from '../navigator/pages.js'
+import { homeViewOf, pageRangeOf } from '../navigator/ranges.js'
 import { parseInfoReply } from '../wing/info.js'
 import { toWingColor } from '../wing/palette.js'
 import { BUTTON_LIT_VALUE, ControlInputDecoder } from '../events/decoder.js'
 import {
 	CONNECTION_CONFIG_FIELDS,
 	defaultConnectionOptions,
-	homeViewOf,
-	pageRangeOf,
 	parseSetList,
 	parseConnectionConfig,
 	parseLayerList,
@@ -20,7 +27,7 @@ import {
 } from '../config.js'
 import { colorSource, isColumnWide, parsePartSetting, sameValue } from '../wing/column.js'
 import { changedParts } from '../warning.js'
-import { isUsedDisplay, pageButtonDisplay, toWingName } from '../wing/display.js'
+import { isUsedDisplay, toWingName } from '../wing/display.js'
 import { discoveredConnection } from '../remote.js'
 
 describe('parseInfoReply', () => {

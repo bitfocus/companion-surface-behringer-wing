@@ -125,14 +125,9 @@ import { createGrid, type SurfaceGrid } from '../grid.js'
 import type { WingConsole } from '../console.js'
 import { viewsForModel, type Bank, type ControlPart } from '../wing/banks.js'
 import { toWingName } from '../wing/display.js'
-import {
-	defaultConnectionOptions,
-	hasSetMenu,
-	setMenuOf,
-	parseConnectionConfig,
-	setNames,
-	type ConnectionConfig,
-} from '../config.js'
+import { defaultConnectionOptions, parseConnectionConfig, type ConnectionConfig } from '../config.js'
+import { hasSetMenu, setMenuOf, setNames } from '../navigator/ranges.js'
+import type { Navigator } from '../navigator/navigator.js'
 import { FakeWing, fakeInitialValues } from './fake-wing.js'
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -460,7 +455,7 @@ class FakeHost {
 		this.canChangePage = s.canChangePage
 	}
 
-	async open(console_: WingConsole, surfaceId: string): Promise<void> {
+	async open(console_: WingConsole, navigator: Navigator, surfaceId: string): Promise<void> {
 		if (this.surface) {
 			// Companion refuses a second surface with the same id while the first is open
 			this.refused++
@@ -504,7 +499,7 @@ class FakeHost {
 			},
 			sendVariableValue: () => {},
 		}
-		surface = new WingSurface(surfaceId, 'WING', console_, grid, context)
+		surface = new WingSurface(surfaceId, 'WING', console_, navigator, grid, context)
 		this.surface = surface
 		this.console = console_
 		this.grid = grid
@@ -637,7 +632,9 @@ export async function run(
 	const remote = new WingRemoteService()
 	remote.on('surfacesConnected', (surfaces) => {
 		for (const info of surfaces) {
-			host.open(info.pluginInfo.console, info.surfaceId).catch((e) => errors.push(`open: ${e}`))
+			host
+				.open(info.pluginInfo.console, info.pluginInfo.navigator, info.surfaceId)
+				.catch((e) => errors.push(`open: ${e}`))
 		}
 	})
 	const configOf = (): ConnectionConfig => parseConnectionConfig(raw)

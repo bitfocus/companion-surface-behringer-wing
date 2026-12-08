@@ -1,7 +1,7 @@
 import EventEmitter from 'node:events'
 import type { WingInfo } from './info.js'
 import { sameValue } from './column.js'
-import { defaultSetTimer, type SetTimer } from '../page-follower.js'
+import { defaultSetTimer, type SetTimer } from '../navigator/pages.js'
 import { BUTTON_LIT_VALUE, BUTTON_UNLIT_VALUE } from '../events/decoder.js'
 
 export { GET_TIMEOUT_MS, LOST_AFTER_MS } from './osc-client.js'

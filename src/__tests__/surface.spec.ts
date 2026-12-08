@@ -4,7 +4,8 @@ import { WingConsole } from '../console.js'
 import { DEFAULT_CONNECTION_CONFIG, parseConnectionConfig, SURFACE_CONFIG_FIELDS } from '../config.js'
 import { createGrid } from '../grid.js'
 import { WingSurface } from '../surface.js'
-import type { SetTimer } from '../page-follower.js'
+import { defaultSetTimer, type SetTimer } from '../navigator/pages.js'
+import { Navigator } from '../navigator/navigator.js'
 import { fakeInitialValues, FakeWing, wingConsole } from './fake-wing.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
@@ -84,6 +85,20 @@ const BEFORE_DEFAULTS = {
 	compactWingPage: false,
 }
 
+const HOLD_MS = 600
+const navigators = new WeakMap<WingConsole, Navigator>()
+
+/** One navigator per console, as remote.ts holds one per connection. `holdTimer` gets only the page-button holds. */
+function navigatorOf(console_: WingConsole, holdTimer?: SetTimer): Navigator {
+	let navigator = navigators.get(console_)
+	if (!navigator) {
+		const setTimer: SetTimer = (fn, ms) => (holdTimer && ms === HOLD_MS ? holdTimer : defaultSetTimer)(fn, ms)
+		navigator = new Navigator(console_.config, { now: () => Date.now(), setTimer })
+		navigators.set(console_, navigator)
+	}
+	return navigator
+}
+
 const STUCK_WARNING = 'Follows the layer selected on the WING'
 
 describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21', () => {
@@ -132,6 +147,7 @@ describe('WingSurface on a fake full WING, layers 2 and 5 chosen, on pages 20-21
 			'wing-test',
 			'WING',
 			console_,
+			navigatorOf(console_),
 			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
 			companion.context,
 		)
@@ -255,6 +271,7 @@ describe('WingSurface on a fake full WING, layers typed as "9, 1-4" from page 10
 			'wing-test',
 			'WING',
 			console_,
+			navigatorOf(console_),
 			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
 			companion.context,
 		)
@@ -324,6 +341,7 @@ describe('WingSurface on a fake full WING, layers "1-4, 9" with sets 21-25 and 3
 			'wing-test',
 			'WING',
 			console_,
+			navigatorOf(console_),
 			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
 			companion.context,
 		)
@@ -444,6 +462,7 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-25 and 31-33,
 			'wing-test',
 			'WING',
 			console_,
+			navigatorOf(console_),
 			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
 			companion.context,
 		)
@@ -501,6 +520,7 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-25 and 31-33,
 			'wing-test',
 			'WING',
 			console_,
+			navigatorOf(console_),
 			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
 			companion.context,
 		)
@@ -561,6 +581,7 @@ describe('WingSurface on a fake full WING whose Layers "1000" left only the Home
 				'wing-test',
 				'WING',
 				console_,
+				navigatorOf(console_),
 				createGrid('full', { grid: '2x8', pageButtons: 'none' }),
 				companion.context,
 			)
@@ -632,6 +653,7 @@ describe('WingSurface on a fake WING Compact, User on pages 1-3, saved with DCA 
 			'wing-test',
 			'WING Compact',
 			console_,
+			navigatorOf(console_),
 			createGrid('compact', { grid: '8x2', pageButtons: 'none' }),
 			fake.context,
 		)
@@ -702,7 +724,14 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 		console_.start()
 		const fake = fakeContext()
 		const grid = createGrid('compact', { grid: config.compactGrid, pageButtons: config.compactPageButtons })
-		const surface = new WingSurface('wing-test', 'WING Compact', console_, grid, fake.context, holdTimer)
+		const surface = new WingSurface(
+			'wing-test',
+			'WING Compact',
+			console_,
+			navigatorOf(console_, holdTimer),
+			grid,
+			fake.context,
+		)
 		await waitFor(() => ready)
 		await surface.init()
 		const cleanup = async () => {
@@ -1302,7 +1331,14 @@ describe('WingSurface on a fake WING Compact, with a host that pages like Compan
 		for (let page = 1; page <= 30; page++) pages[page] = { b1: { text: `P${page}` }, b2: { text: '' } }
 		const companion = new FakeCompanion(1, pages)
 		const grid = createGrid('compact', { grid: config.compactGrid, pageButtons: config.compactPageButtons })
-		const surface = new WingSurface('wing-test', 'WING Compact', console_, grid, companion.context)
+		const surface = new WingSurface(
+			'wing-test',
+			'WING Compact',
+			console_,
+			navigatorOf(console_),
+			grid,
+			companion.context,
+		)
 		companion.surface = surface
 		const tap = async (button: string, held: number) => {
 			wing.press(`/$ctl/user/${button}/bu`)
@@ -1386,7 +1422,14 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 		for (const page of [1, 5, 21, 22, 23, 31, 32, 33, 50]) pages[page] = { b1: { text: `P${page}` } }
 		companion = new FakeCompanion(5, pages)
 		const grid = createGrid('compact', { grid: '2x8', pageButtons: 'bottom' })
-		surface = new WingSurface('wing-test', 'WING Compact', console_, grid, companion.context, holdTimer)
+		surface = new WingSurface(
+			'wing-test',
+			'WING Compact',
+			console_,
+			navigatorOf(console_, holdTimer),
+			grid,
+			companion.context,
+		)
 		await surface.updateConfig(surfaceConfig)
 		companion.surface = surface
 		await waitFor(() => ready)
@@ -1578,7 +1621,14 @@ describe('WingSurface on a fake WING Compact, flipping from a full page to an em
 		}
 		const companion = new FakeCompanion(1, { 1: full, 2: blank })
 		const grid = createGrid('compact', { grid: config.compactGrid, pageButtons: config.compactPageButtons })
-		const surface = new WingSurface('wing-test', 'WING Compact', console_, grid, companion.context)
+		const surface = new WingSurface(
+			'wing-test',
+			'WING Compact',
+			console_,
+			navigatorOf(console_),
+			grid,
+			companion.context,
+		)
 		companion.surface = surface
 		const name = (path: string) => wing.values.get(`/$ctl/user/${path}/bu/name`)
 		try {
@@ -1651,6 +1701,7 @@ describe('WingSurface on a fake WING Compact: a button borrowed for SETUP? on th
 			'wing-test',
 			'WING Compact',
 			console_,
+			navigatorOf(console_),
 			createGrid('compact', { grid: '2x8', pageButtons: 'bottom' }),
 			companion.context,
 		)
@@ -1691,6 +1742,7 @@ describe('WingSurface on a fake WING that cannot change page: PAGE LOCK? after a
 			'wing-test',
 			'WING',
 			console_,
+			navigatorOf(console_),
 			createGrid('full', { grid: '2x8', pageButtons: 'none' }),
 			companion.context,
 		)
@@ -1749,7 +1801,7 @@ describe('WingSurface on a fake full WING, layers 1-3 with sets 21-23 and Headli
 		}
 		companion = new FakeCompanion(5, pages)
 		const grid = createGrid('full', { grid: '2x8', pageButtons: 'none' })
-		surface = new WingSurface('wing-test', 'WING', console_, grid, companion.context)
+		surface = new WingSurface('wing-test', 'WING', console_, navigatorOf(console_), grid, companion.context)
 		companion.surface = surface
 		await waitFor(() => ready)
 		await surface.init()
