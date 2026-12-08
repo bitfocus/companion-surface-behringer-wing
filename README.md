@@ -26,13 +26,13 @@ Open the printed URL (default http://127.0.0.1:8080/). In Companion, add a remot
 - Console: the `--model` you passed (`wing-compact` = WING Compact, `ngc-full` = WING, `wing-rack` = WING Rack)
 - IP address: `127.0.0.1`
 - Layers (WING or WING Rack): type for example `1-2`, with First page for the first layer
-- Compact: tick for example Use User mode and Use DCA mode, and give each mode its First page and Last page (pages 1–99; Last page `0` = up to page 99). Switching the mode on the console goes to that mode's last used page; Companion page changes stay inside the mode's range (tick Wrap around to go round). By default the surface starts on the WING page, where only the two page buttons are Companion's: press the right one to reach the first Companion page
+- Compact: give User mode its First page and Last page (pages 1–99; Last page `0` = up to page 99). Only USER mode is used; in DCA and MAIN mode the buttons keep their own console functions and Companion does nothing. Switching back to USER on the console goes to the last used page; Companion page changes stay inside the range (tick Wrap around to go round). By default the surface starts on the WING page, where only the two page buttons are Companion's: press the right one to reach the first Companion page
 - Optional: Sets, a block of pages per part of a show with an optional name, for example `Opener 11-15, Headliner 21-25, 31-35`. Unnamed sets are labelled `SET 3` and so on; the set menu lists them by name: on the Compact as home, on the WING and WING Rack on the Home layer
 - Tick **Show advanced settings**, then:
   - Receive presses via: OSC Subscription
   - OSC port: `2223`, or the `--port` you passed
 
-On the Compact, the page draws the 16 buttons in two columns of 8. The USER, DCA and MAIN tabs change the console's custom control view (`/$ctl/cfg/cscmode`), which decides which banks the buttons drive. Which bank sits on which button is an assumption still to be checked on a real console.
+On the Compact, the page draws the 16 buttons in two columns of 8, laid out as checked on a WING Compact. The USER, DCA and MAIN tabs change the console's custom control view (`/$ctl/cfg/cscmode`), which decides which banks the buttons drive. The plugin uses USER only: in DCA and MAIN the buttons keep the console's own functions.
 
 The page shows "Subscription holder: yes" once the surface has connected; presses go nowhere before that. Closing the connection restores the original labels, which the page shows too. `tools/fake-wing.ts` is the same fake driven from the terminal.
 
@@ -43,10 +43,10 @@ See [docs/research-custom-control-surface.md](./docs/research-custom-control-sur
 - `src/remote.ts`: one remote connection per console, announced as one surface. A Save that changes only live settings applies them without a reconnect.
 - `src/config.ts`: the connection and surface settings, how they are read, and the setup check (`setupProblems`).
 - `src/surface.ts`: the surface Companion opens: draws, presses, the page buttons, sets and the set menu.
-- `src/page-follower.ts`: keeps the surface on the page of the layer or mode the WING shows.
+- `src/page-follower.ts`: keeps the surface on the page of the layer the WING shows (on the Compact, USER mode).
 - `src/grid.ts`: where each WING control sits on the Companion grid.
 - `src/console.ts`: the OSC client, the event source, the claims and the display state of one console.
-- `src/claims.ts`: takes controls over (MIDI CC mode) one at a time, records and restores their originals, and re-claims them after a snapshot recall. WING and Rack take over only the controls whose Companion button is used; the Compact takes over every button of the shown mode on its Companion pages, or only the used ones with Take over only used buttons.
+- `src/claims.ts`: takes controls over (MIDI CC mode) one at a time, records and restores their originals, and re-claims them after a snapshot recall. WING and Rack take over only the controls whose Companion button is used; the Compact takes over every button of USER mode on its Companion pages, or only the used ones with Take over only used buttons.
 - `src/takeback.ts`: notices a control changed on the WING and takes it back.
 - `src/warning.ts`: the 6 s warnings on the console (COMPANION, SETUP?, PAGE LOCK?) and the take-back log lines.
 - `src/events/`: where presses come from. `osc-subscription.ts` holds `/*S` (exclusive with the Wing module). `native/` uses the native TCP protocol (the default). `decoder.ts` turns `…/val` changes into presses and turns.

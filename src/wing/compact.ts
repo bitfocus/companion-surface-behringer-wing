@@ -1,10 +1,8 @@
 /**
  * The WING Compact's custom control buttons: "16 buttons in two vertical sets of 8 with a dedicated LCD"
- * (WRP p.10). The tree has banks of 4 (`U1..U4`, `MM`, `D1..D4`, WRP p.76 fn 67).
- *
- * ASSUMPTION (unverified, checklist C3; the user's description of the console, "not confirmed, but closer"):
- * the 16 buttons show the 4 banks of a view at once. Within a bank the buttons are numbered left to right, then
- * top to bottom (`1 2` / `3 4`), so each bank fills two rows across both sets:
+ * (WRP p.10). In USER mode they show the banks U1..U4 at once (WRP p.76 fn 67). Within a bank the buttons are
+ * numbered left to right, then top to bottom (`1 2` / `3 4`), so each bank fills two rows across both sets
+ * (checked on a WING Compact, FW 3.1.1):
  *
  *     left   right
  *     U1/1   U1/2      bank 1 (rows 0–1)
@@ -30,10 +28,7 @@ export const COMPACT_GRIDS: ReadonlyArray<{ id: CompactGrid; label: string }> = 
 	{ id: '8x2', label: '2 high' },
 ]
 
-/**
- * The top or the bottom button of each set (left = previous, right = next). Top is U1/1 and U1/2, Bottom is U4/3 and U4/4 in USER mode; in DCA mode Top is D1/1 and D1/2, Bottom is D4/3
- * and D4/4.
- */
+/** The top or the bottom button of each set (left = previous, right = next): Top is U1/1 and U1/2, Bottom U4/3 and U4/4. */
 export type CompactPageButtons = 'top' | 'bottom' | 'none'
 
 export const COMPACT_PAGE_BUTTONS: ReadonlyArray<{ id: CompactPageButtons; label: string }> = [
@@ -54,7 +49,7 @@ export interface CompactPhysicalPosition {
 	row: number
 }
 
-/** `column` is 1..4, `bankIndex` 0..3. See the assumption above. */
+/** `column` is 1..4, `bankIndex` 0..3. */
 export function compactPhysicalPosition(bankIndex: number, column: number): CompactPhysicalPosition {
 	const index = column - 1
 	return { set: (index % 2) as 0 | 1, row: bankIndex * 2 + Math.floor(index / 2) }
@@ -81,7 +76,7 @@ export function compactGridCell(
 	return { row: Math.floor(bankIndex / 2), column: (bankIndex % 2) * 4 + column - 1 }
 }
 
-/** `b1`..`b16`: left set top to bottom, then the right set. Stable across modes. */
+/** `b1`..`b16`: left set top to bottom, then the right set. */
 export function compactControlId(position: CompactPhysicalPosition): string {
 	return `b${position.set * COMPACT_SET_SIZE + position.row + 1}`
 }

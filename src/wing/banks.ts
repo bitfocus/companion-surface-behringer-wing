@@ -21,7 +21,7 @@ export const USER_ROOT = '/$ctl/user'
  * Compact's 4-button banks. Each bank is one Companion surface.
  */
 export interface Bank {
-	/** As used in the path: `1`..`16` or `U1`..`U4`, `MM`, `D1`..`D4` */
+	/** As used in the path: `1`..`16` or `U1`..`U4` */
 	id: string
 	label: string
 	path: string
@@ -32,30 +32,17 @@ export interface Bank {
 const FULL_PARTS: readonly ControlPart[] = ['enc', 'bu', 'bd']
 const COMPACT_PARTS: readonly ControlPart[] = ['bu']
 
-const COMPACT_BANK_LABELS: Record<string, string> = {
-	U1: 'User 1',
-	U2: 'User 2',
-	U3: 'User 3',
-	U4: 'User 4',
-	MM: 'Main/Matrix',
-	D1: 'DCA 1',
-	D2: 'DCA 2',
-	D3: 'DCA 3',
-	D4: 'DCA 4',
-}
-
 /**
  * The parameter tree is the same on every model, so a path existing does not mean the hardware exists
- * (WRP p.76 fn 67–69).
+ * (WRP p.76 fn 67–69). The Compact's DCA and MAIN banks (`D1`..`D4`, `MM`) are left out: those modes keep the
+ * console's own functions.
  */
 export function banksForModel(model: WingModel): Bank[] {
 	if (model === 'compact') {
-		return Object.entries(COMPACT_BANK_LABELS).map(([id, label]) => ({
-			id,
-			label,
-			path: `${USER_ROOT}/${id}`,
-			parts: COMPACT_PARTS,
-		}))
+		return Array.from({ length: 4 }, (_, i) => {
+			const id = `U${i + 1}`
+			return { id, label: `User ${i + 1}`, path: `${USER_ROOT}/${id}`, parts: COMPACT_PARTS }
+		})
 	}
 	return Array.from({ length: 16 }, (_, i) => {
 		const id = String(i + 1)
@@ -66,37 +53,27 @@ export function banksForModel(model: WingModel): Bank[] {
 /**
  * What the console shows at one time, and so what one Companion page holds:
  * - Full and Rack: one user layer (`1`..`16`), chosen with the layer keys (`/$ctl/user/sel`).
- * - Compact: a set of banks on the 16 buttons, chosen with the custom control mode (`/$ctl/cfg/cscmode`):
- *   `U` = U1..U4 (USER), `D` = D1..D4 (DCA), `MM` = MM (MAIN). This mapping is unverified (research Q9).
+ * - Compact: `U`, the banks U1..U4 on the 16 buttons, shown while the custom control mode (`/$ctl/cfg/cscmode`)
+ *   is USER.
  */
 export interface View {
-	/** `1`..`16`, `U`, `D` or `MM` */
+	/** `1`..`16` or `U` */
 	id: string
 	label: string
 	banks: Bank[]
 }
 
-const COMPACT_VIEWS: ReadonlyArray<{ id: string; label: string; banks: string[]; cscmode: string }> = [
-	{ id: 'U', label: 'User', banks: ['U1', 'U2', 'U3', 'U4'], cscmode: 'USER' },
-	{ id: 'D', label: 'DCA', banks: ['D1', 'D2', 'D3', 'D4'], cscmode: 'DCA' },
-	{ id: 'MM', label: 'Main/Matrix', banks: ['MM'], cscmode: 'MAIN' },
-]
+export const COMPACT_USER = 'U'
 
 export function viewsForModel(model: WingModel): View[] {
 	const banks = banksForModel(model)
-	if (model === 'compact') {
-		return COMPACT_VIEWS.map((v) => ({
-			id: v.id,
-			label: v.label,
-			banks: v.banks.map((id) => banks.find((b) => b.id === id)!),
-		}))
-	}
+	if (model === 'compact') return [{ id: COMPACT_USER, label: 'User', banks }]
 	return banks.map((bank) => ({ id: bank.id, label: bank.label, banks: [bank] }))
 }
 
-/** Null for a `cscmode` that is not a custom control mode, for example `BUS`. */
+/** Null for every mode but USER (DCA, MAIN, BUS): the plugin shows nothing then. */
 export function compactViewForMode(cscmode: string): string | null {
-	return COMPACT_VIEWS.find((v) => v.cscmode === cscmode.trim().toUpperCase())?.id ?? null
+	return cscmode.trim().toUpperCase() === 'USER' ? COMPACT_USER : null
 }
 
 export function columnPath(bank: Bank, column: number): string {

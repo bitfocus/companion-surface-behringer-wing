@@ -23,7 +23,6 @@ import {
 } from './page-follower.js'
 import {
 	setOf,
-	COMPACT_USER,
 	DEFAULT_SURFACE_CONFIG,
 	hasSetMenu,
 	hasWingPage,
@@ -230,10 +229,9 @@ export class WingSurface implements SurfaceInstance {
 	#startCompactOnMenu(): void {
 		const config = this.#console.config
 		if (config.model !== 'compact') return
-		const user = config.views.indexOf(COMPACT_USER)
-		const home = this.#rangeOf(user)?.home
+		const home = this.#rangeOf(0)?.home
 		if (home === undefined || hasWingPage(config)) return
-		this.#pages.goTo(home, user)
+		this.#pages.goTo(home, 0)
 	}
 
 	/**
@@ -244,8 +242,7 @@ export class WingSurface implements SurfaceInstance {
 		const config = this.#console.config
 		const set = setOf(config, page)
 		if (config.model === 'compact') {
-			const shown = this.#console.activeView
-			if (set === undefined || shown === null || config.views[shown] !== COMPACT_USER) return false
+			if (set === undefined || this.#console.activeView === null) return false
 			this.#setIndex = set
 			return true
 		}
@@ -313,8 +310,7 @@ export class WingSurface implements SurfaceInstance {
 
 	/**
 	 * Write the page buttons' labels for the shown view and its page. They are the plugin's own, so they are
-	 * written whatever the surface's name and colour settings say. A view without the bank (Main/Matrix with
-	 * the bottom buttons) has none.
+	 * written whatever the surface's name and colour settings say.
 	 */
 	#writePageButtons(index = this.#console.activeView): void {
 		const view = index === null ? undefined : this.#console.views[index]

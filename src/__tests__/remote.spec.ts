@@ -156,7 +156,7 @@ describe('saving a remote connection', () => {
 			expect(warnings).toEqual([])
 			// As Companion 5.1 kept a connection saved before the page range and page button fields existed
 			const { compactUserFirstPage: _f, compactUserLastPage: _l, compactPageButtons: _b, ...stored } = config
-			await companion.save('c1', { ...stored, compactUser: true })
+			await companion.save('c1', stored)
 			await waitFor(() => warnings.some((w) => w.includes('add it again')))
 			const warning = warnings.find((w) => w.includes('add it again'))!
 			expect(warning).toContain('"User mode First page", "User mode Last page", "Page buttons"')
@@ -165,28 +165,20 @@ describe('saving a remote connection', () => {
 		}
 	})
 
-	it("names the WING Compact's page settings by mode, so a WING connection does not seem to lack its own First page", async () => {
+	it("names the WING Compact's page settings as User mode's, so a WING connection does not seem to lack its own First page", async () => {
 		const warnings: string[] = []
 		const global_ = globalThis as { SURFACE_LOGGER?: unknown }
 		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
 			if (level === 'warn') warnings.push(message)
 		}
-		const {
-			compactUserFirstPage: _a,
-			compactUserLastPage: _b,
-			compactDcaFirstPage: _c,
-			compactDcaLastPage: _d,
-			compactMainFirstPage: _e,
-			compactMainLastPage: _f,
-			...stored
-		} = defaultConnectionOptions()
+		const { compactUserFirstPage: _a, compactUserLastPage: _b, ...stored } = defaultConnectionOptions()
 		try {
 			await WingPlugin.remote!.startConnections([
 				{ connectionId: 'c6', config: { ...stored, model: 'full', address: '127.0.0.9', startPage: 20 } },
 			])
 			const warning = warnings.find((w) => w.includes('add it again'))!
 			expect(warning).not.toContain('"First page"')
-			expect(warning).toContain('"User mode First page", "User mode Last page", "DCA mode First page"')
+			expect(warning).toContain('"User mode First page", "User mode Last page"')
 		} finally {
 			await WingPlugin.remote!.stopConnections(['c6'])
 			delete global_.SURFACE_LOGGER

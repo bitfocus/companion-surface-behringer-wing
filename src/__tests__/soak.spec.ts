@@ -123,7 +123,7 @@ import { WingRemoteService } from '../remote.js'
 import { WingSurface } from '../surface.js'
 import { createGrid, type SurfaceGrid } from '../grid.js'
 import type { WingConsole } from '../console.js'
-import { viewsForModel, type ControlPart } from '../wing/banks.js'
+import { viewsForModel, type Bank, type ControlPart } from '../wing/banks.js'
 import { toWingName } from '../wing/display.js'
 import {
 	defaultConnectionOptions,
@@ -210,10 +210,10 @@ export function randomScenario(rng: Rng): Scenario {
 		restoreOnClose: true,
 	}
 	if (model === 'compact') {
+		// Saved by a version that had DCA and Main/Matrix modes: read as User mode only
 		raw.compactUser = rng.chance(0.85)
 		raw.compactDca = rng.chance(0.4)
 		raw.compactMain = rng.chance(0.3)
-		if (!raw.compactUser && !raw.compactDca && !raw.compactMain) raw.compactUser = true
 		raw.compactUserFirstPage = rng.int(1, 20)
 		raw.compactUserLastPage = rng.pick([0, raw.compactUserFirstPage + rng.int(0, 4)])
 		raw.compactDcaFirstPage = rng.int(30, 40)
@@ -308,8 +308,28 @@ export type Action =
 	| { t: 'link'; up: boolean }
 	| { t: 'settle' }
 
+/**
+ * The banks the Compact's buttons drive in each mode, by `bankIndex`, as the console has them: in MAIN the top four
+ * buttons are the console's own mains. The plugin uses USER only.
+ */
+const COMPACT_MODE_BANKS: Record<string, Array<string | null>> = {
+	USER: ['U1', 'U2', 'U3', 'U4'],
+	DCA: ['D1', 'D2', 'D3', 'D4'],
+	MAIN: [null, 'MM'],
+}
+
+function compactBank(id: string): Bank {
+	return { id, label: id, path: `/$ctl/user/${id}`, parts: ['bu'] }
+}
+
+/** Every bank of the console, also those the plugin never uses. */
+function physicalBanks(model: Model): Bank[] {
+	if (model !== 'compact') return viewsForModel(model).flatMap((v) => v.banks)
+	return Object.values(COMPACT_MODE_BANKS).flatMap((ids) => ids.flatMap((id) => (id === null ? [] : [compactBank(id)])))
+}
+
 function randomAction(rng: Rng, s: Scenario): Action {
-	const banks = viewsForModel(s.model).flatMap((v) => v.banks)
+	const banks = physicalBanks(s.model)
 	const r = rng.next()
 	const ids = layoutIds(s.model, s.raw)
 	if (r < 0.18)
@@ -391,7 +411,8 @@ function pageCandidates(s: Scenario, rng: Rng): number[] {
 	const pages = [rng.int(1, 99), rng.int(1, 99)]
 	for (const set of config.sets) pages.push(set.first, set.last, rng.int(set.first, set.last))
 	if (config.model === 'compact') {
-		for (const range of Object.values(config.compactPages)) pages.push(range.first, range.last ?? range.first + 3)
+		const range = config.compactUserPages
+		pages.push(range.first, range.last ?? range.first + 3)
 	} else {
 		pages.push(config.startPage, config.startPage + config.views.length - 1)
 	}
@@ -655,9 +676,8 @@ export async function run(
 	/** Physical banks the WING shows now, by its own state */
 	const shownBanks = () => {
 		if (s.model === 'compact') {
-			const mode = wing.values.get('/$ctl/cfg/cscmode')
-			const view = viewsForModel('compact').find((v) => ({ USER: 'U', DCA: 'D', MAIN: 'MM' })[mode ?? ''] === v.id)
-			return view?.banks ?? []
+			const mode = wing.values.get('/$ctl/cfg/cscmode') ?? ''
+			return (COMPACT_MODE_BANKS[mode] ?? []).map((id) => (id === null ? undefined : compactBank(id)))
 		}
 		const sel = wing.values.get('/$ctl/user/sel')
 		return viewsForModel(s.model).find((v) => v.id === String(Number(sel)))?.banks ?? []
@@ -730,7 +750,7 @@ export async function run(
 			fail('released-while-held', step, `Companion released ${heldOurs.join(', ')}, still held on the WING`)
 		const banks = activeBanks()
 		const shown = shownBanks()
-		if (!banks || shown.length === 0 || (banks[0] !== undefined && shown[0].id !== banks[0].id)) return
+		if (!banks || shown.length === 0 || (banks[0] !== undefined && shown[0]?.id !== banks[0].id)) return
 		const grid = host.grid!
 		const pageButtonKeys = new Set(grid.pageButtons.map((b) => `${b.bankIndex}/${b.column}`))
 		// Page agreement: Companion's page holds the view shown
@@ -958,8 +978,7 @@ function pageFits(c: ConnectionConfig, console_: WingConsole, page: number): boo
 	if (index === null) return true
 	const view = console_.views[index]
 	if (c.model === 'compact') {
-		const ranges = [c.compactPages[view.id]]
-		if (view.id === 'U') ranges.push(...c.sets.map((a) => ({ first: a.first, last: a.last as number | null })))
+		const ranges = [c.compactUserPages, ...c.sets.map((a) => ({ first: a.first, last: a.last as number | null }))]
 		return ranges.some((r) => r && page >= r.first && (r.last === null || page <= Math.max(r.first, r.last)))
 	}
 	if (view.id === c.homeLayer) return true
@@ -1409,7 +1428,6 @@ describe('soak findings', () => {
 		const s = scenarioOf(
 			'compact',
 			{
-				compactUser: true,
 				compactUserFirstPage: 11,
 				compactUserLastPage: 0,
 				compactWingPage: false,
@@ -1450,8 +1468,6 @@ describe('soak findings', () => {
 		const s = scenarioOf(
 			'compact',
 			{
-				compactUser: true,
-				compactDca: true,
 				compactWingPage: false,
 				compactPageButtons: 'none',
 				compactUserFirstPage: 11,
@@ -1462,7 +1478,7 @@ describe('soak findings', () => {
 		const { violations } = await run(s, [
 			{ t: 'save' },
 			// The Save cycle is over for the harness (1.6 s), but the new connection is still claiming
-			{ t: 'engineer', path: '/$ctl/user/D2/1/bu/name', value: 'Mine' },
+			{ t: 'engineer', path: '/$ctl/user/U2/1/bu/name', value: 'Mine' },
 			// Closed within the 10 s check
 			{ t: 'wait', ms: 3000 },
 		])
@@ -1507,13 +1523,12 @@ describe('soak findings', () => {
 		expect(messages(violations)).toEqual([])
 	})
 
-	it("F14: Compact, an engineer's edit to a mode taken over but not shown yet survives close", async () => {
+	it("F14: Compact, an engineer's edit to User mode taken over while the console shows DCA survives close", async () => {
 		fakeTime()
-		// The Compact takes every control over at connect, but writes labels and colours only once a mode is shown
+		// The Compact takes every control over at connect, but writes labels and colours only once User mode is shown
 		const s = scenarioOf(
 			'compact',
 			{
-				compactUser: true,
 				compactUserFirstPage: 6,
 				compactWingPage: false,
 				compactPageButtons: 'none',
@@ -1537,15 +1552,15 @@ describe('soak findings', () => {
 		// Companion writes the LED off for the empty button, and the recall sets it off again: no change the plugin can see
 		const s = scenarioOf(
 			'compact',
-			{ compactUser: false, compactDca: true, compactPageButtons: 'none' },
+			{ compactPageButtons: 'none', compactWingPage: false },
 			{},
-			{ wing: { '/$ctl/cfg/cscmode': 'DCA', '/$ctl/user/D4/1/led': '1' }, startPage: 37 },
+			{ wing: { '/$ctl/cfg/cscmode': 'USER', '/$ctl/user/U4/1/led': '1' }, startPage: 11 },
 		)
 		const { violations } = await run(s, [
 			{
 				t: 'recall',
-				bank: 'D4',
-				values: { '/$ctl/user/D4/1/col': '11', '/$ctl/user/D4/1/led': '0', '/$ctl/user/D4/1/bu/mode': 'MUTE' },
+				bank: 'U4',
+				values: { '/$ctl/user/U4/1/col': '11', '/$ctl/user/U4/1/led': '0', '/$ctl/user/U4/1/bu/mode': 'MUTE' },
 			},
 		])
 		expect(messages(violations)).toEqual([])

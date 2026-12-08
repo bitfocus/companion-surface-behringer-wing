@@ -609,20 +609,23 @@ describe('WingSurface on a fake full WING whose Layers "1000" left only the Home
 	}, 30000)
 })
 
-describe('WingSurface on a fake WING Compact, User on pages 1-3 and DCA from page 10', () => {
-	it("keeps Companion's page inside the mode's range, and goes back to the last used page of each mode", async () => {
+describe('WingSurface on a fake WING Compact, User on pages 1-3, saved with DCA and Main/Matrix ticked', () => {
+	it('passes no press to Companion and changes no page in DCA or MAIN mode, and goes back to the User page left', async () => {
 		const wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
 		await wing.start()
 		const raw = {
 			model: 'compact',
 			address: '127.0.0.1',
 			oscPort: wing.port,
-			compactUser: true,
+			compactUser: false,
 			compactUserFirstPage: 1,
 			compactUserLastPage: 3,
 			compactDca: true,
 			compactDcaFirstPage: 10,
 			compactDcaLastPage: 0,
+			compactMain: true,
+			compactMainFirstPage: 20,
+			compactMainLastPage: 0,
 		}
 		const console_ = new WingConsole(parseConnectionConfig(raw), (_config, client) => new OscSubscriptionSource(client))
 		let ready = false
@@ -648,17 +651,25 @@ describe('WingSurface on a fake WING Compact, User on pages 1-3 and DCA from pag
 			expect(pageCalls()).toEqual([])
 			await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/name') === 'Two')
 
-			// DCA mode: its first page, 10
-			wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
-			await waitFor(() => pageCalls().length === 8)
-			expect(new Set(pageCalls())).toEqual(new Set(['page+']))
-			await surface.draw(signal, { controlId: 'b1', pageNumber: 10, text: 'DCA', pressed: false })
+			for (const mode of ['DCA', 'MAIN']) {
+				wing.consoleSet('/$ctl/cfg/cscmode', mode)
+				await waitFor(() => console_.activeView === null)
+				for (const bank of ['D1', 'MM', 'U1']) {
+					wing.press(`/$ctl/user/${bank}/1/bu`)
+					wing.release(`/$ctl/user/${bank}/1/bu`)
+				}
+				await new Promise((r) => setTimeout(r, 200))
+				expect(fake.calls, mode).toEqual([])
+				wing.consoleSet('/$ctl/cfg/cscmode', 'USER')
+				await waitFor(() => console_.activeView === 0)
+			}
 
-			// Back to User mode: page 2, where it was left
-			fake.calls.length = 0
-			wing.consoleSet('/$ctl/cfg/cscmode', 'USER')
-			await waitFor(() => pageCalls().length === 8)
-			expect(new Set(pageCalls())).toEqual(new Set(['page-']))
+			await new Promise((r) => setTimeout(r, 200))
+			expect(pageCalls()).toEqual([])
+			wing.press('/$ctl/user/U1/1/bu')
+			wing.release('/$ctl/user/U1/1/bu')
+			await waitFor(() => fake.calls.includes('up b1'))
+			expect(fake.calls).toEqual(['down b1', 'up b1'])
 
 			// A new last page applies without a reconnect: page 2 is past it, so the surface goes to the first page
 			fake.calls.length = 0
@@ -749,14 +760,10 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 	})
 
 	it('flips pages with the bottom buttons, wrapping within the mode, and shows the page each goes to on its label', async () => {
-		const { wing, console_, surface, calls, cleanup } = await setup({
+		const { wing, surface, calls, cleanup } = await setup({
 			compactPageButtons: 'bottom',
 			compactUserFirstPage: 1,
 			compactUserLastPage: 3,
-			compactDca: true,
-			compactDcaFirstPage: 10,
-			compactDcaLastPage: 0,
-			compactMain: true,
 		})
 		const pageCalls = () => calls.filter((c) => c.startsWith('page'))
 		try {
@@ -793,21 +800,6 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 3, text: 'Three', pressed: false })
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 2, text: 'Two', pressed: false })
 			await waitFor(() => name(wing, 'U4/4') === 'PAGE 3 >')
-
-			// DCA mode has no limit: on its first page the previous button goes nowhere, so it has no label and no light
-			wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
-			await waitFor(() => name(wing, 'D4/4') === 'PAGE 2 >')
-			expect(name(wing, 'D4/3')).toBe(' ')
-			await waitFor(() => Number(wing.values.get('/$ctl/user/D4/3/led')) === 0)
-			expect(Number(wing.values.get('/$ctl/user/D4/4/led'))).toBe(0)
-
-			// Main/Matrix has only the top two rows: no bottom page buttons, so its 4 buttons stay Companion's
-			wing.consoleSet('/$ctl/cfg/cscmode', 'MAIN')
-			await waitFor(() => console_.activeView === 2)
-			await new Promise((r) => setTimeout(r, 100))
-			expect(
-				wing.received.some((m) => m.address.startsWith('/$ctl/user/MM/') && String(m.args[0]?.value).includes('PAGE')),
-			).toBe(false)
 		} finally {
 			await cleanup()
 		}
@@ -934,7 +926,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 	})
 
 	it('applies Take over only used buttons without a reconnect, both ways', async () => {
-		const raw = { compactPageButtons: 'bottom', compactDca: true }
+		const raw = { compactPageButtons: 'bottom' }
 		const { wing, console_, surface, cleanup } = await setup(raw)
 		const mode = (path: string) => wing.values.get(`/$ctl/user/${path}/bu/mode`)
 		const config = (compactOnlyUsed: boolean) =>
@@ -950,20 +942,17 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
 			await surface.draw(signal, { controlId: 'b9', pageNumber: 1, text: '', color: '#000000', pressed: false })
 			await waitFor(() => name(wing, 'U1/1') === 'One' && name(wing, 'U1/2') === ' ')
-			expect(mode('D1/1')).toBe('MIDICCP')
 
-			// Ticked: the empty buttons, and those of the mode not shown, get their own function back
 			expect(console_.updateConfig(config(true))).toBe(true)
 			await waitFor(() => mode('U1/2') === 'MUTE' && name(wing, 'U1/2') === 'Orig 2')
-			await waitFor(() => mode('D1/1') === 'MUTE' && mode('U2/1') === 'MUTE')
+			await waitFor(() => mode('U2/1') === 'MUTE')
 			expect(mode('U1/1')).toBe('MIDICCP')
 			expect(name(wing, 'U1/1')).toBe('One')
 			expect(mode('U4/3')).toBe('MIDICCP')
 			expect(name(wing, 'U4/4')).toBe('PAGE 2 >')
 
-			// Unticked: every button of the used modes is Companion's again
 			expect(console_.updateConfig(config(false))).toBe(true)
-			await waitFor(() => mode('U1/2') === 'MIDICCP' && mode('D1/1') === 'MIDICCP' && mode('U2/1') === 'MIDICCP')
+			await waitFor(() => mode('U1/2') === 'MIDICCP' && mode('U2/1') === 'MIDICCP')
 			await waitFor(() => name(wing, 'U1/2') === ' ')
 			expect(name(wing, 'U1/1')).toBe('One')
 		} finally {
@@ -1026,7 +1015,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 	})
 
 	it('turns off the LED of a held page button released after the mode changed', async () => {
-		const { wing, console_, surface, cleanup } = await setup({ compactPageButtons: 'bottom', compactDca: true })
+		const { wing, console_, surface, cleanup } = await setup({ compactPageButtons: 'bottom' })
 		const led = (path: string) => Number(wing.values.get(`/$ctl/user/${path}/led`))
 		try {
 			await surface.draw(signal, { controlId: 'b1', pageNumber: 1, text: 'One', pressed: false })
@@ -1035,7 +1024,7 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			wing.press('/$ctl/user/U4/4/bu')
 			await waitFor(() => led('U4/4') === 1)
 			wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
-			await waitFor(() => console_.activeView === 1)
+			await waitFor(() => console_.activeView === null)
 			wing.release('/$ctl/user/U4/4/bu')
 			await waitFor(() => led('U4/4') === 0)
 		} finally {
@@ -1070,17 +1059,6 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			await new Promise((r) => setTimeout(r, 100))
 			expect(modeSets('U1/1')).toEqual([])
 			expect(mode('U1/1')).toBe('MUTE')
-		} finally {
-			await cleanup()
-		}
-	})
-
-	it('with Take over only used buttons, takes over the page buttons of the modes not shown too', async () => {
-		const { wing, cleanup } = await setup({ compactPageButtons: 'bottom', compactDca: true, compactOnlyUsed: true })
-		const mode = (path: string) => wing.values.get(`/$ctl/user/${path}/bu/mode`)
-		try {
-			await waitFor(() => mode('D4/3') === 'MIDICCP' && mode('D4/4') === 'MIDICCP')
-			expect(mode('D1/1')).toBe('MUTE')
 		} finally {
 			await cleanup()
 		}
@@ -1178,13 +1156,10 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 	})
 
 	it("starts on the WING page with Start on the WING's own buttons: only the page buttons are Companion's there", async () => {
-		const { wing, surface, calls, cleanup } = await setup({
+		const { wing, console_, surface, calls, cleanup } = await setup({
 			compactPageButtons: 'bottom',
 			compactUserFirstPage: 1,
 			compactUserLastPage: 3,
-			compactDca: true,
-			compactDcaFirstPage: 10,
-			compactDcaLastPage: 0,
 			compactWingPage: true,
 		})
 		const mode = (path: string) => wing.values.get(`/$ctl/user/${path}/bu/mode`)
@@ -1232,18 +1207,11 @@ describe('WingSurface on a fake WING Compact with page buttons', () => {
 			expect(name(wing, 'U4/4')).toBe('WING >')
 
 			wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
-			await waitFor(() => name(wing, 'D4/4') === 'PAGE 1 >')
-			expect(name(wing, 'D4/3')).toBe(' ')
-			expect(mode('D1/1')).toBe('MUTE')
-
-			await surface.draw(signal, { controlId: 'b1', pageNumber: 10, text: 'DCA', pressed: false })
-			await new Promise((r) => setTimeout(r, 1600)) // a step still settling hides Companion's own page change
-			await surface.draw(signal, { controlId: 'b1', pageNumber: 11, text: 'DCA 2', pressed: false })
-			await waitFor(() => mode('D1/1') === 'MIDICCP' && name(wing, 'D1/1') === 'DCA 2')
-			expect(name(wing, 'D4/3')).toBe('< PAGE 1')
-
+			await waitFor(() => console_.activeView === null)
 			wing.consoleSet('/$ctl/cfg/cscmode', 'USER')
-			await waitFor(() => name(wing, 'U4/4') === 'WING >')
+			await waitFor(() => console_.activeView === 0)
+			await new Promise((r) => setTimeout(r, 100))
+			expect(name(wing, 'U4/4')).toBe('WING >')
 			expect(mode('U1/1')).toBe('MIDICCP')
 		} finally {
 			await cleanup()
@@ -1325,7 +1293,6 @@ describe('WingSurface on a fake WING Compact, with a host that pages like Compan
 			model: 'compact',
 			address: '127.0.0.1',
 			oscPort: wing.port,
-			compactUser: true,
 			compactUserFirstPage: 3,
 			compactWingPage: false,
 			compactUserLastPage: 0,
@@ -1392,7 +1359,6 @@ describe('WingSurface on a fake WING Compact, User mode with sets Opener 21-23 a
 	const raw = {
 		model: 'compact',
 		address: '127.0.0.1',
-		compactUser: true,
 		compactPageButtons: 'bottom',
 		compactWrap: false,
 		compactWingPage: true,

@@ -46,7 +46,7 @@ const LIVE_SETTINGS: ReadonlyArray<keyof ConnectionConfig> = [
 	'startPage',
 	'sets',
 	'ignoredSets',
-	'compactPages',
+	'compactUserPages',
 	'compactWrap',
 	'restoreOnClose',
 	'compactOnlyUsed',
@@ -60,7 +60,7 @@ const BLANK_NAME = ' '
 
 /** Full and Rack: the selected user layer. A Get answers the ascii 1..16 (WRP p.72 fn 66). */
 export const LAYER_SELECT_PATH = '/$ctl/user/sel'
-/** Compact: the mode of the 16 buttons, USER/DCA/MAIN/BUS (WRP p.64). */
+/** Compact: the mode of the 16 buttons, USER/DCA/MAIN/BUS (WRP p.64). Only USER is used. */
 export const COMPACT_MODE_PATH = '/$ctl/cfg/cscmode'
 
 export interface WingConsoleEvents {
@@ -449,7 +449,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const views = ids.flatMap((id) => viewsForModel(info.model).find((v) => v.id === id) ?? [])
 		if (views.length === 0) {
 			this.#logger.warn(
-				'No layers or modes are chosen, so nothing is claimed. Type layers under "Layers" (WING, WING Rack) or tick "Use User mode", "Use DCA mode" or "Use Main/Matrix mode" (WING Compact) in the connection settings.',
+				'No layers are chosen, so nothing is claimed. Type layers under "Layers" in the connection settings.',
 			)
 			return
 		}

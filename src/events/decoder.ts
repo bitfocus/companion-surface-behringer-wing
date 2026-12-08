@@ -3,10 +3,10 @@ import { parseValPath, type ControlRef } from '../wing/banks.js'
 /** The value an encoder is parked at, so that turns either way can be read as a change. */
 export const ENCODER_CENTRE = 64
 /**
- * A button in MIDI CC mode shows its `val` on its LED and ignores the column's `led` (real Compact, FW 3.1.1:
- * `val` 127 lit, 0 unlit). The plugin lights a button with 126, not 127, so a press (127) is always a change and
- * is reported even if the console only reports changes, and so the plugin's own writes are never presses.
- * Assumed, unverified: 126 lights the LED as 127 does, and a press sets 127 and a release 0 whatever was written.
+ * A button in MIDI CC mode shows its `val` on its LED and ignores the column's `led`. The plugin lights a button
+ * with 126, not 127, so a press (127) is always a change and the plugin's own writes are never presses. Checked on a
+ * WING Compact, FW 3.1.1: 126 lights orange as 127 does, and every press of a lit button arrives (127, then 0 on
+ * release); with 127 every second press was lost.
  */
 export const BUTTON_LIT_VALUE = 126
 export const BUTTON_UNLIT_VALUE = 0

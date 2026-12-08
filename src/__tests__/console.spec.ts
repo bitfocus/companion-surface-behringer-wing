@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WingConsole } from '../console.js'
 import type { TakeBack } from '../takeback.js'
-import { DEFAULT_CONNECTION_CONFIG, type ConnectionConfig } from '../config.js'
+import { DEFAULT_CONNECTION_CONFIG, parseConnectionConfig, type ConnectionConfig } from '../config.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import type { ControlInput } from '../events/decoder.js'
 import { banksForModel, type Bank, type View } from '../wing/banks.js'
@@ -29,6 +29,7 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 			...compactBankValues('U3'),
 			...compactBankValues('U4'),
 			...compactBankValues('D1'),
+			...compactBankValues('MM'),
 			'/$ctl/cfg/cscmode': 'USER',
 		})
 		await wing.start()
@@ -37,11 +38,9 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 		views.length = 0
 		console_ = new WingConsole(
 			{
-				...DEFAULT_CONNECTION_CONFIG,
-				model: 'compact',
+				...parseConnectionConfig({ model: 'compact', compactDca: true, compactMain: true }),
 				address: '127.0.0.1',
 				oscPort: wing.port,
-				views: ['U', 'D'],
 				compactWingPage: false,
 			},
 			(_config, client) => new OscSubscriptionSource(client),
@@ -60,14 +59,13 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 		wing.stop()
 	})
 
-	it('claims the ticked views, in MIDI CC push mode, and reads which one is shown', () => {
-		expect(ready!.map((v) => v.id)).toEqual(['U', 'D'])
+	it('claims User mode only, in MIDI CC push mode, and reads whether it is shown', () => {
+		expect(ready!.map((v) => v.id)).toEqual(['U'])
 		expect(console_.activeView).toBe(0)
 		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')
 		expect(wing.values.get('/$ctl/user/U1/1/bu/ch')).toBe('16')
 		// Unlit: nothing is drawn yet
 		expect(wing.values.get('/$ctl/user/U1/1/bu/val')).toBe('0')
-		expect(wing.values.get('/$ctl/user/D1/4/bu/mode')).toBe('MIDICCP')
 		// Mode before children, because the children only exist in a MIDI mode
 		const order = wing.received.filter((m) => m.address.startsWith('/$ctl/user/U1/1/bu/') && m.args.length > 0)
 		expect(order[0].address).toBe('/$ctl/user/U1/1/bu/mode')
@@ -88,13 +86,37 @@ describe('WingConsole against a fake Compact (OSC Subscription)', () => {
 		])
 	})
 
-	it('follows the Compact mode to another view, and to one that is not used', async () => {
-		wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
-		await waitFor(() => views.length === 1)
-		expect(console_.activeView).toBe(1)
-		wing.consoleSet('/$ctl/cfg/cscmode', 'BUS')
-		await waitFor(() => views.length === 2)
-		expect(views).toEqual([1, null])
+	it('shows no view while the Compact is in DCA, MAIN or BUS mode', async () => {
+		for (const mode of ['DCA', 'USER', 'MAIN', 'USER', 'BUS']) {
+			const count = views.length
+			wing.consoleSet('/$ctl/cfg/cscmode', mode)
+			await waitFor(() => views.length === count + 1)
+		}
+		expect(views).toEqual([null, 0, null, 0, null])
+	})
+
+	it('never claims, writes or reads a DCA or MAIN bank, even for a connection saved with those modes ticked', async () => {
+		const otherBanks = () => wing.received.filter((m) => /^\/\$ctl\/user\/(D\d|MM)\//.test(m.address))
+		console_.draw(ready![0].banks[0], 1, 'bu', { text: 'Go', color: '#00ff00' }, { names: true, colors: true })
+		await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/name') === 'Go')
+		for (const mode of ['DCA', 'MAIN']) {
+			wing.consoleSet('/$ctl/cfg/cscmode', mode)
+			await waitFor(() => console_.activeView === null)
+			wing.press('/$ctl/user/D1/1/bu')
+			wing.release('/$ctl/user/D1/1/bu')
+			wing.press('/$ctl/user/MM/1/bu')
+			wing.release('/$ctl/user/MM/1/bu')
+			await console_.verifyNow()
+			wing.consoleSet('/$ctl/cfg/cscmode', 'USER')
+			await waitFor(() => console_.activeView === 0)
+		}
+		await console_.stop()
+		expect(inputs).toEqual([])
+		expect(otherBanks()).toEqual([])
+		for (const bank of ['D1', 'MM']) {
+			expect(wing.values.get(`/$ctl/user/${bank}/1/bu/mode`)).toBe('MUTE')
+			expect(wing.values.get(`/$ctl/user/${bank}/1/bu/name`)).toBe('Orig 1')
+		}
 	})
 
 	it('reads the Compact mode once per change: the reply to its Get is not a change', async () => {
@@ -1156,7 +1178,7 @@ describe('WingConsole on a fake Compact: warns SETUP? on button 1', () => {
 	})
 
 	it('takes button 1 over from the WING page for 6 s, then gives it back', async () => {
-		wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'DCA' })
+		wing = new FakeWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
 		await wing.start()
 		let ready = false
 		console_ = new WingConsole(
@@ -1165,9 +1187,9 @@ describe('WingConsole on a fake Compact: warns SETUP? on button 1', () => {
 				model: 'compact',
 				address: '127.0.0.1',
 				oscPort: wing.port,
-				// Sets without User mode
-				views: ['D'],
+				views: ['U'],
 				sets: [{ first: 21, last: 23 }],
+				ignoredSets: [{ set: 'abc', reason: 'unreadable' }],
 				compactPageButtons: 'bottom',
 			},
 			(_config, client) => new OscSubscriptionSource(client),
@@ -1178,17 +1200,17 @@ describe('WingConsole on a fake Compact: warns SETUP? on button 1', () => {
 		expect(console_.activeView).toBe(0)
 		await vi.advanceTimersByTimeAsync(300)
 		// On the WING page: button 1 is the engineer's
-		expect(wing.values.get('/$ctl/user/D1/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
 
 		console_.showSetupWarning()
-		await waitFor(() => wing.values.get('/$ctl/user/D1/1/bu/name') === 'SETUP?')
-		expect(wing.values.get('/$ctl/user/D1/1/bu/mode')).toBe('MIDICCP')
-		expect(wing.values.get('/$ctl/user/D1/1/col')).toBe('9')
-		expect(wing.values.get('/$ctl/user/D1/2/bu/name')).toBe('Orig 2')
+		await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/name') === 'SETUP?')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')
+		expect(wing.values.get('/$ctl/user/U1/1/col')).toBe('9')
+		expect(wing.values.get('/$ctl/user/U1/2/bu/name')).toBe('Orig 2')
 		await vi.advanceTimersByTimeAsync(6100)
-		await waitFor(() => wing.values.get('/$ctl/user/D1/1/bu/mode') === 'MUTE')
-		expect(wing.values.get('/$ctl/user/D1/1/bu/name')).toBe('Orig 1')
-		expect(wing.values.get('/$ctl/user/D1/1/col')).toBe('3')
+		await waitFor(() => wing.values.get('/$ctl/user/U1/1/bu/mode') === 'MUTE')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Orig 1')
+		expect(wing.values.get('/$ctl/user/U1/1/col')).toBe('3')
 	})
 
 	it('gives the borrowed button back when the connection stops during SETUP?, even with Restore when closed off', async () => {
