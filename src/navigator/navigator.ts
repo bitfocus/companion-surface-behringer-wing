@@ -194,7 +194,6 @@ export class Navigator {
 		return this.isOnMenu(view) ? undefined : this.#rangeOf(view)?.first
 	}
 
-	/** See `PageFollower.isCurrent`. */
 	isCurrent(page: number | undefined): boolean {
 		return this.#pages?.isCurrent(page) ?? false
 	}

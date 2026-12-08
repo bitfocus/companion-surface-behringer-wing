@@ -14,10 +14,17 @@ import type { WingLink } from '../wing/link.js'
 import { toWingColor } from '../wing/palette.js'
 import { isUsedDisplay, toWingName, type PartDisplay } from '../wing/display.js'
 import { BUTTON_LIT_VALUE, BUTTON_UNLIT_VALUE } from '../events/decoder.js'
-import type { ConnectionConfig } from '../config.js'
+import { setupProblems, type ConnectionConfig } from '../config.js'
 import { hasWingPage } from '../navigator/ranges.js'
 import { modeFor, ControlClaims, type ClaimedControl, type WingEdit } from './claims.js'
-import { changedParts, TakeBackLog, TakeBackWarnings, WARNING_COLOR } from './warning.js'
+import {
+	changedParts,
+	PAGE_LOCK_WARNING_NAME,
+	SETUP_WARNING_NAME,
+	TakeBackLog,
+	TakeBackWarnings,
+	WARNING_COLOR,
+} from './warning.js'
 
 export type { WingEdit } from './claims.js'
 
@@ -29,9 +36,7 @@ export type { WingEdit } from './claims.js'
 export interface TakeBack {
 	bank: Bank
 	column: number
-	/** Claimed now */
 	parts: ControlPart[]
-	/** What was changed on the WING */
 	settings: ColumnSetting[]
 	/** `event`: the WING reported the change. `check`: the 10 s check found it. */
 	foundBy: 'event' | 'check'
@@ -151,6 +156,8 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 	readonly #reportedNames = new Map<string, string>()
 	/** One line per control taken back, or one for a burst */
 	readonly #log: TakeBackLog
+	/** Since the connection started or the settings were last saved */
+	#pageLockShown = false
 
 	/** `isHeld`: the button is down on the WING; its `val` is then left to the WING. */
 	constructor(link: WingLink, config: ConnectionConfig, isHeld: (valPath: string) => boolean) {
@@ -232,6 +239,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 	/** Only settings that apply without a reconnect. */
 	setConfig(config: ConnectionConfig): void {
 		this.#config = config
+		this.#pageLockShown = false
 		if (config.model === 'compact' && !hasWingPage(config)) this.#onWingPage = new Set()
 		this.#reconcile()
 	}
@@ -269,7 +277,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		this.#stopped = true
 		this.#clearRelightTimers()
 		this.#log.stop()
-		const borrowed =
+		const setupHoldsAndMenu =
 			this.#claims?.controls.filter((control) => this.#isSetupHoldOnly(control) || this.#menuPaths.has(control.path)) ??
 			[]
 		// A warning ends with Companion's label, colour and LED, which the restore may then replace
@@ -278,8 +286,8 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			const claims = this.#claims
 			await claims.settled()
 			if (this.#config.restoreOnClose) claims.restore()
-			else await Promise.all(borrowed.map(async (control) => claims.use(control, false)))
-			written ||= this.#config.restoreOnClose || borrowed.length > 0
+			else await Promise.all(setupHoldsAndMenu.map(async (control) => claims.use(control, false)))
+			written ||= this.#config.restoreOnClose || setupHoldsAndMenu.length > 0
 		}
 		return written
 	}
@@ -380,10 +388,36 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 	}
 
 	/**
+	 * If the setup is wrong (see `setupProblems`), show the setup warning on column 1 of `view` (the first view while
+	 * none is shown).
+	 */
+	showSetupWarning(view: number | null): void {
+		if (setupProblems(this.#config).length === 0) return
+		this.#warnOnView(view, SETUP_WARNING_NAME).catch((e) => this.#logger.warn(`Showing the setup warning failed: ${e}`))
+	}
+
+	/**
+	 * The surface cannot change page, as `showSetupWarning` but labelled PAGE LOCK?: the fix is a surface setting in
+	 * Companion. Once per connection start or Save, not on every retry.
+	 */
+	showPageLockWarning(view: number | null): void {
+		if (this.#pageLockShown) return
+		this.#pageLockShown = true
+		this.#warnOnView(view, PAGE_LOCK_WARNING_NAME).catch((e) =>
+			this.#logger.warn(`Showing the page lock warning failed: ${e}`),
+		)
+	}
+
+	async #warnOnView(view: number | null, name: string): Promise<void> {
+		const bank = this.views[view ?? 0]?.banks[0]
+		if (bank) await this.#warn(bank, name)
+	}
+
+	/**
 	 * Show a setup warning (`name`) on column 1 of `bank`, holding its controls for the warning's time even if
 	 * Companion does not use them.
 	 */
-	async warn(bank: Bank, name: string): Promise<void> {
+	async #warn(bank: Bank, name: string): Promise<void> {
 		const claims = this.#claims
 		if (!claims || !this.#link.isReachable) return
 		const controls = bank.parts.flatMap((part) => claims.control(bank, SETUP_WARNING_COLUMN, part) ?? [])
@@ -583,7 +617,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 				if (warningEnded) this.#endWarning(control.bank, control.column)
 				this.#writeColumn(control.bank, control.column, this.#drawOptionsOf(control.bank, control.column, control.part))
 			})
-			.catch((e) => this.#logger.warn(`Taking over ${control.path} failed: ${e}`))
+			.catch((e) => this.#logger.warn(`Claiming ${control.path} failed: ${e}`))
 	}
 
 	#onClaimsChanged(): void {
@@ -838,7 +872,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 	 * originals, and Companion's mode, label and colour are written again.
 	 *
 	 * A value read while a newer write of ours was on its way is left alone: that write's own event checks it again.
-	 * So is one the link found lost and sent again.
+	 * One the link found lost is sent again.
 	 */
 	async #checkColumn(bank: Bank, column: number, foundBy: TakeBack['foundBy']): Promise<void> {
 		const claims = this.#claims
@@ -858,8 +892,9 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			const { value, whose } = readings[i]
 			const want = expected.get(setting)
 			if (value === undefined || want === undefined || now.get(setting) !== want) return
-			if (sameValue(setting, value, want) || whose === 'in-flight' || whose === 'lost') return
-			found.set(setting, value)
+			if (sameValue(setting, value, want) || whose === 'in-flight') return
+			if (whose === 'lost') this.#link.resendLatest(`${path}/${setting}`)
+			else found.set(setting, value)
 		})
 		if (gone()) return
 		await this.#keepOverwrittenNames(bank, column, settings, values, expected)
@@ -995,7 +1030,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			this.#reportedNames.delete(settingPath)
 			const ours = expected.get(setting)
 			if (key !== 'name' || reported === undefined || warning?.has(part)) continue
-			if (values[i] !== ours || reported === ours) continue
+			if (values[i] !== ours || reported === ours || this.#link.wroteRecently(settingPath, reported)) continue
 			const control = claims?.control(bank, column, part)
 			if (control) await claims?.keepOriginalName(control, reported)
 		}

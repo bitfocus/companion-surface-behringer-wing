@@ -64,7 +64,7 @@ export class WingSurface implements SurfaceInstance {
 		const onConfig = () => {
 			this.#navigator.setConfig(this.#console.config)
 			// onStuck does not fire again while the surface stays stuck
-			if (this.#navigator.stuck) this.#console.showPageLockWarning()
+			if (this.#navigator.stuck) this.#console.controls.showPageLockWarning(this.#console.activeView)
 			this.#followWingPages()
 			this.#writePageButtons()
 		}
@@ -87,7 +87,7 @@ export class WingSurface implements SurfaceInstance {
 		this.#navigator.setConfig(this.#console.config)
 		this.#navigator.attach(this.#port(), this.#console.views.length, this.#grid.pageButtons)
 		this.#onViewChanged(this.#console.activeView)
-		if (!this.#console.reconnected) this.#console.showSetupWarning()
+		if (!this.#console.reconnected) this.#console.controls.showSetupWarning(this.#console.activeView)
 	}
 
 	async close(): Promise<void> {
@@ -135,13 +135,13 @@ export class WingSurface implements SurfaceInstance {
 			changePage: (forward) => this.#context.changePage(forward),
 			selectView: (view) => this.#console.selectView(view),
 			onStuck: () => {
-				this.#console.showPageLockWarning()
+				this.#console.controls.showPageLockWarning(this.#console.activeView)
 				this.#logger.warn(
 					'The surface could not change page. In Companion, open the surface settings and tick "Follows the layer selected on the WING".',
 				)
 				this.#writeKnown()
 			},
-			onScanned: () => this.#takeOverUnshown(),
+			onScanned: () => this.#claimUnshown(),
 			onMoved: () => {
 				this.#followWingPages()
 				this.#writePageButtons()
@@ -220,10 +220,10 @@ export class WingSurface implements SurfaceInstance {
 	}
 
 	/**
-	 * After the start scan: take over the used controls of the views that are not shown, from their pages' draws,
-	 * without writing labels or colours. Switching to them then needs no takeover.
+	 * After the start scan: claim the used controls of the views that are not shown, from their pages' draws,
+	 * without writing labels or colours. Switching to them then needs no claim.
 	 */
-	#takeOverUnshown(): void {
+	#claimUnshown(): void {
 		this.#console.views.forEach((view, index) => {
 			if (index === this.#console.activeView) return
 			const page = this.#navigator.firstPageOf(index)
@@ -280,7 +280,6 @@ export class WingSurface implements SurfaceInstance {
 			this.#writePageButtons()
 			return
 		}
-		// The rest of the set menu's view is being given back
 		if (this.#navigator.isOnMenu(index)) return
 		const id = this.#grid.idFor(control)
 		if (!id) return

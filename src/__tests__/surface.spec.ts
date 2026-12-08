@@ -1836,7 +1836,7 @@ describe('WingSurface on a simulated WING Compact, flipping from a full page to 
 	})
 })
 
-describe('WingSurface on a simulated WING Compact: a button borrowed for SETUP? on the WING page', () => {
+describe('WingSurface on a simulated WING Compact: a setup hold for SETUP? on the WING page', () => {
 	it('does not pass its presses to Companion', async () => {
 		const wing = new SimulatedWing('wing-compact', {
 			...fakeInitialValues('wing-compact'),
@@ -2071,7 +2071,7 @@ describe('WingSurface on a simulated full WING, layers 1-3 with sets 21-23 and H
 		expect(value('8/1/bu/name')).toBe('SET 1')
 	}, 15000)
 
-	it('gives every borrowed control back on close, encoders included, even without restoring', async () => {
+	it('gives every set menu control back on close, encoders included, even without restoring', async () => {
 		await onMenu({ restoreOnClose: false })
 		await during(surface.close())
 		await during(console_.stop())

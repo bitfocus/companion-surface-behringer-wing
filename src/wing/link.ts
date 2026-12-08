@@ -10,7 +10,7 @@ export type WingValue = string | number
 
 /**
  * `in-flight`: a write of ours may still be on its way, so the value says nothing yet. `lost`: the console shows an
- * earlier write of ours, and the latest was sent again.
+ * earlier write of ours; `resendLatest` sends the latest again.
  */
 export type Whose = 'ours' | 'in-flight' | 'lost' | 'not-ours' | 'unreachable'
 
@@ -47,7 +47,7 @@ export interface WingAdapter extends EventEmitter<WingAdapterEvents> {
 }
 
 export interface WingLinkEvents {
-	/** After the writes left over from a drop are settled */
+	/** The writes left over from a drop wait for `resendUnconfirmed` or `dropUnconfirmed` */
 	reachable: [info: WingInfo]
 	unreachable: []
 	/** A network drop, short or long: changes, a release too, may have been missed */
@@ -90,8 +90,7 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 	readonly #setTimer: SetTimer
 	#reachable = false
 	#console: WingInfo | null = null
-	/** Increments on every connect and loss, so a settle of an older connection stops */
-	#generation = 0
+	readonly #unconfirmed = new Map<string, WingValue>()
 	#watched: readonly string[] = []
 	#cancelRelisten: (() => void) | undefined
 	/** Per path, as ascii: the value last read back and the values written since, oldest first */
@@ -110,7 +109,7 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 		this.#adapter = adapter
 		this.#now = options.now ?? Date.now
 		this.#setTimer = options.setTimer ?? defaultSetTimer
-		adapter.on('connected', (info) => void this.#settle(info))
+		adapter.on('connected', (info) => this.#onConnected(info))
 		adapter.on('lost', () => this.#onLost())
 		adapter.on('interrupted', () => this.emit('may-have-missed'))
 		adapter.on('sent', (path, value) => this.#noteSent(path, value))
@@ -134,6 +133,7 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 		this.#cancelRelisten = undefined
 		this.#adapter.stop()
 		this.#sentAt.clear()
+		this.#unconfirmed.clear()
 		this.#reportsOwnWrites = false
 		this.#held.clear()
 	}
@@ -142,12 +142,35 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 		const value = await this.#adapter.get(path)
 		if (value === undefined) return { value, whose: 'unreachable' }
 		const whose = this.#whose(path, value)
-		if (whose !== 'in-flight') return { value, whose }
+		if (whose !== 'in-flight') return this.#readBack(path, { value, whose })
 		await new Promise<void>((resolve) => this.#setTimer(resolve, READ_AGAIN_MS))
 		const again = await this.#adapter.get(path)
 		if (again === undefined) return { value: again, whose: 'unreachable' }
-		if (again !== value) return { value: again, whose: this.#isLatest(path, again) ? 'ours' : 'in-flight' }
-		return { value, whose: this.#whose(path, value, false) }
+		if (again !== value) {
+			return this.#readBack(path, { value: again, whose: this.#isLatest(path, again) ? 'ours' : 'in-flight' })
+		}
+		return this.#readBack(path, { value, whose: this.#whose(path, value, false) })
+	}
+
+	resendLatest(path: string): void {
+		const latest = this.#ownValues.get(path)?.at(-1)
+		if (latest !== undefined) this.write(path, latest)
+	}
+
+	resendUnconfirmed(): void {
+		const unconfirmed = [...this.#unconfirmed]
+		this.#unconfirmed.clear()
+		this.write(unconfirmed)
+	}
+
+	dropUnconfirmed(): void {
+		this.#unconfirmed.clear()
+	}
+
+	/** Within the last 3 s; `value` as ascii */
+	wroteRecently(path: string, value: string): boolean {
+		const at = this.#writtenAt.get(path)?.get(value)
+		return at !== undefined && this.#now() - at <= IN_FLIGHT_MS
 	}
 
 	write(path: string, value: WingValue): void
@@ -171,29 +194,19 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 		this.#adapter.listen(this.#watched)
 	}
 
-	async #settle(info: WingInfo): Promise<void> {
-		const generation = ++this.#generation
+	#onConnected(info: WingInfo): void {
 		const previous = this.#console
 		this.#console = info
 		const pending = this.#adapter.takeUnconfirmed()
 		const sameConsole = previous?.serial === info.serial && previous.modelString === info.modelString
-		if (sameConsole && pending.length > 0) {
-			await Promise.all(
-				pending.map(async ([path, value]) => {
-					const shown = await this.#adapter.get(path)
-					if (generation !== this.#generation) return
-					if (shown === undefined || this.#isEarlierOwn(path, shown)) this.#adapter.set(path, value)
-				}),
-			)
-			if (generation !== this.#generation) return
-		}
+		if (!sameConsole) this.#unconfirmed.clear()
+		else for (const [path, value] of pending) this.#unconfirmed.set(path, value)
 		this.#held.clear()
 		this.#reachable = true
 		this.emit('reachable', info)
 	}
 
 	#onLost(): void {
-		this.#generation++
 		this.#held.clear()
 		for (const path of this.#ownValues.keys()) this.#unreadSinceDrop.add(path)
 		if (!this.#reachable) return
@@ -201,22 +214,23 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 		this.emit('unreachable')
 	}
 
-	/** Sends a lost write again where the rules allow. */
-	#whose(path: string, value: string, inFlight = true): Whose {
-		if (this.#isLatest(path, value)) {
-			const own = this.#ownValues.get(path)!
-			this.#ownValues.set(path, own.slice(-1))
+	#readBack(path: string, reading: Reading): Reading {
+		if (reading.whose === 'ours') {
+			this.#ownValues.set(path, this.#ownValues.get(path)!.slice(-1))
 			this.#unreadSinceDrop.delete(path)
-			return 'ours'
 		}
+		return reading
+	}
+
+	#whose(path: string, value: string, inFlight = true): Whose {
+		if (this.#isLatest(path, value)) return 'ours'
 		if (!SETTING_PATH.test(path)) return 'not-ours'
-		if (inFlight && this.#writtenRecently(path, value)) return 'in-flight'
+		if (inFlight && this.wroteRecently(path, value)) return 'in-flight'
 		if (!this.#isEarlierOwn(path, value)) return 'not-ours'
 		// A lost mode takes ch, cc and val with it, which only a take-back writes again
 		if (path.endsWith('/mode')) return 'not-ours'
 		// The LED has two values, both ours once it blinked, so only a drop shows that an earlier one is a lost write
 		if (path.endsWith('/led') && !this.#unreadSinceDrop.has(path)) return 'not-ours'
-		this.write(path, this.#ownValues.get(path)!.at(-1)!)
 		return 'lost'
 	}
 
@@ -227,11 +241,6 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 
 	#isEarlierOwn(path: string, value: string): boolean {
 		return (this.#ownValues.get(path) ?? []).slice(0, -1).some((own) => sameAs(path, value, own))
-	}
-
-	#writtenRecently(path: string, value: string): boolean {
-		const at = this.#writtenAt.get(path)?.get(value)
-		return at !== undefined && this.#now() - at <= IN_FLIGHT_MS
 	}
 
 	#noteWritten(path: string, value: string): void {
@@ -305,8 +314,6 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 
 	#isOwnReport(path: string, value: WingValue): boolean {
 		const ascii = String(value)
-		// A late report of a label of ours. Labels do not recur by chance as an LED or colour value does
-		if (path.endsWith('/name') && this.#writtenRecently(path, ascii)) return true
 		const held = Number(value) === BUTTON_UNLIT_VALUE && this.#held.has(path)
 		const window = held ? HELD_ECHO_WINDOW_MS : undefined
 		// The native stream reports every write of ours, and repeats the `val` while the console rebuilds the control

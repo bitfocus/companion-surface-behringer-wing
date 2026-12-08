@@ -5,7 +5,14 @@ import { DEFAULT_CONNECTION_CONFIG } from '../config.js'
 import type { View } from '../wing/banks.js'
 import { compactBankValues, fakeInitialValues } from './fake-wing.js'
 import { SimulatedWing } from './simulated-wing.js'
-import { during, elapse, simulatedConsole, useSimulatedTime, type SimulatedAdapter } from './simulated-adapter.js'
+import {
+	during,
+	elapse,
+	simulatedConsole,
+	useSimulatedTime,
+	type SimulatedAdapter,
+	type SimulatedAdapterOptions,
+} from './simulated-adapter.js'
 
 const opts = { names: true, colors: true }
 const go = { text: 'Go', color: '#ff0000' }
@@ -205,10 +212,15 @@ describe('WingConsole: takeover edge cases', () => {
 	async function connect(
 		initial: Record<string, string> = fakeInitialValues('ngc-full'),
 		config: Partial<typeof DEFAULT_CONNECTION_CONFIG> = {},
+		options: SimulatedAdapterOptions = {},
 	) {
 		wing = new SimulatedWing(config.model === 'compact' ? 'wing-compact' : 'ngc-full', initial)
 		let ready: View[] | null = null
-		;({ console_, adapter } = simulatedConsole(wing, { ...DEFAULT_CONNECTION_CONFIG, views: ['1'], ...config }))
+		;({ console_, adapter } = simulatedConsole(
+			wing,
+			{ ...DEFAULT_CONNECTION_CONFIG, views: ['1'], ...config },
+			options,
+		))
 		console_.on('ready', (_info, v) => (ready = v))
 		console_.start()
 		await elapse(100)
@@ -242,6 +254,22 @@ describe('WingConsole: takeover edge cases', () => {
 		await elapse(200)
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
+	})
+
+	it('does not keep a late report of a label of ours as the original', async () => {
+		await connect(undefined, {}, { semantics: 'subscription' })
+		const layer1 = views[0].banks[0]
+		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, go, opts)
+		await elapse(1000)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
+		// Our label reported once more after the echo window, just as Companion draws the next one
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Go')
+		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, { ...go, text: 'Stop' }, opts)
+		await elapse(300)
+		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, empty, opts)
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
 	})
 
 	it('starts no timers once stopped during the start', async () => {

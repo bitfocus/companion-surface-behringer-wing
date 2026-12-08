@@ -1139,7 +1139,7 @@ describe('WingConsole on a simulated full WING: warns SETUP? when the layers or 
 
 	it('takes column 1 of the layer the WING is on over for 6 s, shows SETUP? in red with a blinking LED, then gives it back', async () => {
 		await connect()
-		console_.showSetupWarning()
+		console_.controls.showSetupWarning(console_.activeView)
 		await elapse(200)
 		expect(wing.values.get(`${COLUMN}/bu/name`)).toBe('SETUP?')
 		expect(wing.values.get(`${COLUMN}/col`)).toBe('9')
@@ -1171,7 +1171,7 @@ describe('WingConsole on a simulated full WING: warns SETUP? when the layers or 
 		console_.controls.draw({ bank: layer2, column: 1, part: 'bu' }, go, opts)
 		await elapse(200)
 		expect(wing.values.get(`${COLUMN}/col`)).toBe('14')
-		console_.showSetupWarning()
+		console_.controls.showSetupWarning(console_.activeView)
 		await elapse(200)
 		expect(wing.values.get(`${COLUMN}/bu/name`)).toBe('SETUP?')
 		console_.controls.draw({ bank: layer2, column: 1, part: 'bu' }, { text: 'Stop', color: '#00cc00' }, opts)
@@ -1188,7 +1188,7 @@ describe('WingConsole on a simulated full WING: warns SETUP? when the layers or 
 
 	it('shows nothing when the setup is right', async () => {
 		await connect({})
-		console_.showSetupWarning()
+		console_.controls.showSetupWarning(console_.activeView)
 		await elapse(500)
 		expect(wing.setsTo(`${COLUMN}/bu/name`)).toEqual([])
 		expect(wing.setsTo(`${COLUMN}/bu/mode`)).toEqual([])
@@ -1236,20 +1236,20 @@ describe('WingConsole on a simulated full WING: warns PAGE LOCK? when the surfac
 	})
 
 	it('shows it once per connection start, and once more after a Save', async () => {
-		console_.showPageLockWarning()
+		console_.controls.showPageLockWarning(console_.activeView)
 		await elapse(200)
 		expect(wing.values.get(NAME)).toBe('PAGE LOCK?')
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('9')
 		await elapse(6100)
 		await elapse(200)
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MUTE')
-		console_.showPageLockWarning()
+		console_.controls.showPageLockWarning(console_.activeView)
 		await elapse(500)
 		await elapse(300)
 		expect(shown()).toBe(1)
 
 		expect(console_.updateConfig({ ...console_.config, startPage: 5 })).toBe(true)
-		console_.showPageLockWarning()
+		console_.controls.showPageLockWarning(console_.activeView)
 		await elapse(200)
 		expect(shown()).toBe(2)
 	})
@@ -1284,7 +1284,7 @@ describe('WingConsole on a simulated Compact: warns SETUP? on button 1', () => {
 		// On the WING page: button 1 is the engineer's
 		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
 
-		console_.showSetupWarning()
+		console_.controls.showSetupWarning(console_.activeView)
 		await elapse(200)
 		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('SETUP?')
 		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')
@@ -1297,7 +1297,7 @@ describe('WingConsole on a simulated Compact: warns SETUP? on button 1', () => {
 		expect(wing.values.get('/$ctl/user/U1/1/col')).toBe('3')
 	})
 
-	it('gives the borrowed button back when the connection stops during SETUP?, even with Restore when closed off', async () => {
+	it('gives the setup hold back when the connection stops during SETUP?, even with Restore when closed off', async () => {
 		wing = new SimulatedWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
 		let ready = false
 		console_ = consoleOn(wing, {
@@ -1317,7 +1317,7 @@ describe('WingConsole on a simulated Compact: warns SETUP? on button 1', () => {
 		await elapse(300)
 		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
 
-		console_.showSetupWarning()
+		console_.controls.showSetupWarning(console_.activeView)
 		await elapse(200)
 		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('SETUP?')
 		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')

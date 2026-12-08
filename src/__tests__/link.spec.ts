@@ -1,97 +1,84 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { WingLink, type WingValue } from '../wing/link.js'
-import type { SetTimer } from '../navigator/pages.js'
-import { MemoryAdapter } from './memory-adapter.js'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LOST_AFTER_MS, WingLink, type WingValue } from '../wing/link.js'
+import { SimulatedWing } from './simulated-wing.js'
+import { during, elapse, SimulatedAdapter, useSimulatedTime } from './simulated-adapter.js'
 
-const NAME = '/$ctl/user/U1/1/bu/name'
-const MODE = '/$ctl/user/U1/1/bu/mode'
+const PART = '/$ctl/user/U1/1/bu'
+const NAME = `${PART}/name`
+const MODE = `${PART}/mode`
 const LED = '/$ctl/user/U1/1/led'
-const VAL = '/$ctl/user/U1/1/bu/val'
-
-class ManualClock {
-	time = 0
-	readonly #timers = new Set<{ at: number; fn: () => void }>()
-	readonly now = (): number => this.time
-	readonly setTimer: SetTimer = (fn, ms) => {
-		const timer = { at: this.time + ms, fn }
-		this.#timers.add(timer)
-		return () => this.#timers.delete(timer)
-	}
-
-	async advance(ms: number): Promise<void> {
-		const end = this.time + ms
-		for (;;) {
-			await flush()
-			const next = [...this.#timers].filter((t) => t.at <= end).sort((a, b) => a.at - b.at)[0]
-			if (!next) break
-			this.#timers.delete(next)
-			this.time = next.at
-			next.fn()
-		}
-		this.time = end
-		await flush()
-	}
-}
-
-async function flush(): Promise<void> {
-	await new Promise((resolve) => setImmediate(resolve))
-}
+const VAL = `${PART}/val`
 
 describe('WingLink', () => {
-	let clock: ManualClock
-	let wing: MemoryAdapter
+	let wing: SimulatedWing
+	let adapter: SimulatedAdapter
 	let link: WingLink
 	let changes: Array<[string, WingValue]>
 
-	/** A value we wrote within the last seconds is read again after a moment. */
-	async function readAfterRereads(path: string) {
-		const reading = link.read(path)
-		await clock.advance(100)
-		return reading
+	async function read(path: string) {
+		return during(link.read(path))
+	}
+
+	async function drop(meanwhile?: () => void): Promise<void> {
+		wing.silent = true
+		await elapse(LOST_AFTER_MS + 1000)
+		meanwhile?.()
+		wing.silent = false
+		await elapse(1000)
 	}
 
 	beforeAll(() => {
 		globalThis.SURFACE_LOGGER = () => undefined
 	})
 
-	beforeEach(() => {
-		clock = new ManualClock()
-		wing = new MemoryAdapter({ [NAME]: 'Orig', [MODE]: 'MUTE', [LED]: '0', [VAL]: '0' })
-		link = new WingLink(wing, { now: clock.now, setTimer: clock.setTimer })
+	beforeEach(async () => {
+		useSimulatedTime()
+		wing = new SimulatedWing('wing-compact', { [NAME]: 'Orig', [MODE]: 'MUTE', [LED]: '0', [VAL]: '0' })
+		adapter = new SimulatedAdapter(wing)
+		link = new WingLink(adapter)
 		changes = []
 		link.on('change', (path, value) => changes.push([path, value]))
 		link.start()
-		wing.connect()
+		await elapse(10)
+	})
+
+	afterEach(() => {
+		link.stop()
+		vi.useRealTimers()
 	})
 
 	describe('reading', () => {
 		it('tells our own write from the engineer’s', async () => {
 			link.write(NAME, 'Go')
-			expect(await link.read(NAME)).toEqual({ value: 'Go', whose: 'ours' })
+			expect(await read(NAME)).toEqual({ value: 'Go', whose: 'ours' })
 			wing.consoleSet(NAME, 'Eng')
-			expect(await link.read(NAME)).toEqual({ value: 'Eng', whose: 'not-ours' })
+			expect(await read(NAME)).toEqual({ value: 'Eng', whose: 'not-ours' })
 		})
 
 		it('answers unreachable while the console is lost, and never rejects', async () => {
-			wing.drop()
-			expect(await link.read(NAME)).toEqual({ value: undefined, whose: 'unreachable' })
+			wing.silent = true
+			await elapse(LOST_AFTER_MS + 1000)
+			expect(await read(NAME)).toEqual({ value: undefined, whose: 'unreachable' })
 		})
 
-		it('sends a lost write again when the console still shows our earlier value', async () => {
+		it('finds a write lost when the console still shows our earlier value, and sends it again only when asked', async () => {
 			link.write(NAME, 'Go')
-			wing.losing = true
+			wing.losesSet = () => true
 			link.write(NAME, 'Stop')
-			wing.losing = false
-			expect(await readAfterRereads(NAME)).toEqual({ value: 'Go', whose: 'lost' })
+			wing.losesSet = null
+			expect(await read(NAME)).toEqual({ value: 'Go', whose: 'lost' })
+			await elapse(10)
+			expect(wing.values.get(NAME)).toBe('Go')
+			link.resendLatest(NAME)
 			expect(wing.values.get(NAME)).toBe('Stop')
 		})
 
 		it('does not send a lost mode again: a take-back writes it with ch, cc and val', async () => {
 			link.write(MODE, 'MIDICCP')
-			wing.losing = true
+			wing.losesSet = () => true
 			link.write(MODE, 'MUTE')
-			wing.losing = false
-			expect(await readAfterRereads(MODE)).toEqual({ value: 'MIDICCP', whose: 'not-ours' })
+			wing.losesSet = null
+			expect(await read(MODE)).toEqual({ value: 'MIDICCP', whose: 'not-ours' })
 			expect(wing.values.get(MODE)).toBe('MIDICCP')
 		})
 
@@ -99,13 +86,10 @@ describe('WingLink', () => {
 			link.write(LED, 1)
 			link.write(LED, 0)
 			wing.values.set(LED, '1')
-			expect(await readAfterRereads(LED)).toEqual({ value: '1', whose: 'not-ours' })
+			expect(await read(LED)).toEqual({ value: '1', whose: 'not-ours' })
 
-			wing.drop()
-			wing.connect()
-			await clock.advance(0)
-			expect(await readAfterRereads(LED)).toEqual({ value: '1', whose: 'lost' })
-			expect(wing.values.get(LED)).toBe('0')
+			await drop()
+			expect(await read(LED)).toEqual({ value: '1', whose: 'lost' })
 		})
 
 		it('reads again a value that may be a write of ours still on its way', async () => {
@@ -113,10 +97,9 @@ describe('WingLink', () => {
 			link.write(NAME, 'Stop')
 			wing.values.set(NAME, 'Go')
 			const reading = link.read(NAME)
-			await flush()
+			await elapse(5)
 			wing.values.set(NAME, 'Stop')
-			await clock.advance(100)
-			expect(await reading).toEqual({ value: 'Stop', whose: 'ours' })
+			expect(await during(reading)).toEqual({ value: 'Stop', whose: 'ours' })
 		})
 
 		it('leaves alone a value that changed while it was read again', async () => {
@@ -124,56 +107,55 @@ describe('WingLink', () => {
 			link.write(NAME, 'Stop')
 			wing.values.set(NAME, 'Go')
 			const reading = link.read(NAME)
-			await flush()
+			await elapse(5)
 			wing.values.set(NAME, 'Eng')
-			await clock.advance(100)
-			expect(await reading).toEqual({ value: 'Eng', whose: 'in-flight' })
+			expect(await during(reading)).toEqual({ value: 'Eng', whose: 'in-flight' })
 		})
 	})
 
 	describe('reconnecting', () => {
-		it('settles the writes left over from a drop before it is reachable again', async () => {
+		it('holds the writes left over from a drop until the reconnect check is done, then sends every one', async () => {
 			link.write(NAME, 'Go')
-			link.write(LED, 1)
-			wing.drop()
-			link.write(NAME, 'Stop')
-			link.write(LED, 0)
-			wing.values.set(LED, '1')
-			wing.values.set(MODE, 'SOF')
-			link.write(MODE, 'MIDICCP')
-			wing.values.set(NAME, 'Go')
-
-			const reachable: string[] = []
-			link.on('reachable', () => reachable.push(wing.values.get(NAME)!))
-			wing.connect()
-			await clock.advance(0)
-			// The console still showed our earlier name and LED: sent again. The mode was the engineer's: dropped
-			expect(reachable).toEqual(['Stop'])
-			expect(wing.values.get(LED)).toBe('0')
+			await drop(() => {
+				link.write(NAME, 'Stop')
+				link.write(MODE, 'MIDICCP')
+				wing.values.set(MODE, 'SOF')
+			})
+			expect(link.isReachable).toBe(true)
+			expect(wing.values.get(NAME)).toBe('Go')
 			expect(wing.values.get(MODE)).toBe('SOF')
+			link.resendUnconfirmed()
+			expect(wing.values.get(NAME)).toBe('Stop')
+			expect(wing.values.get(MODE)).toBe('MIDICCP')
+		})
+
+		it('drops the writes left over from a drop when told to', async () => {
+			link.write(NAME, 'Go')
+			await drop(() => link.write(NAME, 'Stop'))
+			link.dropUnconfirmed()
+			link.resendUnconfirmed()
+			expect(wing.values.get(NAME)).toBe('Go')
 		})
 
 		it('sends nothing left over from a drop to a different console', async () => {
 			link.write(NAME, 'Go')
-			wing.drop()
+			wing.silent = true
+			await elapse(LOST_AFTER_MS + 1000)
 			link.write(NAME, 'Stop')
-			wing.connect({
-				address: 'memory',
-				name: 'Other',
-				modelString: 'wing-compact',
-				model: 'compact',
-				serial: 'OTHER',
-				firmware: '3.1.1',
-			})
-			await clock.advance(0)
-			expect(wing.values.get(NAME)).toBe('Go')
+			const other = new SimulatedWing('wing-compact', { [NAME]: 'Other' }, 'OTHER')
+			adapter.wing = other
+			await elapse(1000)
+			expect(link.isReachable).toBe(true)
+			link.resendUnconfirmed()
+			expect(other.setsTo(NAME)).toEqual([])
 		})
 
-		it('is unreachable on a drop, and may have missed changes', () => {
+		it('is unreachable on a drop, and may have missed changes', async () => {
 			const events: string[] = []
 			link.on('unreachable', () => events.push('unreachable'))
 			link.on('may-have-missed', () => events.push('may-have-missed'))
-			wing.drop()
+			wing.silent = true
+			await elapse(LOST_AFTER_MS + 1000)
 			expect(events).toEqual(['may-have-missed', 'unreachable'])
 			expect(link.isReachable).toBe(false)
 		})
@@ -181,33 +163,54 @@ describe('WingLink', () => {
 
 	describe('changes', () => {
 		it('reports changes made on the console, never our own writes', async () => {
-			wing.echo = true
+			wing.values.set(MODE, 'MIDICCP')
+			link.watch([VAL])
 			link.write(VAL, 126)
 			wing.consoleSet(VAL, '127')
-			await flush()
+			await elapse(100)
 			expect(changes).toEqual([[VAL, 127]])
 		})
 
 		it('fills in a native text change with its value', async () => {
+			link.watch([NAME])
 			wing.consoleSet(NAME, 'Eng')
-			await flush()
+			await elapse(10)
 			expect(changes).toEqual([[NAME, 'Eng']])
 		})
 
+		it('reports an engineer’s label that matches a label of ours from a moment ago', async () => {
+			link.watch([NAME])
+			link.write(NAME, 'Go')
+			await elapse(500)
+			link.write(NAME, 'Stop')
+			await elapse(500)
+			wing.consoleSet(NAME, 'Go')
+			await elapse(10)
+			expect(changes).toEqual([[NAME, 'Go']])
+		})
+
 		it('resolves native ids again after a mode change it wrote or reported', async () => {
-			link.watch([VAL])
+			link.watch([VAL, MODE])
+			wing.press(PART)
 			link.write(MODE, 'MIDICCP')
-			await clock.advance(0)
-			expect(wing.listened).toEqual([[VAL], [VAL]])
-			wing.consoleSet(MODE, 'MUTE')
-			await clock.advance(0)
-			expect(wing.listened).toEqual([[VAL], [VAL], [VAL]])
+			await elapse(100)
+			wing.release(PART)
+			await elapse(10)
+			wing.consoleSet(MODE, 'MIDICCT')
+			await elapse(10)
+			wing.press(PART)
+			await elapse(10)
+			expect(changes).toEqual([
+				[VAL, 0],
+				[MODE, 'MIDICCT'],
+				[VAL, 127],
+			])
 		})
 
 		it('stops listening when it watches nothing', () => {
 			link.watch([VAL])
 			link.watch([])
-			expect(wing.listened).toEqual([[VAL], []])
+			expect(adapter.isListening).toBe(false)
 		})
 	})
 })

@@ -119,7 +119,8 @@ describe('ControlOwnership', () => {
 		ownership.drawnByPlugin([{ bank: layer1, column: 4, part: 'bu', kind: 'page' }])
 		ownership.draw({ bank: layer1, column: 4, part: 'bu' }, { text: 'PAGE >', color: '#ffffff' }, opts)
 		ownership.draw({ bank: layer1, column: 2, part: 'bu' }, go, opts)
-		await during(ownership.warn(layer1, 'SETUP?'))
+		ownership.showPageLockWarning(0)
+		await elapse(500)
 		await elapse(100)
 		expect(ownership.routeOf('/$ctl/user/1/4/bu/val')).toBe('navigator')
 		expect(ownership.routeOf('/$ctl/user/1/1/bd/val')).toBe('nowhere')
@@ -184,8 +185,9 @@ describe('ControlOwnership', () => {
 	})
 
 	it('F7b: a setup hold ends while its button is held: it is reported as released', async () => {
-		const { ownership, layer1, held, released } = await connected()
-		await during(ownership.warn(layer1, 'SETUP?'))
+		const { ownership, held, released } = await connected()
+		ownership.showPageLockWarning(0)
+		await elapse(500)
 		held.add('/$ctl/user/1/1/bd/val')
 		await elapse(7000)
 		expect(released).toContain('/$ctl/user/1/1/bd/val')

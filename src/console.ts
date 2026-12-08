@@ -4,8 +4,7 @@ import { GET_TIMEOUT_MS, LOST_AFTER_MS, type WingLink, type WingValue } from './
 import { columnPath, compactViewForMode, viewsForModel, type View } from './wing/banks.js'
 import { modelDisplayName, type WingInfo } from './wing/info.js'
 import { ControlInputDecoder, ENCODER_CENTRE, type ControlInput } from './events/decoder.js'
-import { sameSetup, setupProblems, type ConnectionConfig } from './config.js'
-import { PAGE_LOCK_WARNING_NAME, SETUP_WARNING_NAME } from './ownership/warning.js'
+import { sameSetup, type ConnectionConfig } from './config.js'
 import { ControlOwnership, type Route, type TakeBack, type WingEdit } from './ownership/ownership.js'
 
 /** ms. A snapshot recall can undo the claim. */
@@ -59,8 +58,6 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 	readonly #decoder: ControlInputDecoder
 	#listener: InputListener | null = null
 	readonly #confirmingHeld = new Set<string>()
-	/** Since the connection started or the settings were last saved */
-	#pageLockShown = false
 	#activeView: number | null = null
 	#selections = 0
 	#readyCount = 0
@@ -102,10 +99,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		if (reconnectKey(config) !== reconnectKey(this.#config)) return false
 		const setupChanged = !sameSetup(config, this.#config)
 		this.#config = config
-		this.#pageLockShown = false
 		this.#controls.setConfig(config)
 		this.emit('configChanged')
-		if (setupChanged) this.showSetupWarning()
+		if (setupChanged) this.#controls.showSetupWarning(this.#activeView)
 		return true
 	}
 
@@ -173,34 +169,6 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.emit('viewChanged', index)
 	}
 
-	/**
-	 * If the setup is wrong (see `setupProblems`), show the setup warning on column 1 of the view shown (the first
-	 * view while none is).
-	 */
-	showSetupWarning(): void {
-		if (setupProblems(this.#config).length === 0) return
-		this.#showColumnWarning(SETUP_WARNING_NAME).catch((e) =>
-			this.#logger.warn(`Showing the setup warning failed: ${e}`),
-		)
-	}
-
-	/**
-	 * The surface cannot change page, as `showSetupWarning` but labelled PAGE LOCK?: the fix is a surface setting in
-	 * Companion. Once per connection start or Save, not on every retry.
-	 */
-	showPageLockWarning(): void {
-		if (this.#pageLockShown) return
-		this.#pageLockShown = true
-		this.#showColumnWarning(PAGE_LOCK_WARNING_NAME).catch((e) =>
-			this.#logger.warn(`Showing the page lock warning failed: ${e}`),
-		)
-	}
-
-	async #showColumnWarning(name: string): Promise<void> {
-		const bank = this.views[this.#activeView ?? 0]?.banks[0]
-		if (bank) await this.#controls.warn(bank, name)
-	}
-
 	async #readActiveView(): Promise<void> {
 		const info = this.#link.info
 		if (!info || this.views.length === 0) return
@@ -255,6 +223,9 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		// The engineer may have edited the console during the drop: their values become the originals
 		if (resumed) await this.#controls.check()
 		if (this.#stopped) return
+		// After the check, so what Companion wrote during the drop is not taken for the engineer's
+		if (resumed) this.#link.resendUnconfirmed()
+		else this.#link.dropUnconfirmed()
 		await this.#readActiveView()
 		if (this.#stopped) return
 
