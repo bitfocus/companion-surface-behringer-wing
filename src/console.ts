@@ -24,7 +24,8 @@ import {
 	type ControlInput,
 } from './events/decoder.js'
 import type { ControlEventSource } from './events/source.js'
-import { hasWingPage, sameSetup, setupProblems, type ConnectionConfig } from './config.js'
+import { sameSetup, setupProblems, type ConnectionConfig } from './config.js'
+import { hasWingPage } from './navigator/ranges.js'
 import { PAGE_LOCK_WARNING_NAME, SETUP_WARNING_NAME, WARNING_COLOR } from './warning.js'
 import { TakeBacks, type ColumnWritten, type DrawOptions, type TakeBack } from './takeback.js'
 

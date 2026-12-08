@@ -1,3 +1,7 @@
+import { LAST_COMPANION_PAGE, type PageSpan } from '../config.js'
+import { MAX_NAME_LENGTH } from '../wing/banks.js'
+import { toWingName } from '../wing/display.js'
+
 /** After stepping, trust our own target over draw reports for this long, while Companion catches up. */
 const SETTLE_MS = 1500
 /** If the surface is stuck off its page, try again at most this often (page changes may be allowed later). */
@@ -8,10 +12,7 @@ const SCAN_QUIET_MS = 250
 const SCAN_MAX_MS = 2000
 
 /** A one-page range locks the view to that page. */
-export interface PageRange {
-	first: number
-	/** null: no limit */
-	last: number | null
+export interface PageRange extends PageSpan {
 	/** Default true */
 	wrap?: boolean
 	wingPage?: boolean
@@ -37,9 +38,6 @@ export const WING_PAGE = 0
 
 /** The set menu, a home the plugin draws itself, so it is no Companion page either. */
 export const MENU_PAGE = -1
-
-/** A step past it does not land, so a range without a last page stops there. */
-export const LAST_COMPANION_PAGE = 99
 
 export interface PageFollowerOptions {
 	/**
@@ -427,4 +425,31 @@ export class PageFollower {
 			this.#options.onStuck()
 		}, SETTLE_MS)
 	}
+}
+
+/**
+ * A page button's WING label, and whether it goes anywhere from `page`. The label names the page the button goes
+ * to, counting the mode's pages from 1: `< PAGE 2` and `PAGE 4 >`. A step into the set from outside it (from home or
+ * the WING page) names the set instead; where holding back goes home, back says so.
+ * A button that goes nowhere (before the first page without a limit, at a limit without wrapping, or in a range of
+ * one page) has an empty label. ASCII until console check C13 shows whether arrows work.
+ */
+export function pageButtonDisplay(forward: boolean, page: number, range: PageRange): { text: string; goes: boolean } {
+	if (page === range.home) {
+		if (!forward) return { text: '', goes: false }
+		return { text: arrowed(range.set ?? 'USER', forward), goes: true }
+	}
+	if (!forward && range.home !== undefined && holdPage(page, forward, range) === range.home)
+		return { text: 'HOLD HOME', goes: true }
+	const to = stepPage(page, forward, range)
+	if (to === page) return { text: '', goes: false }
+	if (to === WING_PAGE) return { text: forward ? 'WING >' : '< WING', goes: true }
+	if (page === WING_PAGE && range.set !== undefined) return { text: arrowed(range.set, forward), goes: true }
+	const number = to - range.first + 1
+	return { text: forward ? `PAGE ${number} >` : `< PAGE ${number}`, goes: true }
+}
+
+function arrowed(name: string, forward: boolean): string {
+	const text = toWingName(name, MAX_NAME_LENGTH - ' >'.length)
+	return forward ? `${text} >` : `< ${text}`
 }
