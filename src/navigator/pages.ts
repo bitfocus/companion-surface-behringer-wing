@@ -265,6 +265,11 @@ export class PageFollower {
 		return this.#scan !== undefined
 	}
 
+	/** The first draw came, and the start scan is over */
+	get started(): boolean {
+		return this.#reportedPage !== undefined && !this.#scan
+	}
+
 	/** Since `onStuck`, until the surface reaches its target page */
 	get stuck(): boolean {
 		return this.#warned

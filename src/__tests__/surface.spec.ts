@@ -2356,6 +2356,21 @@ describe('WingSurface: settings and buttons of the set menu', () => {
 })
 
 describe('WingSurface locked in Companion', () => {
+	it('does the start scan after the unlock, also if the WING was lost in between', async () => {
+		const host = fullHost({ layers: '1-4', startPage: 21 }, '1')
+		host.locked = true
+		await host.start()
+		await elapse(3000)
+		host.wing.silent = true
+		await elapse(14000)
+		host.wing.silent = false
+		await elapse(3000)
+		await host.lock(false)
+		await elapse(5000)
+		const modes = [1, 2, 3, 4].map((layer) => host.wing.values.get(`/$ctl/user/${layer}/1/bu/mode`))
+		expect(modes).toEqual(['MIDICCP', 'MIDICCP', 'MIDICCP', 'MIDICCP'])
+	})
+
 	it.each([300, 1000, 4000])('goes on with the start scan when unlocked %i ms after a lock during it', async (ms) => {
 		const host = fullHost({ layers: '1-4', startPage: 21 }, '1')
 		await host.start()

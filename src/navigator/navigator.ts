@@ -118,7 +118,8 @@ export class Navigator {
 
 	detach(): void {
 		if (!this.#pages) return
-		this.#memory = this.#pages.memory
+		// Without a memory, the next surface does the start scan that this one did not finish
+		if (this.#config.model === 'compact' || this.#pages.started || this.#memory) this.#memory = this.#pages.memory
 		this.#pages.close()
 		this.#pages = undefined
 		this.#port = undefined
