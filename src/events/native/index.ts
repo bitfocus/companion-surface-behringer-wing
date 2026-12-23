@@ -117,6 +117,8 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 
 	#watched: string[] = []
 	readonly #resolved = new Map<string, number>()
+	/** Heard before the connection dropped, and not since */
+	readonly #missed = new Set<string>()
 	readonly #pathsById = new Map<number, string[]>()
 	readonly #childrenCache = new Map<number, Promise<NodeDefinition[]>>()
 	#inflight: InflightRequest | undefined
@@ -204,6 +206,7 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 			this.#teardownConnection()
 			if (wasConnected) this.#logger.info('Disconnected')
 			this.#scheduleReconnect()
+			this.emit('interrupted')
 		})
 	}
 
@@ -243,6 +246,7 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 		this.#pending = Buffer.alloc(0)
 		this.#currentId = undefined
 		this.#childrenCache.clear()
+		for (const path of this.#resolved.keys()) this.#missed.add(path)
 		this.#resolved.clear()
 		this.#pathsById.clear()
 	}
@@ -371,6 +375,7 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 		try {
 			do {
 				this.#resolveAgain = false
+				let heardAgain = false
 				for (const path of this.#watched) {
 					if (this.#generation !== generation) return
 					if (this.#resolved.has(path)) continue
@@ -385,6 +390,7 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 					if (this.#generation !== generation || !this.#watched.includes(path)) continue
 					if (result.ok) {
 						this.#map(path, result.id)
+						if (this.#missed.delete(path)) heardAgain = true
 						this.#logger.debug(`Resolved ${path} to ${hex(result.id)}`)
 					} else {
 						// The child may appear later (e.g. `val` once a MIDI mode is set): ask again next time
@@ -394,6 +400,7 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 						)
 					}
 				}
+				if (heardAgain) this.emit('interrupted')
 			} while (this.#resolveAgain && this.#generation === generation)
 		} finally {
 			this.#resolving = false

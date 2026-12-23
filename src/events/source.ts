@@ -7,6 +7,8 @@ export interface ControlEventSourceEvents {
 	 * parameter changed. A source that has the text passes it as `text`.
 	 */
 	value: [path: string, value: number, text?: string]
+	/** Reports, a release too, may have been missed: at each drop, and again once the paths are heard again */
+	interrupted: []
 }
 
 /**

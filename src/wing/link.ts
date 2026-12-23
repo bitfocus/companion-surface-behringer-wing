@@ -23,7 +23,7 @@ export interface Reading {
 export interface WingAdapterEvents {
 	connected: [info: WingInfo]
 	lost: []
-	/** Writes and reports, a release too, may have been lost */
+	/** Writes or reports, a release too, may have been lost */
 	interrupted: []
 	sent: [path: string, value: string]
 	/** Text the adapter does not have as `text` is NaN, or a number if it reads as one */

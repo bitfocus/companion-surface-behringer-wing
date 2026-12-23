@@ -62,6 +62,7 @@ export class OscAdapter extends EventEmitter<WingAdapterEvents> implements WingA
 		if (!this.#source) {
 			const source = this.#createSource(this.#client)
 			source.on('value', (path, value, text) => this.emit('value', path, value, text))
+			source.on('interrupted', () => this.emit('interrupted'))
 			source.start()
 			this.#source = source
 		}
