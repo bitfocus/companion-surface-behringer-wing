@@ -9,7 +9,7 @@ import { Navigator } from '../navigator/navigator.js'
 import { fakeInitialValues } from './fake-wing.js'
 import { SimulatedWing } from './simulated-wing.js'
 import { during, elapse, simulatedConsole, useSimulatedTime } from './simulated-adapter.js'
-import { closeHosts, compactHost, fullHost, shownName, tap } from './companion-host.js'
+import { closeHosts, compactHost, fullHost, shownName, tap, warnedPageLock } from './companion-host.js'
 
 beforeEach(() => useSimulatedTime())
 afterEach(async () => {
@@ -2280,5 +2280,16 @@ describe('WingSurface during the start scan', () => {
 		await tap(host.wing, '1/1')
 		await elapse(100)
 		expect(host.keys).toEqual(['down bu-1@21', 'up bu-1@21'])
+	})
+
+	it('follows a Companion page change, without PAGE LOCK?', async () => {
+		const host = fullHost({ layers: '1-4', sets: '21-24, 31-34' }, '1')
+		await host.start()
+		await elapse(400)
+		expect(host.page).toBe(22)
+		host.goTo(32)
+		await elapse(10000)
+		expect(warnedPageLock(host.wing)).toBe(false)
+		expect([host.wing.values.get('/$ctl/user/sel'), host.page]).toEqual(['2', 32])
 	})
 })

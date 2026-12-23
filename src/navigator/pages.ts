@@ -275,8 +275,15 @@ export class PageFollower {
 		this.#cancelLateDrawCheck = undefined
 		this.#reportedPage = page
 		if (this.#scan) {
-			this.#onScanDraw(this.#scan, page)
-			return
+			const { currentPage, pages, index } = this.#scan
+			if (page >= Math.min(currentPage, pages[index]) && page <= Math.max(currentPage, pages[index])) {
+				this.#onScanDraw(this.#scan, page)
+				return
+			}
+			// Companion's own page change: the scan's next steps would not land
+			this.#endScan(this.#scan)
+			this.#target = undefined
+			this.#options.onScanned?.()
 		}
 		const pages = first ? (this.#options.scanPages?.() ?? []) : []
 		if (pages.length > 0) {
