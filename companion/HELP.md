@@ -434,10 +434,11 @@ fit the other:
   send real MIDI on that channel, so pick a channel nothing listens to.
 - The names of the controls taken over are overwritten with Companion's button text. The colour and LED of their
   columns are overwritten too, unless you turn off **Write button colours to the WING** in the surface settings.
-  While it is off, Companion never writes, defends or restores the colour and LED: it does not write them, does
-  not take back a change to them, and does not write the originals back when a control is given back or the
-  connection closes. The WING keeps whatever it shows, so the engineer can change them freely. Turning the setting
-  off does not undo what Companion wrote before.
+  While it is off, Companion never writes, defends or restores the colour and LED setting of a column: it does
+  not write them, does not take back a change to them, and does not write the originals back when a control is
+  given back or the connection closes. The WING keeps whatever it shows, so the engineer can change them freely.
+  The light of a button taken over is separate: it still follows Companion (see "Each button taken over has its
+  own LED" below). Turning the setting off does not undo what Companion wrote before.
 - These settings are part of the WING show. A snapshot recall can undo them; the surface takes the buttons
   back at once (see below). It also checks every 10 seconds, in case the WING did not report a change.
 - When a control taken over is changed on the WING (by an engineer or a snapshot recall), Companion takes it
