@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ParseExpression, ResolveExpression, type ResolveExpressionOptions } from '@companion-app/expressions'
+import type { OptionsObject } from '@companion-surface/base'
 import { banksForModel, compactViewForMode, parseControlId, parseValPath, viewsForModel } from '../wing/banks.js'
 import { createGrid } from '../grid.js'
 import { compactBankColumn, compactPhysicalPosition, type CompactPhysicalPosition } from '../wing/compact.js'
@@ -1436,6 +1437,15 @@ describe('parseConnectionConfig', () => {
 		])
 	})
 
+	it.each([null, ''])(
+		"reads the Compact's Last page stored as %j as missing, not as 0 (no limit)",
+		(compactUserLastPage) => {
+			const stored = { ...defaultConnectionOptions(), model: 'compact', compactUserLastPage }
+			expect(settingsBlockingSave(stored as OptionsObject)).toEqual(['compactUserLastPage'])
+			expect(parseConnectionConfig(stored as OptionsObject).compactUserPages).toEqual({ first: 11, last: 15 })
+		},
+	)
+
 	it('uses the top page buttons and the 2 wide grid on a Compact by default, and drops a saved 4 × 4', () => {
 		const defaults = parseConnectionConfig({ model: 'compact' })
 		expect(defaults.compactPageButtons).toBe('top')
@@ -1669,6 +1679,13 @@ describe('connection settings as shown', () => {
 		expect(visibleFieldIds({ model: 'full', sets: '  ' })).toContain('startPage')
 		expect(visibleFieldIds({ model: 'compact', sets: ' ' })).toContain('compactUserFirstPage')
 		expect(visibleFieldIds({ model: 'full', sets: '11–15' })).not.toContain('startPage')
+	})
+
+	it.each([null, 11])('shows First page only while it is used, for Sets stored as %s', (sets) => {
+		const stored = { ...defaultConnectionOptions(), model: 'full', startPage: 20, sets }
+		const config = parseConnectionConfig(stored as OptionsObject)
+		expect(visibleInCompanion(stored).includes('startPage')).toBe(pageRangeOf(config, 0)?.first === 20)
+		expect(config.sets).toEqual(sets === null ? [] : [{ first: 11, last: 11 }])
 	})
 
 	it('shows only the everyday fields, in order, until advanced settings are ticked', () => {

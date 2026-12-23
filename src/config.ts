@@ -99,7 +99,7 @@ export const DEFAULT_LAYERS = '1'
 const IS_COMPACT = `$(options:model) == 'compact'`
 const IS_NOT_COMPACT = `$(options:model) != 'compact'`
 const IS_ADVANCED = `$(options:showAdvanced)`
-const HAS_NO_SETS = `trim($(options:sets)) == ''`
+const HAS_NO_SETS = `trim($(options:sets) ?? '') == ''`
 
 export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	{
@@ -466,11 +466,12 @@ function parseNumberText(value: unknown, max: number): { number: number | null; 
 export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	const d = DEFAULT_CONNECTION_CONFIG
 	const int = (v: unknown, fallback: number, min: number, max: number) => {
-		const n = Math.round(Number(v))
+		// Number() reads both as 0, which is a valid Last page
+		const n = v === null || v === '' ? NaN : Math.round(Number(v))
 		return n >= min && n <= max ? n : fallback
 	}
 	const model = WING_MODELS.includes(raw.model as WingModel) ? (raw.model as WingModel) : d.model
-	const setsText = typeof raw.sets === 'string' ? raw.sets : ''
+	const setsText = typeof raw.sets === 'string' || typeof raw.sets === 'number' ? String(raw.sets) : ''
 	const sets = parseSetList(setsText)
 	// Matches HAS_NO_SETS: a page setting that is hidden must not be the one used
 	const pagesShown = setsText.trim() === ''
