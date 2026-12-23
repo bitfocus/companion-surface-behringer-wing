@@ -129,6 +129,13 @@ describe('WingLink', () => {
 			expect(wing.values.get(MODE)).toBe('MIDICCP')
 		})
 
+		it('does not send a write left over from a drop once the same path was written again', async () => {
+			await drop(() => link.write(NAME, 'Go'))
+			link.write(NAME, 'Stop')
+			link.resendUnconfirmed()
+			expect(wing.values.get(NAME)).toBe('Stop')
+		})
+
 		it('drops the writes left over from a drop when told to', async () => {
 			link.write(NAME, 'Go')
 			await drop(() => link.write(NAME, 'Stop'))
@@ -176,6 +183,17 @@ describe('WingLink', () => {
 			wing.consoleSet(NAME, 'Eng')
 			await elapse(10)
 			expect(changes).toEqual([[NAME, 'Eng']])
+		})
+
+		it('takes a native label that reads as a number for text', async () => {
+			link.watch([NAME])
+			for (const label of ['+1', '1.0', '007']) {
+				link.write(NAME, label)
+				await elapse(500)
+			}
+			wing.consoleSet(NAME, '05')
+			await elapse(10)
+			expect(changes).toEqual([[NAME, '05']])
 		})
 
 		it('reports an engineer’s label that matches a label of ours from a moment ago', async () => {

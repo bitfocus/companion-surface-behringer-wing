@@ -1617,6 +1617,38 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
 	}, 25000)
 
+	it('Compact: a button that turned red before the drop was noticed, and black during it, is dark afterwards', async () => {
+		const initial = { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' }
+		await connect(initial, { model: 'compact', views: ['U'], compactWingPage: false })
+		const button = { bank: views[0].banks[0], column: 1, part: 'bu' as const }
+		const black = { text: 'Go', color: '#000000' }
+		console_.controls.draw(button, black, opts)
+		await elapse(200)
+		wing.silent = true
+		await elapse(1500)
+		console_.controls.draw(button, go, opts)
+		await waitUntilLost()
+		console_.controls.draw(button, black, opts)
+		await startAgain()
+		console_.controls.draw(button, black, opts)
+		await elapse(200)
+		expect(wing.ledLit('/$ctl/user/U1/1/bu')).toBe(false)
+	})
+
+	it('shows COMPANION for a label changed on the WING during the drop, not a label of ours left over from it', async () => {
+		await connect()
+		const button = { bank: views[0].banks[0], column: 1, part: 'bu' as const }
+		console_.controls.draw(button, go, opts)
+		await elapse(200)
+		wing.silent = true
+		await elapse(1500)
+		console_.controls.draw(button, { ...go, text: 'Stop' }, opts)
+		await waitUntilLost()
+		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Mine')
+		await startAgain()
+		expect(wing.shownName('/$ctl/user/1/1/bu')).toBe('COMPANION')
+	})
+
 	it('reads the colour again when a snapshot recall during the drop changed it', async () => {
 		await connect()
 		const layer1 = views[0].banks[0]

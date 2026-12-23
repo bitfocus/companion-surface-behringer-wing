@@ -1,8 +1,10 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import dgram from 'node:dgram'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { WingOscClient } from '../wing/osc-client.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import { ControlInputDecoder, ENCODER_CENTRE } from '../events/decoder.js'
 import { FakeWing } from './fake-wing.js'
+import { passTime, useSocketTime } from './socket-time.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
 	const start = performance.now()
@@ -23,6 +25,7 @@ describe('WingOscClient', () => {
 	})
 
 	afterEach(() => {
+		vi.useRealTimers()
 		client?.stop()
 		wing?.stop()
 		client = undefined
@@ -81,6 +84,54 @@ describe('WingOscClient', () => {
 		const { wing, client } = await connect({ [SEL]: '3' })
 		wing.beforeGetReply = (path) => wing.sendEvent(path, { type: 'i', value: 2 })
 		expect(await client.get(SEL)).toBe('3')
+	})
+
+	it('sends a Set lost in a short drop again, even if the network once delivered a reply twice', async () => {
+		const NAME = '/$ctl/user/1/1/bu/name'
+		useSocketTime()
+		wing = new FakeWing('ngc-full')
+		await wing.start()
+		client = new WingOscClient({ host: '127.0.0.1', port: wing.port })
+		client.start()
+		await passTime(500)
+		wing.identifyReplies = 2
+		await passTime(1000)
+		wing.identifyReplies = 1
+		wing.deaf = true
+		client.set(NAME, 'Go')
+		await passTime(1000)
+		wing.deaf = false
+		await passTime(3000)
+		expect(wing.setsTo(NAME)).toEqual(['Go'])
+	})
+
+	it('does not count a computer clock set forward as a lost console', async () => {
+		useSocketTime()
+		wing = new FakeWing('ngc-full')
+		await wing.start()
+		client = new WingOscClient({ host: '127.0.0.1', port: wing.port })
+		let lost = false
+		client.on('lost', () => (lost = true))
+		client.start()
+		await passTime(1500)
+		expect(client.isConnected).toBe(true)
+		vi.setSystemTime(Date.now() + 3600_000)
+		await passTime(2000)
+		expect(lost).toBe(false)
+		wing.deaf = true
+		await passTime(12000)
+		expect(lost).toBe(true)
+	})
+
+	it('does not throw when a send fails after stop', async () => {
+		const send = vi.spyOn(dgram.Socket.prototype, 'send').mockReturnValue(undefined)
+		client = new WingOscClient({ host: '127.0.0.1' })
+		client.start()
+		await waitFor(() => send.mock.calls.length > 0)
+		const sent = send.mock.calls[0].at(-1) as unknown as (error: Error) => void
+		send.mockRestore()
+		client.stop()
+		expect(() => sent(new Error('getaddrinfo ENOTFOUND'))).not.toThrow()
 	})
 
 	it('reconnects when a different console answers at the same address', async () => {
