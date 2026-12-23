@@ -2293,3 +2293,19 @@ describe('WingSurface during the start scan', () => {
 		expect([host.wing.values.get('/$ctl/user/sel'), host.page]).toEqual(['2', 32])
 	})
 })
+
+describe('WingSurface: a button held while its connection stops', () => {
+	it.each(['a Save that restarts', 'disabling'])('is released in Companion: %s', async (how) => {
+		const host = compactHost()
+		await host.start()
+		await elapse(2000)
+		host.wing.press('/$ctl/user/U1/1/bu')
+		await elapse(100)
+		if (how === 'disabling') await during(host.remote.stopConnections(['c']))
+		else await host.save({ midiChannel: 5 })
+		await elapse(1000)
+		host.wing.release('/$ctl/user/U1/1/bu')
+		await elapse(3000)
+		expect(host.keys).toEqual(['down b1@21', 'up b1@21'])
+	})
+})

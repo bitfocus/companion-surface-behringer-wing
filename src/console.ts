@@ -142,6 +142,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		if (this.#stopped) return
 		this.#stopped = true
 		this.#clearTimers()
+		this.#releaseHeld()
 		// Close the surface now: Companion may open the next connection's surface before this one finishes
 		if (this.#link.isReachable) this.emit('lost')
 		this.#stopListening()
