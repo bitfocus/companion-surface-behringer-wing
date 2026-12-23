@@ -99,7 +99,7 @@ export const DEFAULT_LAYERS = '1'
 const IS_COMPACT = `$(options:model) == 'compact'`
 const IS_NOT_COMPACT = `$(options:model) != 'compact'`
 const IS_ADVANCED = `$(options:showAdvanced)`
-const HAS_NO_SETS = `trim($(options:sets)) == ''`
+const HAS_NO_SETS = `trim($(options:sets) ?? '') == ''`
 
 export const CONNECTION_CONFIG_FIELDS: SomeCompanionInputField[] = [
 	{
@@ -400,14 +400,20 @@ export function parseSetList(text: string): { sets: PageSet[]; ignored: IgnoredS
 		const n = Number(digits)
 		return n >= 1 && n <= PAGE_COUNT ? n : null
 	}
+	// More likely a missing comma, or another separator, as in `11-15; 21-25`
+	const holdsAnotherSet = (name: string) =>
+		/^[\d\s;/|&+\-–—]+$/.test(name) ||
+		[...name.matchAll(/(?<!\d)(\d+)\s*[-–—]\s*(\d+)(?!\d)/g)].some(([, from, to]) => {
+			const [first, last] = [page(from), page(to)]
+			return first !== null && last !== null && first <= last
+		})
 	for (const entry of text.split(',').map((e) => e.trim())) {
 		if (entry === '') continue
 		const match = /^(.*?)\s*(\d+)(?:\s*[-–—]\s*(\d+))?$/.exec(entry)
 		const name = match?.[1].trim() ?? ''
 		const first = match ? page(match[2]) : null
 		const last = match?.[3] === undefined ? first : page(match[3])
-		// A name of only numbers is more likely a missing comma, as in `11-15 21-25`
-		if (!match || /^[\d\s\-–—]+$/.test(name) || first === null || last === null || first > last) {
+		if (!match || holdsAnotherSet(name) || first === null || last === null || first > last) {
 			ignored.push({ set: entry, reason: 'unreadable' })
 			continue
 		}
@@ -466,11 +472,12 @@ function parseNumberText(value: unknown, max: number): { number: number | null; 
 export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	const d = DEFAULT_CONNECTION_CONFIG
 	const int = (v: unknown, fallback: number, min: number, max: number) => {
-		const n = Math.round(Number(v))
+		// Number() reads both as 0, which is a valid Last page
+		const n = v === null || v === '' ? NaN : Math.round(Number(v))
 		return n >= min && n <= max ? n : fallback
 	}
 	const model = WING_MODELS.includes(raw.model as WingModel) ? (raw.model as WingModel) : d.model
-	const setsText = typeof raw.sets === 'string' ? raw.sets : ''
+	const setsText = typeof raw.sets === 'string' || typeof raw.sets === 'number' ? String(raw.sets) : ''
 	const sets = parseSetList(setsText)
 	// Matches HAS_NO_SETS: a page setting that is hidden must not be the one used
 	const pagesShown = setsText.trim() === ''
@@ -563,6 +570,9 @@ export function setupProblems(config: ConnectionConfig): string[] {
 			)
 		}
 		return problems
+	}
+	if (config.views.length === 0 && config.homeLayer !== null && config.ignoredLayers.length === 0) {
+		problems.push('No layer is chosen besides the Home layer, so no layer shows Companion pages.')
 	}
 	const pageless = config.views.filter((_, view) => config.sets.length === 0 && config.startPage + view > PAGE_COUNT)
 	if (pageless.length > 0) {

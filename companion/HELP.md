@@ -96,8 +96,9 @@ layer 4 page 24 and layer 9 page 25.
 - **Short and long sets:** in a set with fewer pages than chosen layers, the extra layers are not taken over:
   they keep the engineer's own custom controls until a set gives them a page. In a set with more pages than
   layers, the extra pages cannot be reached from the WING.
-- A set whose pages are not a page or a range (`abc`, `Opener 25-21`, `Encore`), a set named with numbers only
-  (a missing comma, as in `11-15 21-25`), and a set that overlaps an earlier one, are
+- A set whose pages are not a page or a range (`abc`, `Opener 25-21`, `Encore`), a set whose name is only
+  numbers or holds another page range (a missing comma, as in `11-15 21-25` or `11-15; 21-25`), and a set that
+  overlaps an earlier one, are
   skipped, with a warning (see "When the layers or sets are wrong").
 - A change to **Sets** applies at once, without a reconnect, and starts again from the first set.
 - With **Sets** empty, **First page** is used as before. Any text in **Sets** hides **First page**, even text
@@ -249,7 +250,7 @@ The plugin checks the settings for these problems:
 
 - a set that overlaps another set (the later one is ignored)
 - a set in **Sets** whose pages are not a page 1–99 or a range, such as `abc`, `Opener 25-21` or `95-105`, or
-  whose name is only numbers, such as `11-15 21-25` (it is ignored)
+  whose name is only numbers or holds another page range, such as `11-15; 21-25` (it is ignored)
 - text in **Sets** with no set that can be read (**First page**, and on the WING Compact User mode's **Last
   page**, are used, although they are hidden while **Sets** has text)
 - a **Home layer** that is not a layer 1–16 (there is no Home layer)
@@ -258,6 +259,7 @@ The plugin checks the settings for these problems:
 - on a WING or WING Rack, **Sets** without a **Home layer** (there is no set menu)
 - on a WING Compact, **Sets** with **Page buttons** None (the set menu can only be reached at start)
 - a part of **Layers** that is not a layer 1–16 or a range, such as `17` or `1000` (it is skipped)
+- a **Home layer**, but no other layer chosen (no layer shows Companion pages)
 - layers whose page would be past page 99, such as layers `1-4` with **First page** `98` (they have no page)
 - a page setting stored past page 99, for example by an earlier version of the plugin (page 99 is used)
 

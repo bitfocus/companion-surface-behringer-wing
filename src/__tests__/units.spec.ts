@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ParseExpression, ResolveExpression, type ResolveExpressionOptions } from '@companion-app/expressions'
+import type { OptionsObject } from '@companion-surface/base'
 import { banksForModel, compactViewForMode, parseControlId, parseValPath, viewsForModel } from '../wing/banks.js'
 import { createGrid } from '../grid.js'
 import { compactBankColumn, compactPhysicalPosition, type CompactPhysicalPosition } from '../wing/compact.js'
@@ -1196,6 +1197,23 @@ describe('parseSetList', () => {
 		})
 	})
 
+	it.each(['11-15; 21-25', '11-15 / 21-25', '11; 21-25', 'Opener 11-15 Headliner 21-25'])(
+		'skips an entry that holds two blocks of pages: %s',
+		(entry) => {
+			expect(parseSetList(`${entry}, 31`)).toEqual({
+				sets: [{ first: 31, last: 31 }],
+				ignored: [{ set: entry, reason: 'unreadable' }],
+			})
+		},
+	)
+
+	it.each(['#1', '2.', '1)', 'Act 2', 'Part 1/2', '24-7 Band', 'Tour 2026-27', 'AC/DC'])(
+		'reads %s as a name',
+		(name) => {
+			expect(parseSetList(`${name} 11-15`)).toEqual({ sets: [{ name, first: 11, last: 15 }], ignored: [] })
+		},
+	)
+
 	it('skips a set it cannot read, and a set that overlaps an earlier one, saying why', () => {
 		expect(parseSetList('abc, 25-21, 11-15, 0-3, 14-18, 21-25, 25')).toEqual({
 			sets: [
@@ -1436,6 +1454,15 @@ describe('parseConnectionConfig', () => {
 		])
 	})
 
+	it.each([null, ''])(
+		"reads the Compact's Last page stored as %j as missing, not as 0 (no limit)",
+		(compactUserLastPage) => {
+			const stored = { ...defaultConnectionOptions(), model: 'compact', compactUserLastPage }
+			expect(settingsBlockingSave(stored as OptionsObject)).toEqual(['compactUserLastPage'])
+			expect(parseConnectionConfig(stored as OptionsObject).compactUserPages).toEqual({ first: 11, last: 15 })
+		},
+	)
+
 	it('uses the top page buttons and the 2 wide grid on a Compact by default, and drops a saved 4 × 4', () => {
 		const defaults = parseConnectionConfig({ model: 'compact' })
 		expect(defaults.compactPageButtons).toBe('top')
@@ -1669,6 +1696,13 @@ describe('connection settings as shown', () => {
 		expect(visibleFieldIds({ model: 'full', sets: '  ' })).toContain('startPage')
 		expect(visibleFieldIds({ model: 'compact', sets: ' ' })).toContain('compactUserFirstPage')
 		expect(visibleFieldIds({ model: 'full', sets: '11–15' })).not.toContain('startPage')
+	})
+
+	it.each([null, 11])('shows First page only while it is used, for Sets stored as %s', (sets) => {
+		const stored = { ...defaultConnectionOptions(), model: 'full', startPage: 20, sets }
+		const config = parseConnectionConfig(stored as OptionsObject)
+		expect(visibleInCompanion(stored).includes('startPage')).toBe(pageRangeOf(config, 0)?.first === 20)
+		expect(config.sets).toEqual(sets === null ? [] : [{ first: 11, last: 11 }])
 	})
 
 	it('shows only the everyday fields, in order, until advanced settings are ticked', () => {
@@ -1982,6 +2016,13 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 		expect(full({ layers: '1-4', homeLayer: '4' })).toEqual([
 			'Layer 4 is the Home layer and is also in "Layers", so it is used as the Home layer only.',
 		])
+	})
+
+	it('a Home layer with no other layer', () => {
+		const problem = 'No layer is chosen besides the Home layer, so no layer shows Companion pages.'
+		expect(full({ layers: '', homeLayer: '16' })).toEqual([problem])
+		expect(full({ layers: '16', homeLayer: '16' })).toContain(problem)
+		expect(full({ layers: '1000', homeLayer: '16' })).not.toContain(problem)
 	})
 
 	it('a Home layer that cannot be read', () => {
