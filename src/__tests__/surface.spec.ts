@@ -248,6 +248,27 @@ describe('WingSurface on a simulated full WING, layers 2 and 5 chosen, on pages 
 		expect(shown).toHaveLength(3)
 	}, 15000)
 
+	it('stops writing, defending and restoring the colour as soon as Write button colours is off', async () => {
+		await open(new FakeCompanion(20, pages))
+		await elapse(3000)
+		const col = () => wing.values.get('/$ctl/user/2/1/col')
+		expect(col()).toBe('9')
+		await surface!.updateConfig({ writeColors: false })
+		wing.consoleSet('/$ctl/user/2/1/col', 5)
+		await elapse(500)
+		expect(col()).toBe('5')
+		expect(wing.values.get('/$ctl/user/2/1/bu/name')).toBe('Layer 2')
+
+		await surface!.updateConfig({ writeColors: true })
+		await elapse(100)
+		expect(col()).toBe('9')
+
+		await surface!.updateConfig({ writeColors: false })
+		const written = wing.setsTo('/$ctl/user/2/1/col').length
+		await during(console_.stop())
+		expect(wing.setsTo('/$ctl/user/2/1/col')).toHaveLength(written)
+	})
+
 	it('sends presses and turns of the shown layer to the grid, and ignores other layers', async () => {
 		const companion = new FakeCompanion(20, {
 			20: { 'bd-3': { text: 'Used' }, 'enc-1': { text: 'Used' } },

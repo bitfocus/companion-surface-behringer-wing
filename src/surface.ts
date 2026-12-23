@@ -97,7 +97,10 @@ export class WingSurface implements SurfaceInstance {
 	}
 
 	async updateConfig(config: Record<string, unknown>): Promise<void> {
+		const { writeColors } = this.#config
 		this.#config = parseSurfaceConfig(config)
+		// Companion draws nothing again for a changed setting
+		if (this.#config.writeColors !== writeColors) this.#writeKnown()
 	}
 
 	async ready(): Promise<void> {
