@@ -36,19 +36,24 @@ import { parseModel } from '../src/wing/info.ts'
 import { PALETTE } from '../src/wing/palette.ts'
 import { isControlPath } from './fake-wing-web/controls.ts'
 import { snapshotValues } from './fake-wing-web/snapshot.ts'
+import { orExit, parseModelOption, parsePortOption } from './options.ts'
 
-const { values: flags } = parseArgs({
-	options: {
-		model: { type: 'string', default: 'wing-compact' },
-		host: { type: 'string', default: '127.0.0.1' },
-		port: { type: 'string', default: '2223' },
-		http: { type: 'string', default: '8080' },
-		snapshot: { type: 'string' },
-		serial: { type: 'string' },
-	},
-})
+const { values: flags } = orExit(() =>
+	parseArgs({
+		options: {
+			model: { type: 'string', default: 'wing-compact' },
+			host: { type: 'string', default: '127.0.0.1' },
+			port: { type: 'string', default: '2223' },
+			http: { type: 'string', default: '8080' },
+			snapshot: { type: 'string' },
+			serial: { type: 'string' },
+		},
+	}),
+)
 
-const modelString = flags.model
+const modelString = orExit(() => parseModelOption(flags.model))
+const oscPort = orExit(() => parsePortOption('--port', flags.port))
+const webPort = orExit(() => parsePortOption('--http', flags.http))
 const model = parseModel(modelString)
 const page = fs.readFileSync(new URL('./fake-wing-web/index.html', import.meta.url))
 
@@ -105,7 +110,6 @@ for (const path of Object.keys(initialValues))
 			new Map(Object.entries(initialValues)),
 			path.slice(0, -'/name'.length),
 		)
-if (model === 'compact') initialValues[CSCMODE_PATH] = 'USER'
 if (flags.snapshot) {
 	try {
 		const values = snapshotValues(
@@ -281,7 +285,7 @@ setInterval(() => {
 }, 15000).unref()
 
 try {
-	await wing.start(Number(flags.port), flags.host)
+	await wing.start(oscPort, flags.host)
 	if (!flags.serial) wing.serial = `S${wing.port}`
 } catch (e) {
 	console.error(`Cannot listen for OSC on ${flags.host}:${flags.port}: ${e instanceof Error ? e.message : e}`)
@@ -292,7 +296,7 @@ server.on('error', (e) => {
 	console.error(`Cannot serve HTTP on ${flags.host}:${flags.http}: ${e.message}`)
 	process.exit(1)
 })
-server.listen(Number(flags.http), flags.host, () => {
+server.listen(webPort, flags.host, () => {
 	const address = server.address()
 	const httpPort = typeof address === 'object' && address ? address.port : flags.http
 	console.log(`Fake ${modelString} (OSC ${flags.host}:${wing.port}): http://${flags.host}:${httpPort}/`)

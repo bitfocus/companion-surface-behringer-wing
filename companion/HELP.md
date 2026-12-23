@@ -84,8 +84,8 @@ per set, separated by commas, for example `Opener 11-15, Headliner 21-25, 31-35`
 the last page or range of the set is its pages, and everything before it is its name, so `Part 2 41-45` is named
 `Part 2` and `Encore 50` is a set of one page. A name cannot contain a comma. The name is for you, and for the
 WING Compact, whose page buttons show it (cut to fit the label); a set without a name is shown as `SET 1`,
-`SET 2` and so on, by its place in **Sets**. The chosen layers show the pages of the current set: the n-th
-layer, in number order, shows the set's n-th page. With layers `1-4, 9` and the set `21-25`, layer 1 shows page 21,
+`SET 2` and so on, by its place among the sets that can be read. The chosen layers show the pages of the current
+set: the n-th layer, in number order, shows the set's n-th page. With layers `1-4, 9` and the set `21-25`, layer 1 shows page 21,
 layer 4 page 24 and layer 9 page 25.
 
 - **Entering a set:** when Companion moves the surface to a page of a set (a button that jumps to a page on this
@@ -102,7 +102,8 @@ layer 4 page 24 and layer 9 page 25.
   skipped, with a warning (see "When the layers or sets are wrong").
 - A change to **Sets** applies at once, without a reconnect, and starts again from the first set.
 - With **Sets** empty, **First page** is used as before. Any text in **Sets** hides **First page**, even text
-  that is not a set: then **First page** is still used, with a warning. Clear **Sets** to see it again.
+  that is not a set. Then the layers start on page 1, whatever **First page** was, with a warning. Clear
+  **Sets** to see **First page** again.
 - Companion has pages 1–99. Pages past 99 cannot be used: such a set is skipped, and a layer whose page
   would be past 99 gets no page, with a warning.
 
@@ -119,7 +120,8 @@ page**, without sets).
 - **The set menu:** selecting the Home layer on the WING shows a menu the plugin draws on the layer itself; no
   Companion page is involved. It shows one button per set, the 4 upper buttons first, then the 4 lower ones,
   labelled with the set's name or `SET n`, in light grey. All lights on the menu are off, because the WING
-  has one light per column, which would also light the set above or below. The current set's label is shown
+  has one light per column, which would also light the set above or below. Only while you hold a button down does
+  the WING itself light it. The current set's label is shown
   inverted instead; when the current set changes, its old label goes back to normal. One press enters that set at its first page and selects the first chosen layer.
   Selecting any other layer leaves the menu.
 - Everything else on the Home layer is blank: the spare buttons and the 4 encoders have no label, neutral grey
@@ -233,8 +235,8 @@ On the WING Compact, **Sets** and the set menu apply to the buttons in USER mode
   page button shows the current set's name (`Opener >`) and goes back to it; the left one has no label and does
   nothing. The menu writes its labels and grey even with **Write button colours to the WING** off. Every other
   button except the page buttons is blank on the menu: no label, neutral grey, light off, and a press on it does
-  nothing, so nothing of the WING's own shows through. The menu gives all its buttons back when it is left and when
-  the connection stops. A Companion jump to a page of a set enters that set; a jump to any other page is pulled back
+  nothing, so nothing of the WING's own shows through. Only while you hold it down does the WING itself light it.
+  The menu gives all its buttons back when it is left and when the connection stops. A Companion jump to a page of a set enters that set; a jump to any other page is pulled back
   to the menu. While the menu is shown, Companion is kept on the current set's first page, so a jump to that page is
   no change and does not leave the menu; a jump to any other page of a set does. Without **Start on the WING's own
   buttons**, the connection starts on the menu. The menu has room for 14 sets (16 with **Page buttons** None);
@@ -251,8 +253,8 @@ The plugin checks the settings for these problems:
 - a set that overlaps another set (the later one is ignored)
 - a set in **Sets** whose pages are not a page 1–99 or a range, such as `abc`, `Opener 25-21` or `95-105`, or
   whose name is only numbers or holds another page range, such as `11-15; 21-25` (it is ignored)
-- text in **Sets** with no set that can be read (**First page**, and on the WING Compact User mode's **Last
-  page**, are used, although they are hidden while **Sets** has text)
+- text in **Sets** with no set that can be read (the default pages are used: from page 1 on a WING or WING Rack,
+  pages 11–15 on a WING Compact. Pages you typed before are not used, as they are hidden while **Sets** has text)
 - a **Home layer** that is not a layer 1–16 (there is no Home layer)
 - a **Home layer** that is also in **Layers** (it is used as the Home layer only)
 - more sets than the set menu has buttons for (the extra sets are left off the menu)
@@ -377,7 +379,8 @@ itself, without any setup in Companion:
   around** unticked. Pressing it does nothing. The labels change on every page change, also one made in
   Companion. A button that goes to a page has light grey (WING colour 18).
 - Their LEDs are off. A page button's LED lights only while you hold it down, and goes off when you let go. A
-  button that goes nowhere stays off, even while pressed.
+  button that goes nowhere does the same: the WING itself lights a button while it is held, and the plugin
+  cannot stop that.
 - **Follows the layer selected on the WING** must be ticked in the surface settings (Setup, step 5).
 
 ### Pages are not interchangeable between console types
@@ -431,10 +434,11 @@ fit the other:
   send real MIDI on that channel, so pick a channel nothing listens to.
 - The names of the controls taken over are overwritten with Companion's button text. The colour and LED of their
   columns are overwritten too, unless you turn off **Write button colours to the WING** in the surface settings.
-  While it is off, Companion never writes, defends or restores the colour and LED: it does not write them, does
-  not take back a change to them, and does not write the originals back when a control is given back or the
-  connection closes. The WING keeps whatever it shows, so the engineer can change them freely. Turning the setting
-  off does not undo what Companion wrote before.
+  While it is off, Companion never writes, defends or restores the colour and LED setting of a column: it does
+  not write them, does not take back a change to them, and does not write the originals back when a control is
+  given back or the connection closes. The WING keeps whatever it shows, so the engineer can change them freely.
+  The light of a button taken over is separate: it still follows Companion (see "Each button taken over has its
+  own LED" below). Turning the setting off does not undo what Companion wrote before.
 - These settings are part of the WING show. A snapshot recall can undo them; the surface takes the buttons
   back at once (see below). It also checks every 10 seconds, in case the WING did not report a change.
 - When a control taken over is changed on the WING (by an engineer or a snapshot recall), Companion takes it

@@ -2,73 +2,49 @@
  * An interactive fake WING for trying the surface in Companion by hand, until the emulator in the Wing module
  * repo can simulate presses (docs/emulator-request-cc-buttons.md).
  *
- *   node tools/fake-wing.ts [--model wing-compact|ngc-full|wing-rack] [--host 127.0.0.1] [--port 2223]
+ *   node tools/fake-wing.ts [--model wing-compact|ngc-full|wing-rack] [--host 127.0.0.1] [--port 2223] [--serial S0001]
+ *
+ * Companion names a WING surface after its serial, so two fakes running side by side need different ones: the
+ * default is S + the bound OSC port.
  *
  * For a clickable version with live labels and colours, see tools/fake-wing-web.ts.
  *
- * Commands: press <bank>/<col>[/bu|bd], release …, tap …, turn <layer>/<col> <delta>, get <path>, dump [filter], help, quit
+ * Type "help" for the commands (tools/fake-wing-commands.ts).
  */
 import readline from 'node:readline'
 import { parseArgs } from 'node:util'
 import { fakeInitialValues, FakeWing } from '../src/__tests__/fake-wing.ts'
+import { runCommand } from './fake-wing-commands.ts'
+import { orExit, parseModelOption, parsePortOption } from './options.ts'
 
-const { values: flags } = parseArgs({
-	options: {
-		model: { type: 'string', default: 'wing-compact' },
-		host: { type: 'string', default: '127.0.0.1' },
-		port: { type: 'string', default: '2223' },
-	},
-})
+const { values: flags } = orExit(() =>
+	parseArgs({
+		options: {
+			model: { type: 'string', default: 'wing-compact' },
+			host: { type: 'string', default: '127.0.0.1' },
+			port: { type: 'string', default: '2223' },
+			serial: { type: 'string' },
+		},
+	}),
+)
+const model = orExit(() => parseModelOption(flags.model))
+const port = orExit(() => parsePortOption('--port', flags.port))
 
-const wing = new FakeWing(flags.model, fakeInitialValues(flags.model))
-await wing.start(Number(flags.port), flags.host)
-console.log(`Fake ${flags.model} on ${flags.host}:${wing.port}. Type "help".`)
-
-const controlPath = (spec: string, defaultPart: string) => {
-	const parts = spec.split('/')
-	if (parts.length === 2) parts.push(defaultPart)
-	return `/$ctl/user/${parts.join('/')}`
+const wing = new FakeWing(model, fakeInitialValues(model), flags.serial)
+try {
+	await wing.start(port, flags.host)
+	if (!flags.serial) wing.serial = `S${wing.port}`
+} catch (e) {
+	console.error(`Cannot listen for OSC on ${flags.host}:${port}: ${e instanceof Error ? e.message : e}`)
+	process.exit(1)
 }
+console.log(`Fake ${model} on ${flags.host}:${wing.port}. Type "help".`)
 
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: 'wing> ' })
 rl.prompt()
 rl.on('line', (line) => {
-	const [cmd, arg, extra] = line.trim().split(/\s+/)
-	if (!wing.holder && ['press', 'release', 'tap', 'turn'].includes(cmd))
-		console.log('  (no /*S holder yet: is the surface connected?)')
-	switch (cmd) {
-		case 'press':
-			wing.press(controlPath(arg, 'bu'))
-			break
-		case 'release':
-			wing.release(controlPath(arg, 'bu'))
-			break
-		case 'tap':
-			wing.press(controlPath(arg, 'bu'))
-			setTimeout(() => wing.release(controlPath(arg, 'bu')), 150)
-			break
-		case 'turn': {
-			const path = `${controlPath(arg, 'enc')}/val`
-			const next = Math.max(0, Math.min(127, Number(wing.values.get(path) ?? 64) + Number(extra ?? 1)))
-			wing.consoleSet(path, next)
-			break
-		}
-		case 'get':
-			console.log(`  ${arg} = ${wing.values.get(arg)}`)
-			break
-		case 'dump':
-			for (const [k, v] of wing.values) if (!arg || k.includes(arg)) console.log(`  ${k} = ${v}`)
-			break
-		case 'quit':
-			process.exit(0)
-			break
-		case '':
-		case undefined:
-			break
-		default:
-			console.log(
-				'  press U1/1 | release U1/1 | tap U1/1 | tap 1/2/bd | turn 1/1 +3 | get <path> | dump [filter] | quit',
-			)
-	}
+	if (line.trim() === 'quit') process.exit(0)
+	const output = runCommand(wing, line)
+	if (output !== '') console.log(output)
 	rl.prompt()
 })
