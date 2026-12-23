@@ -118,6 +118,8 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 				// Already closed
 			}
 			this.#udp.removeAllListeners()
+			// A send still under way, such as one that waits for a host name lookup, may yet fail
+			this.#udp.on('error', () => undefined)
 			this.#udp = null
 		}
 		this.#ready = false

@@ -1,4 +1,5 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import dgram from 'node:dgram'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { WingOscClient } from '../wing/osc-client.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import { ControlInputDecoder, ENCODER_CENTRE } from '../events/decoder.js'
@@ -81,6 +82,17 @@ describe('WingOscClient', () => {
 		const { wing, client } = await connect({ [SEL]: '3' })
 		wing.beforeGetReply = (path) => wing.sendEvent(path, { type: 'i', value: 2 })
 		expect(await client.get(SEL)).toBe('3')
+	})
+
+	it('does not throw when a send fails after stop', async () => {
+		const send = vi.spyOn(dgram.Socket.prototype, 'send').mockReturnValue(undefined)
+		client = new WingOscClient({ host: '127.0.0.1' })
+		client.start()
+		await waitFor(() => send.mock.calls.length > 0)
+		const sent = send.mock.calls[0].at(-1) as unknown as (error: Error) => void
+		send.mockRestore()
+		client.stop()
+		expect(() => sent(new Error('getaddrinfo ENOTFOUND'))).not.toThrow()
 	})
 
 	it('reconnects when a different console answers at the same address', async () => {
