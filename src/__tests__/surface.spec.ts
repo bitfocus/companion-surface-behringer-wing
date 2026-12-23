@@ -241,6 +241,12 @@ describe('WingSurface on a simulated full WING, layers 2 and 5 chosen, on pages 
 		expect(wing.values.get('/$ctl/user/5/3/bu/mode')).toBe('MIDICCP')
 	})
 
+	it('corrects a First page stored past page 99 without a reconnect', async () => {
+		const stored = { model: 'full', layers: '2, 5', startPage: 150 }
+		const other = simulatedConsole(wing, parseConnectionConfig(stored)).console_
+		expect(other.updateConfig(parseConnectionConfig({ ...stored, startPage: 20 }))).toBe(true)
+	})
+
 	it('takes over only the page it sees if page changes are not allowed, and warns', async () => {
 		const companion = new FakeCompanion(20, pages, false)
 		await open(companion)
