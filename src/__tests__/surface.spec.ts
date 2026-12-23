@@ -2342,6 +2342,23 @@ describe('WingSurface: settings and buttons of the set menu', () => {
 })
 
 describe('WingSurface locked in Companion', () => {
+	it('goes to the page of a layer selected while locked, also if a step came just before the lock', async () => {
+		const host = fullHost({ layers: '1-3', startPage: 21 }, '1')
+		await host.start()
+		await elapse(3000)
+		host.wing.consoleSet('/$ctl/user/sel', 2)
+		await elapse(300)
+		await host.lock(true)
+		await elapse(200)
+		host.wing.consoleSet('/$ctl/user/sel', 3)
+		await elapse(300)
+		await host.lock(false)
+		await elapse(5000)
+		await tap(host.wing, '3/1')
+		await elapse(100)
+		expect([shownName(host.wing, '3/1'), host.keys]).toEqual(['P23 bu-1', ['down bu-1@23', 'up bu-1@23']])
+	})
+
 	it('shows no PAGE LOCK? on a layer change, and goes to the page of the layer once unlocked', async () => {
 		const host = fullHost({ layers: '1-3', startPage: 21 }, '1')
 		await host.start()

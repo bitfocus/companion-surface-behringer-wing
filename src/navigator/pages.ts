@@ -454,7 +454,12 @@ export class PageFollower {
 	}
 
 	#step(from: number, to: number): void {
-		if (from === to || this.#options.isLocked?.()) return
+		if (from === to) return
+		if (this.#options.isLocked?.()) {
+			// Else the draws after an unlock, of the page an earlier step reached, would count as this one's
+			this.#target = undefined
+			return
+		}
 		if (!this.#settling()) this.#stepFrom = from
 		const [low, high] = this.#settling() ? this.#passing : [from, from]
 		this.#passing = [Math.min(low, from, to), Math.max(high, from, to)]
