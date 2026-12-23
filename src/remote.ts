@@ -47,6 +47,8 @@ export function discoveredConnection(info: WingInfo): DiscoveredRemoteSurfaceInf
 	}
 }
 
+const sameConsole = (a: ConnectionConfig, b: ConnectionConfig) => a.address === b.address && a.oscPort === b.oscPort
+
 function chosenViews(config: ConnectionConfig): string {
 	if (config.model === 'compact') return 'User mode'
 	const home = config.homeLayer === null ? '' : `, Home layer ${config.homeLayer}`
@@ -66,6 +68,7 @@ interface ConnectionStart {
 
 interface StoppingConnection {
 	connectionId: string
+	config: ConnectionConfig
 	done: Promise<void>
 }
 
@@ -123,7 +126,7 @@ export class WingRemoteService
 		}
 		for (const start of starts) {
 			const { connectionId, raw, config } = start
-			await this.#stopped(connectionId)
+			await this.#givenBack(start)
 			if (this.#waitingStarts.get(connectionId) !== start) continue
 			this.#waitingStarts.delete(connectionId)
 			if (!config.address) continue
@@ -154,6 +157,24 @@ export class WingRemoteService
 			})
 			this.#consoles.set(connectionId, { console: wing, config, configKey: JSON.stringify(config) })
 			wing.start()
+		}
+	}
+
+	/**
+	 * A connection to the same console that is on its way out has to go first, whatever its id: its modes would be read
+	 * as the engineer's originals.
+	 */
+	async #givenBack({ connectionId, config }: ConnectionStart): Promise<void> {
+		for (;;) {
+			for (const id of this.#pendingStops.keys()) {
+				const leaving = this.#consoles.get(id)
+				if (leaving && sameConsole(leaving.config, config)) void this.#stop(id)
+			}
+			const inTheWay = [...this.#stopping].filter(
+				(s) => s.connectionId === connectionId || sameConsole(s.config, config),
+			)
+			if (inTheWay.length === 0) return
+			await Promise.all(inTheWay.map(async (s) => s.done))
 		}
 	}
 
@@ -203,6 +224,7 @@ export class WingRemoteService
 			this.#logger.info(`Stopping ${connectionId}`)
 			const stopping: StoppingConnection = {
 				connectionId,
+				config: entry.config,
 				done: entry.console
 					.stop()
 					.catch((e) => this.#logger.error(`Failed to stop ${connectionId}: ${e}`))

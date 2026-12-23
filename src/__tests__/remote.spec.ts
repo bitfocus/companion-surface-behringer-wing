@@ -333,14 +333,18 @@ describe('starting and stopping while a connection restarts', () => {
 	const RESTARTS = { compactGrid: '8x2' }
 
 	let wing: SimulatedWing
+	let otherWing: SimulatedWing
 	let originals: Record<string, string>
 	let remote: WingRemoteService
 	let running: Set<ConnectionConfig>
-	let mostRunning: number
+	let mostOnOneConsole: number
 	let latest: WingConsole | undefined
 	let config: OptionsObject
 
-	const settings = () => Object.fromEntries([...wing.values].filter(([path]) => /\/(mode|name|col|led)$/.test(path)))
+	const compact = () =>
+		new SimulatedWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+	const settings = (of = wing) =>
+		Object.fromEntries([...of.values].filter(([path]) => /\/(mode|name|col|led)$/.test(path)))
 	const start = async (connectionId: string, saved: OptionsObject) =>
 		remote.startConnections([{ connectionId, config: saved }])
 	const save = async (connectionId: string, saved: OptionsObject) =>
@@ -348,24 +352,23 @@ describe('starting and stopping while a connection restarts', () => {
 
 	beforeEach(() => {
 		useSimulatedTime()
-		wing = new SimulatedWing('wing-compact', {
-			...fakeInitialValues('wing-compact'),
-			'/$ctl/cfg/cscmode': 'USER',
-		})
+		wing = compact()
+		otherWing = compact()
 		originals = settings()
 		running = new Set()
-		mostRunning = 0
+		mostOnOneConsole = 0
 		latest = undefined
 		remote = new WingRemoteService({
 			linkTo: (linkConfig) => {
-				const link = new WingLink(new SimulatedAdapter(wing))
+				const link = new WingLink(new SimulatedAdapter(linkConfig.address === '127.0.0.2' ? otherWing : wing))
 				const stop = link.stop.bind(link)
 				link.stop = () => {
 					running.delete(linkConfig)
 					stop()
 				}
 				running.add(linkConfig)
-				mostRunning = Math.max(mostRunning, running.size)
+				const onThisConsole = [...running].filter(({ address }) => address === linkConfig.address)
+				mostOnOneConsole = Math.max(mostOnOneConsole, onThisConsole.length)
 				return link
 			},
 		})
@@ -399,7 +402,7 @@ describe('starting and stopping while a connection restarts', () => {
 		await during(Promise.all(saves))
 		await elapse(500)
 		expect([...running].map((c) => c.midiChannel)).toEqual([6])
-		expect(mostRunning).toBe(1)
+		expect(mostOnOneConsole).toBe(1)
 		await during(remote.stopConnections(['c']))
 		expect(settings()).toEqual(originals)
 	})
@@ -435,9 +438,53 @@ describe('starting and stopping while a connection restarts', () => {
 		await during(Promise.all([stopping, start('c', config)]))
 		await elapse(500)
 		expect(running.size).toBe(1)
-		expect(mostRunning).toBe(1)
+		expect(mostOnOneConsole).toBe(1)
 		await during(remote.stopConnections(['c']))
 		expect(settings()).toEqual(originals)
+	})
+
+	it.each([0, 300, 900, 1100])('keeps the originals of a console removed and added again after %i ms', async (ms) => {
+		await started()
+		const removing = remote.stopConnections(['c'])
+		await elapse(ms)
+		await during(Promise.all([removing, start('added again', config)]))
+		await elapse(500)
+		expect(running.size).toBe(1)
+		expect(mostOnOneConsole).toBe(1)
+		expect(wing.values.get(MODE)).toBe('MIDICCP')
+		await during(remote.stopConnections(['added again']))
+		expect(settings()).toEqual(originals)
+	})
+
+	it.each([[['c', 'new']], [['new', 'c']]])(
+		'keeps the originals when one call moves a connection away and another to its console (%j)',
+		async (ids) => {
+			await started()
+			const configs: Record<string, OptionsObject> = { c: { ...config, address: '127.0.0.2' }, new: config }
+			await during(
+				remote.startConnections(ids.map((connectionId) => ({ connectionId, config: configs[connectionId] }))),
+			)
+			await elapse(500)
+			expect([...running].map((c) => c.address).sort()).toEqual(['127.0.0.1', '127.0.0.2'])
+			expect(mostOnOneConsole).toBe(1)
+			await during(remote.stopConnections(['c', 'new']))
+			expect(settings()).toEqual(originals)
+			expect(settings(otherWing)).toEqual(originals)
+		},
+	)
+
+	it('keeps the originals of two consoles whose connections swap addresses', async () => {
+		const other = { ...config, address: '127.0.0.2' }
+		await started()
+		await start('d', other)
+		await elapse(500)
+		await during(Promise.all([save('c', other), save('d', config)]))
+		await elapse(500)
+		expect(running.size).toBe(2)
+		expect(mostOnOneConsole).toBe(1)
+		await during(remote.stopConnections(['c', 'd']))
+		expect(settings()).toEqual(originals)
+		expect(settings(otherWing)).toEqual(originals)
 	})
 
 	it.each(Array.from({ length: 20 }, (_, seed) => seed))(
@@ -477,7 +524,7 @@ describe('starting and stopping while a connection restarts', () => {
 			await during(Promise.all(calls))
 			await elapse(500)
 			expect([...running].length, orders.join()).toBe(wanted ? 1 : 0)
-			expect(mostRunning, orders.join()).toBeLessThanOrEqual(1)
+			expect(mostOnOneConsole, orders.join()).toBeLessThanOrEqual(1)
 			if (wanted) {
 				const { midiChannel, compactUserPages } = parseConnectionConfig(wanted)
 				expect(latest?.config, orders.join()).toMatchObject({ midiChannel, compactUserPages })
