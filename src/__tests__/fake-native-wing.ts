@@ -20,6 +20,7 @@ export class FakeNativeWing {
 	readonly #held: Array<() => void> = []
 	#server: net.Server | undefined
 	connections = 0
+	requests = 0
 	port = 0
 	holdsReplies = false
 	closesAtOnce = false
@@ -107,6 +108,7 @@ export class FakeNativeWing {
 			if (token.kind === 'root') id = 0
 			else if (token.kind === 'node-hash') id = token.id
 			else if (token.kind === 'definition-request') {
+				this.requests++
 				const definitions = this.#childDefinitions(id)
 				const reply = () => socket.write(encodeFrame(AUDIO_ENGINE_CHANNEL, definitions))
 				if (this.holdsReplies) this.#held.push(reply)
