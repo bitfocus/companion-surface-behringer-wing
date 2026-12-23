@@ -1197,6 +1197,23 @@ describe('parseSetList', () => {
 		})
 	})
 
+	it.each(['11-15; 21-25', '11-15 / 21-25', '11; 21-25', 'Opener 11-15 Headliner 21-25'])(
+		'skips an entry that holds two blocks of pages: %s',
+		(entry) => {
+			expect(parseSetList(`${entry}, 31`)).toEqual({
+				sets: [{ first: 31, last: 31 }],
+				ignored: [{ set: entry, reason: 'unreadable' }],
+			})
+		},
+	)
+
+	it.each(['#1', '2.', '1)', 'Act 2', 'Part 1/2', '24-7 Band', 'Tour 2026-27', 'AC/DC'])(
+		'reads %s as a name',
+		(name) => {
+			expect(parseSetList(`${name} 11-15`)).toEqual({ sets: [{ name, first: 11, last: 15 }], ignored: [] })
+		},
+	)
+
 	it('skips a set it cannot read, and a set that overlaps an earlier one, saying why', () => {
 		expect(parseSetList('abc, 25-21, 11-15, 0-3, 14-18, 21-25, 25')).toEqual({
 			sets: [

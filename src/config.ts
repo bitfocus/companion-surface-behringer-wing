@@ -400,14 +400,20 @@ export function parseSetList(text: string): { sets: PageSet[]; ignored: IgnoredS
 		const n = Number(digits)
 		return n >= 1 && n <= PAGE_COUNT ? n : null
 	}
+	// More likely a missing comma, or another separator, as in `11-15; 21-25`
+	const holdsAnotherSet = (name: string) =>
+		/^[\d\s;/|&+\-–—]+$/.test(name) ||
+		[...name.matchAll(/(?<!\d)(\d+)\s*[-–—]\s*(\d+)(?!\d)/g)].some(([, from, to]) => {
+			const [first, last] = [page(from), page(to)]
+			return first !== null && last !== null && first <= last
+		})
 	for (const entry of text.split(',').map((e) => e.trim())) {
 		if (entry === '') continue
 		const match = /^(.*?)\s*(\d+)(?:\s*[-–—]\s*(\d+))?$/.exec(entry)
 		const name = match?.[1].trim() ?? ''
 		const first = match ? page(match[2]) : null
 		const last = match?.[3] === undefined ? first : page(match[3])
-		// A name of only numbers is more likely a missing comma, as in `11-15 21-25`
-		if (!match || /^[\d\s\-–—]+$/.test(name) || first === null || last === null || first > last) {
+		if (!match || holdsAnotherSet(name) || first === null || last === null || first > last) {
 			ignored.push({ set: entry, reason: 'unreadable' })
 			continue
 		}
