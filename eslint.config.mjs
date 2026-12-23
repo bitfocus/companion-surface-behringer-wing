@@ -7,6 +7,10 @@ const config = await generateEslintConfig({
 export default [
 	...config,
 	{
+		// allowImportingTsExtensions in tsconfig.json turns off the plugin's own .js to .ts mapping
+		settings: { n: { typescriptExtensionMap: [['.ts', '.js']] } },
+	},
+	{
 		files: ['src/**/__tests__/**/*.ts', 'src/**/*.spec.ts'],
 		rules: {
 			'n/no-unpublished-import': 'off',

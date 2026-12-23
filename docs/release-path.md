@@ -76,7 +76,7 @@ The portal and the repo workflow both run `bitfocus/actions/.github/workflows/mo
   portal forces the version up.
 - `yarn run build`, then `yarn companion-surface-build --output=pkg [--prerelease]`.
 - The built manifest uses surface API ≥ **1.2.0** (`@companion-surface/base`) on node ≥ 18.
-- `node pkg/main.js` loads.
+- `node pkg/behringer-wing/main.js` loads.
 
 ### 2.3 What is specific to surfaces
 

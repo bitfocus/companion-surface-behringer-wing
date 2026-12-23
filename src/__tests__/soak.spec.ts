@@ -863,7 +863,7 @@ function pageFits(c: ConnectionConfig, console_: WingConsole, page: number): boo
 	if (index === null) return true
 	const view = console_.views[index]
 	if (c.model === 'compact') {
-		const ranges = [c.compactUserPages, ...c.sets.map((a) => ({ first: a.first, last: a.last as number | null }))]
+		const ranges = [c.compactUserPages, ...c.sets.map((a) => ({ first: a.first, last: a.last }))]
 		return ranges.some((r) => r && page >= r.first && (r.last === null || page <= Math.max(r.first, r.last)))
 	}
 	if (view.id === c.homeLayer) return true
@@ -888,7 +888,7 @@ export async function shrink(s: Scenario, actions: Action[], key: string, budget
 	let chunk = Math.max(1, Math.floor(current.length / 2))
 	while (chunk >= 1 && budget > 0) {
 		let removed = false
-		for (let i = 0; i < current.length && budget > 0; ) {
+		for (let i = 0; i < current.length && budget > 0;) {
 			const candidate = [...current.slice(0, i), ...current.slice(i + chunk)]
 			budget--
 			if (await fails(s, candidate, key)) {
