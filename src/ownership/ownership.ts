@@ -915,7 +915,8 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 	 * Read the column's claimed settings, and take back those changed on the WING: the WING's new values become the
 	 * originals, and Companion's mode, label and colour are written again.
 	 *
-	 * A value read while a newer write of ours was on its way is left alone: that write's own event checks it again.
+	 * A value read while a newer write of ours was on its way is not taken back, but an engineer's is kept as the
+	 * original: our write replaced it.
 	 * One the link found lost is sent again.
 	 */
 	async #checkColumn(bank: Bank, column: number, foundBy: TakeBack['foundBy']): Promise<void> {
@@ -932,14 +933,25 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		const values = readings.map((reading) => reading.value)
 		const now = this.#expected(bank, column)
 		const found = new Map<ColumnSetting, string>()
+		const overwritten: WingEdit = { parts: {} }
+		let isOverwritten = false
 		settings.forEach((setting, i) => {
 			const { value, whose } = readings[i]
 			const want = expected.get(setting)
-			if (value === undefined || want === undefined || now.get(setting) !== want) return
+			if (value === undefined || want === undefined) return
 			if (sameValue(setting, value, want) || whose === 'in-flight') return
+			if (now.get(setting) !== want) {
+				// The LED is left out: an earlier blink of ours reads as not ours
+				if (whose !== 'not-ours' || setting === 'led') return
+				addToEdit(overwritten, setting, value)
+				isOverwritten = true
+				return
+			}
 			if (whose === 'lost') this.#link.resendLatest(`${path}/${setting}`)
 			else found.set(setting, value)
 		})
+		if (gone()) return
+		if (isOverwritten) await claims.takeBack(bank, column, overwritten)
 		if (gone()) return
 		await this.#keepOverwrittenNames(bank, column, settings, values, expected)
 		if (gone()) return

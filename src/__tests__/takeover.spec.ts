@@ -433,6 +433,24 @@ describe('WingConsole: takeover edge cases', () => {
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
 	})
 
+	it('keeps a recalled name and colour that Companion draws over while the check still reads', async () => {
+		await connect()
+		const button = { bank: views[0].banks[0], column: 1, part: 'bu' } as const
+		console_.controls.draw(button, go, opts)
+		await elapse(4000)
+		// The reply for the LED is lost, so the check waits a second for it
+		wing.values.delete('/$ctl/user/1/1/led')
+		wing.recall({ '/$ctl/user/1/1/bu/name': 'Snap', '/$ctl/user/1/1/col': '5' })
+		await elapse(30)
+		console_.controls.draw(button, { text: 'Next', color: '#00ff00' }, opts)
+		wing.values.set('/$ctl/user/1/1/led', '1')
+		await elapse(3000)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Next')
+		await stop(console_)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Snap')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
+	})
+
 	it("an engineer's LED change during a warning is kept: close restores it", async () => {
 		await connect()
 		const layer1 = views[0].banks[0]
