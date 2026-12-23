@@ -2265,3 +2265,20 @@ describe('WingSurface: a Companion page change within 1.5 s of a step of its own
 		expect(host.page).toBe(23)
 	})
 })
+
+describe('WingSurface during the start scan', () => {
+	it('passes no press or turn to Companion, which is on the page of another layer', async () => {
+		const host = fullHost({ layers: '1-8', startPage: 21 }, '1')
+		await host.start()
+		await elapse(700)
+		expect(host.page).toBeGreaterThan(21)
+		expect(shownName(host.wing, '1/1')).toBe('P21 bu-1')
+		await tap(host.wing, '1/1')
+		host.wing.consoleSet('/$ctl/user/1/1/enc/val', 66)
+		await elapse(5000)
+		expect(host.keys).toEqual([])
+		await tap(host.wing, '1/1')
+		await elapse(100)
+		expect(host.keys).toEqual(['down bu-1@21', 'up bu-1@21'])
+	})
+})

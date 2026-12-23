@@ -406,7 +406,8 @@ fit the other:
     recorded settings back at once, even with **Restore when closed** off. The next takeover records the
     settings again, so the engineer's latest version is what comes back.
   - When the surface starts, it goes through every chosen layer's page once, so Companion draws them all, and
-    takes over their used controls. A layer does not have to be shown on the WING first.
+    takes over their used controls. A layer does not have to be shown on the WING first. Until it is done, presses
+    and turns on the WING do nothing in Companion.
 
   Companion tells the plugin only the text and colour of a button, not whether it has actions. So:
   - A button with actions but blank text and a black colour counts as empty. The WING control is not taken

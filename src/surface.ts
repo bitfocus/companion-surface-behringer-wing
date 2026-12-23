@@ -284,6 +284,8 @@ export class WingSurface implements SurfaceInstance {
 			return
 		}
 		if (this.#navigator.isOnMenu(index)) return
+		// Companion is on another layer's page, and would run that page's button
+		if (this.#navigator.scanning) return
 		const id = this.#grid.idFor(control)
 		if (!id) return
 		switch (input.type) {

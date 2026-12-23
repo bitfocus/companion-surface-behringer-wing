@@ -256,6 +256,10 @@ export class PageFollower {
 		return this.#warned && !this.#scan ? this.#reportedPage : this.targetPage
 	}
 
+	get scanning(): boolean {
+		return this.#scan !== undefined
+	}
+
 	/** Since `onStuck`, until the surface reaches its target page */
 	get stuck(): boolean {
 		return this.#warned

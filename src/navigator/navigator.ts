@@ -208,6 +208,10 @@ export class Navigator {
 		return this.#pages?.pageToShow
 	}
 
+	get scanning(): boolean {
+		return this.#pages?.scanning ?? false
+	}
+
 	get stuck(): boolean {
 		return this.#pages?.stuck ?? false
 	}
