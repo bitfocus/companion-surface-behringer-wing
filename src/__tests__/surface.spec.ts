@@ -220,6 +220,27 @@ describe('WingSurface on a simulated full WING, layers 2 and 5 chosen, on pages 
 		expect(modeSets()).toBe(before)
 	})
 
+	it("still takes over every layer's used controls after a Save during the scan", async () => {
+		await open(new FakeCompanion(5, pages))
+		await elapse(100)
+		expect(console_.updateConfig({ ...console_.config, restoreOnClose: false })).toBe(true)
+		await elapse(1000)
+		expect(wing.values.get('/$ctl/user/2/1/bu/mode')).toBe('MIDICCP')
+		expect(wing.values.get('/$ctl/user/5/3/bu/mode')).toBe('MIDICCP')
+	})
+
+	it('takes over by the new pages after a Save during the scan that changes First page', async () => {
+		const companion = new FakeCompanion(5, { ...pages, 30: pages[20], 31: pages[21] })
+		await open(companion)
+		await elapse(100)
+		expect(console_.updateConfig({ ...console_.config, startPage: 30 })).toBe(true)
+		await elapse(1500)
+		expect(companion.pagesDrawn.filter((page) => page >= 30)).toEqual([30, 31, 30])
+		expect(companion.page).toBe(30)
+		expect(wing.values.get('/$ctl/user/2/1/bu/mode')).toBe('MIDICCP')
+		expect(wing.values.get('/$ctl/user/5/3/bu/mode')).toBe('MIDICCP')
+	})
+
 	it('takes over only the page it sees if page changes are not allowed, and warns', async () => {
 		const companion = new FakeCompanion(20, pages, false)
 		await open(companion)
