@@ -10,7 +10,7 @@ import type { WingConsole } from './console.js'
 import type { PartDisplay } from './wing/display.js'
 import type { View } from './wing/banks.js'
 import type { ControlInput } from './events/decoder.js'
-import type { PluginControl, Route } from './ownership/ownership.js'
+import type { Control, PluginControl, Route } from './ownership/ownership.js'
 import type { SurfaceGrid } from './grid.js'
 import type { Navigator, NavigatorPort } from './navigator/navigator.js'
 import { DEFAULT_SURFACE_CONFIG, parseSurfaceConfig, type SurfaceConfig } from './config.js'
@@ -221,7 +221,7 @@ export class WingSurface implements SurfaceInstance {
 
 	/**
 	 * After the start scan: claim the used controls of the views that are not shown, from their pages' draws,
-	 * without writing labels or colours. Switching to them then needs no claim.
+	 * without writing labels or colours for the first time. Switching to them then needs no claim.
 	 */
 	#claimUnshown(): void {
 		this.#console.views.forEach((view, index) => {
@@ -229,7 +229,8 @@ export class WingSurface implements SurfaceInstance {
 			const page = this.#navigator.firstPageOf(index)
 			if (page === undefined) return
 			for (const [controlId, display] of this.#drawn.get(page) ?? []) {
-				this.#drawOn(view, controlId, display, { names: false, colors: false })
+				const control = this.#controlOf(view, controlId)
+				if (control) this.#console.controls.drawUnshown(control, display)
 			}
 		})
 	}
@@ -237,20 +238,15 @@ export class WingSurface implements SurfaceInstance {
 	#write(controlId: string, display: PartDisplay): void {
 		const index = this.#console.activeView
 		if (this.#navigator.isOnMenu(index)) return
-		const view = index === null ? undefined : this.#console.views[index]
-		this.#drawOn(view, controlId, display, { names: true, colors: this.#config.writeColors })
+		const control = this.#controlOf(index === null ? undefined : this.#console.views[index], controlId)
+		if (control) this.#console.controls.draw(control, display, { names: true, colors: this.#config.writeColors })
 	}
 
-	#drawOn(
-		view: View | undefined,
-		controlId: string,
-		display: PartDisplay,
-		options: { names: boolean; colors: boolean },
-	): void {
+	#controlOf(view: View | undefined, controlId: string): Control | undefined {
 		const control = this.#grid.resolve(controlId)
 		const bank = control && view?.banks[control.bankIndex]
-		if (!control || !bank || !bank.parts.includes(control.part)) return
-		this.#console.controls.draw({ bank, column: control.column, part: control.part }, display, options)
+		if (!control || !bank || !bank.parts.includes(control.part)) return undefined
+		return { bank, column: control.column, part: control.part }
 	}
 
 	#onInput(input: ControlInput, to: Exclude<Route, 'nowhere'>): void {

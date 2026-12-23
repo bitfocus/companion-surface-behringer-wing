@@ -1,6 +1,7 @@
 import { createModuleLogger } from '@companion-surface/base'
 import { columnPath, COLUMN_COUNT, partPath, type Bank, type ControlPart } from '../wing/banks.js'
 import { BUTTON_UNLIT_VALUE, ENCODER_CENTRE } from '../events/decoder.js'
+import { isColumnWide, parsePartSetting, type ColumnSetting } from '../wing/column.js'
 import type { WingLink } from '../wing/link.js'
 import type { DrawOptions } from './ownership.js'
 
@@ -79,6 +80,8 @@ export class ControlClaims {
 	/** Kept across reconnects, so a reconnect never records our own mode as the original. */
 	readonly #originalParts = new Map<string, OriginalPart>()
 	readonly #originalColumns = new Map<string, OriginalColumn>()
+	/** The originals last written back, by control, in case the console never got them */
+	readonly #givenBack = new Map<string, { part: OriginalPart; column?: OriginalColumn }>()
 	/** Logged once until a claim of it succeeds */
 	readonly #unreadable = new Set<string>()
 
@@ -211,6 +214,12 @@ export class ControlClaims {
 		return changed
 	}
 
+	originalOf(bank: Bank, column: number, setting: ColumnSetting): string | undefined {
+		if (isColumnWide(setting)) return this.#originalColumns.get(columnPath(bank, column))?.[setting]
+		const { part, key } = parsePartSetting(setting)
+		return this.#originalParts.get(partPath(bank, column, part))?.[key]
+	}
+
 	async keepOriginalName(control: ClaimedControl, name: string): Promise<void> {
 		await this.#enqueue(control, async () => {
 			const original = this.#originalParts.get(control.path)
@@ -238,11 +247,9 @@ export class ControlClaims {
 		const column = columnPath(control.bank, control.column)
 		const firstOfColumn = !this.isColumnTaken(control.bank, control.column)
 		const stored = this.#originalColumns.get(column)
-		// Taken again after a reconnect: reads that went unanswered in the drop are read now, before ours are sent again
-		const incomplete = this.#taken.has(control.path) && (stored?.col === undefined || stored.led === undefined)
 		const [read] = await Promise.all([
 			this.#readOriginalPart(control),
-			firstOfColumn || !stored || incomplete ? this.#readOriginalColumn(column) : undefined,
+			firstOfColumn || !stored ? this.#readOriginalColumn(column) : undefined,
 		])
 		if (!read) {
 			this.#wanted.delete(control.path)
@@ -254,9 +261,29 @@ export class ControlClaims {
 			return
 		}
 		this.#unreadable.delete(control.path)
+		if (!this.#taken.has(control.path)) this.#keepUndelivered(control, firstOfColumn)
 		this.#taken.add(control.path)
 		this.#applyMode(control)
 		logger.debug(`Took over ${control.path}`)
+	}
+
+	/**
+	 * A give-back lost in a short drop is sent again only once the drop is noticed. A claim before that reads our own
+	 * settings; our channel and CC tell them from the engineer's own MIDI control.
+	 */
+	#keepUndelivered(control: ClaimedControl, firstOfColumn: boolean): void {
+		const givenBack = this.#givenBack.get(control.path)
+		this.#givenBack.delete(control.path)
+		const read = this.#originalParts.get(control.path)
+		const isOurs =
+			read?.mode === modeFor(control.part) &&
+			read.midi?.ch === String(this.#midiChannel) &&
+			read.midi.cc === String(control.cc)
+		if (!givenBack || !isOurs) return
+		this.#originalParts.set(control.path, givenBack.part)
+		if (firstOfColumn && givenBack.column) {
+			this.#originalColumns.set(columnPath(control.bank, control.column), givenBack.column)
+		}
 	}
 
 	#giveBack(control: ClaimedControl): void {
@@ -272,12 +299,14 @@ export class ControlClaims {
 				}
 			}
 			if (writes.names && original.name !== undefined) this.#link.write(`${control.path}/name`, original.name)
+			this.#givenBack.set(control.path, { part: original })
 		}
 		if (this.isColumnTaken(control.bank, control.column)) return
 
 		const column = columnPath(control.bank, control.column)
 		const originalColumn = this.#originalColumns.get(column)
 		this.#originalColumns.delete(column)
+		if (original) this.#givenBack.set(control.path, { part: original, column: originalColumn })
 		if (writes.colors && originalColumn?.led !== undefined) this.#link.write(`${column}/led`, originalColumn.led)
 		if (writes.colors && originalColumn?.col !== undefined) this.#link.write(`${column}/col`, originalColumn.col)
 		logger.debug(`Gave back ${control.path}`)
@@ -289,10 +318,11 @@ export class ControlClaims {
 			this.#readOriginal(`${control.path}/mode`),
 			this.#readOriginal(`${control.path}/name`),
 		])
-		const recorded = this.#originalParts.has(control.path)
-		if (mode === undefined) return recorded
+		const recorded = this.#originalParts.get(control.path)
+		if (mode === undefined) return recorded !== undefined
 		if (mode === modeFor(control.part) && recorded) return true
-		const original: OriginalPart = { mode, ...definedOnly({ name }) }
+		// Claimed again after a drop, the name may be our label: `ControlOwnership` checks whose it is
+		const original: OriginalPart = { mode, ...definedOnly({ name: recorded ? recorded.name : name }) }
 		if (MIDI_MODES.has(mode)) original.midi = await this.#readMidi(control)
 		this.#originalParts.set(control.path, original)
 		return true

@@ -181,6 +181,19 @@ describe('WingSurface on a simulated full WING, layers 2 and 5 chosen, on pages 
 		expect(wing.setsTo('/$ctl/user/2/1/bu/name')).toEqual(['Layer 2'])
 	})
 
+	it('restores a layer left during the scan when the connection closes', async () => {
+		await open(new FakeCompanion(20, pages))
+		await elapse(100)
+		expect(wing.values.get('/$ctl/user/2/1/bu/name')).toBe('Layer 2')
+		wing.consoleSet('/$ctl/user/sel', 5)
+		await elapse(3000)
+		expect(wing.values.get('/$ctl/user/5/3/bu/name')).toBe('Later')
+		await during(console_.stop())
+		expect(wing.values.get('/$ctl/user/2/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/2/1/bu/name')).toBe('Orig 1')
+		expect(wing.values.get('/$ctl/user/2/1/col')).toBe('3')
+	})
+
 	it("takes over every layer's used controls during the scan, but writes only the shown layer's labels", async () => {
 		const companion = new FakeCompanion(5, pages)
 		await open(companion)
