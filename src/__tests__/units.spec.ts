@@ -1984,6 +1984,13 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 		])
 	})
 
+	it('a Home layer with no other layer', () => {
+		const problem = 'No layer is chosen besides the Home layer, so no layer shows Companion pages.'
+		expect(full({ layers: '', homeLayer: '16' })).toEqual([problem])
+		expect(full({ layers: '16', homeLayer: '16' })).toContain(problem)
+		expect(full({ layers: '1000', homeLayer: '16' })).not.toContain(problem)
+	})
+
 	it('a Home layer that cannot be read', () => {
 		expect(full({ homeLayer: '17' })).toEqual(['"17" in "Home layer" is not a layer 1–16, so there is no Home layer.'])
 		expect(full({ homeLayer: 'abc' })).not.toEqual([])

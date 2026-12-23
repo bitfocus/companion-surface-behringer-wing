@@ -2095,6 +2095,16 @@ describe('WingSurface on a simulated full WING, layers 1-3 with sets 21-23 and H
 		expect(companion.page).toBe(21)
 	}, 10000)
 
+	it('with neither another layer nor a set, shows SETUP? on column 1 for 6 s and then what was there', async () => {
+		await start('8', { layers: '', sets: '' })
+		await elapse(200)
+		expect(value('8/1/bu/name')).toBe('SETUP?')
+		expect(value('8/1/col')).toBe('9')
+		await elapse(6200)
+		expect(value('8/1/bu/name')).toBe(fakeInitialValues('ngc-full')['/$ctl/user/8/1/bu/name'])
+		expect(value('8/1/bu/mode')).toBe(fakeInitialValues('ngc-full')['/$ctl/user/8/1/bu/mode'])
+	}, 10000)
+
 	it('on another layer at start, Companion pages never reach the Home layer, which keeps the menu', async () => {
 		await start('2')
 		await elapse(280)

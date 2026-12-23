@@ -564,6 +564,9 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		}
 		return problems
 	}
+	if (config.views.length === 0 && config.homeLayer !== null && config.ignoredLayers.length === 0) {
+		problems.push('No layer is chosen besides the Home layer, so no layer shows Companion pages.')
+	}
 	const pageless = config.views.filter((_, view) => config.sets.length === 0 && config.startPage + view > PAGE_COUNT)
 	if (pageless.length > 0) {
 		problems.push(
