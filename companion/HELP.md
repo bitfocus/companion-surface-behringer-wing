@@ -120,7 +120,8 @@ page**, without sets).
 - **The set menu:** selecting the Home layer on the WING shows a menu the plugin draws on the layer itself; no
   Companion page is involved. It shows one button per set, the 4 upper buttons first, then the 4 lower ones,
   labelled with the set's name or `SET n`, in light grey. All lights on the menu are off, because the WING
-  has one light per column, which would also light the set above or below. The current set's label is shown
+  has one light per column, which would also light the set above or below. Only while you hold a button down does
+  the WING itself light it. The current set's label is shown
   inverted instead; when the current set changes, its old label goes back to normal. One press enters that set at its first page and selects the first chosen layer.
   Selecting any other layer leaves the menu.
 - Everything else on the Home layer is blank: the spare buttons and the 4 encoders have no label, neutral grey
@@ -234,8 +235,8 @@ On the WING Compact, **Sets** and the set menu apply to the buttons in USER mode
   page button shows the current set's name (`Opener >`) and goes back to it; the left one has no label and does
   nothing. The menu writes its labels and grey even with **Write button colours to the WING** off. Every other
   button except the page buttons is blank on the menu: no label, neutral grey, light off, and a press on it does
-  nothing, so nothing of the WING's own shows through. The menu gives all its buttons back when it is left and when
-  the connection stops. A Companion jump to a page of a set enters that set; a jump to any other page is pulled back
+  nothing, so nothing of the WING's own shows through. Only while you hold it down does the WING itself light it.
+  The menu gives all its buttons back when it is left and when the connection stops. A Companion jump to a page of a set enters that set; a jump to any other page is pulled back
   to the menu. While the menu is shown, Companion is kept on the current set's first page, so a jump to that page is
   no change and does not leave the menu; a jump to any other page of a set does. Without **Start on the WING's own
   buttons**, the connection starts on the menu. The menu has room for 14 sets (16 with **Page buttons** None);
@@ -378,7 +379,8 @@ itself, without any setup in Companion:
   around** unticked. Pressing it does nothing. The labels change on every page change, also one made in
   Companion. A button that goes to a page has light grey (WING colour 18).
 - Their LEDs are off. A page button's LED lights only while you hold it down, and goes off when you let go. A
-  button that goes nowhere stays off, even while pressed.
+  button that goes nowhere does the same: the WING itself lights a button while it is held, and the plugin
+  cannot stop that.
 - **Follows the layer selected on the WING** must be ticked in the surface settings (Setup, step 5).
 
 ### Pages are not interchangeable between console types
