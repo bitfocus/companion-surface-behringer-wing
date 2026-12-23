@@ -2214,6 +2214,20 @@ describe('WingSurface on a simulated full WING, layers 1-3 with sets 21-23 and H
 })
 
 describe('WingSurface: a Companion page change within 1.5 s of a step of its own', () => {
+	it('shows the page it is on, without PAGE LOCK?, if a page button is pressed right after that change', async () => {
+		const host = compactHost()
+		await host.start()
+		await elapse(2000)
+		await tap(host.wing, 'U4/4')
+		await elapse(200)
+		host.goTo(21)
+		await elapse(100)
+		await tap(host.wing, 'U4/4')
+		await elapse(3000)
+		expect(warnedPageLock(host.wing)).toBe(false)
+		expect(shownName(host.wing, 'U1/1')).toBe(`P${host.page} b1`)
+	})
+
 	it('on a Compact, shows the page Companion went back to', async () => {
 		const host = compactHost()
 		await host.start()

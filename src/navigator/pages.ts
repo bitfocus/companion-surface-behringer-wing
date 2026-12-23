@@ -184,6 +184,8 @@ export class PageFollower {
 	#stepFrom: number | undefined
 	#steppedAt = -Infinity
 	#landed = false
+	/** Companion may have left the page the steps were counted from, as a late draw was still being checked */
+	#countedFromLeftPage = false
 	#warned = false
 	#cancelLandCheck: (() => void) | undefined
 	#cancelLateDrawCheck: (() => void) | undefined
@@ -482,6 +484,8 @@ export class PageFollower {
 			return
 		}
 		if (!this.#settling()) this.#stepFrom = from
+		this.#countedFromLeftPage =
+			this.#cancelLateDrawCheck !== undefined || (this.#settling() && this.#countedFromLeftPage)
 		const [low, high] = this.#settling() ? this.#passing : [from, from]
 		this.#passing = [Math.min(low, from, to), Math.max(high, from, to)]
 		const steps = to - from
@@ -498,6 +502,11 @@ export class PageFollower {
 			if (this.#options.isLocked?.()) return
 			if (this.#warned) {
 				if (this.#reportedPage !== this.#stepFrom) this.#options.onFollowed?.()
+				return
+			}
+			if (this.#countedFromLeftPage && this.#reportedPage !== undefined) {
+				this.#followCompanion(this.#reportedPage, true)
+				this.#options.onFollowed?.()
 				return
 			}
 			this.#warned = true
