@@ -4,6 +4,7 @@ import { WingOscClient } from '../wing/osc-client.js'
 import { OscSubscriptionSource } from '../events/osc-subscription.js'
 import { ControlInputDecoder, ENCODER_CENTRE } from '../events/decoder.js'
 import { FakeWing } from './fake-wing.js'
+import { passTime, useSocketTime } from './socket-time.js'
 
 async function waitFor(check: () => boolean, timeout = 3000): Promise<void> {
 	const start = performance.now()
@@ -24,6 +25,7 @@ describe('WingOscClient', () => {
 	})
 
 	afterEach(() => {
+		vi.useRealTimers()
 		client?.stop()
 		wing?.stop()
 		client = undefined
@@ -82,6 +84,25 @@ describe('WingOscClient', () => {
 		const { wing, client } = await connect({ [SEL]: '3' })
 		wing.beforeGetReply = (path) => wing.sendEvent(path, { type: 'i', value: 2 })
 		expect(await client.get(SEL)).toBe('3')
+	})
+
+	it('sends a Set lost in a short drop again, even if the network once delivered a reply twice', async () => {
+		const NAME = '/$ctl/user/1/1/bu/name'
+		useSocketTime()
+		wing = new FakeWing('ngc-full')
+		await wing.start()
+		client = new WingOscClient({ host: '127.0.0.1', port: wing.port })
+		client.start()
+		await passTime(500)
+		wing.identifyReplies = 2
+		await passTime(1000)
+		wing.identifyReplies = 1
+		wing.deaf = true
+		client.set(NAME, 'Go')
+		await passTime(1000)
+		wing.deaf = false
+		await passTime(3000)
+		expect(wing.setsTo(NAME)).toEqual(['Go'])
 	})
 
 	it('does not throw when a send fails after stop', async () => {

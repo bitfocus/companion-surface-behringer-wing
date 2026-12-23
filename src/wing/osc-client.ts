@@ -280,7 +280,7 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 			(msg.address === '/*' && typeof args[0]?.value === 'string' && args[0].value.startsWith('WING,'))
 		) {
 			const reply = args[0]?.type === 's' ? parseInfoReply(args[0].value, this.host) : null
-			this.#identifyReplies++
+			this.#identifyReplies = Math.min(this.#identifyReplies + 1, this.#identifiesSent)
 			this.#repliedSinceTick = true
 			if (reply && this.#info && (reply.serial !== this.#info.serial || reply.modelString !== this.#info.modelString)) {
 				this.#logger.info(`A different console answers: ${reply.modelString} ${reply.serial}`)

@@ -17,6 +17,9 @@ export class FakeWing {
 	port = 0
 	onChange: ((path: string, value: string, source: 'remote' | 'console') => void) | null = null
 	onSubscribe: ((holder: { address: string; port: number }) => void) | null = null
+	/** How often each `/?` reply arrives, as a network may deliver a packet twice */
+	identifyReplies = 1
+	deaf = false
 	/** Runs before the Get reply is sent, so a test can make a change overtake it. */
 	beforeGetReply: ((path: string) => void) | null = null
 
@@ -33,6 +36,7 @@ export class FakeWing {
 		const socket = dgram.createSocket('udp4')
 		this.#socket = socket
 		socket.on('message', (data, rinfo) => {
+			if (this.deaf) return
 			let msg: osc.OscMessage
 			try {
 				msg = osc.readPacket(data, { metadata: true }) as osc.OscMessage
@@ -123,10 +127,8 @@ export class FakeWing {
 	#handle(address: string, args: osc.MetaArgument[], from: dgram.RemoteInfo): void {
 		const sender = { address: from.address, port: from.port }
 		if (address === '/?') {
-			this.#send(
-				{ address: '/*', args: [{ type: 's', value: `WING,127.0.0.1,FAKE,${this.model},${this.serial},3.1.1` }] },
-				sender,
-			)
+			const value = `WING,127.0.0.1,FAKE,${this.model},${this.serial},3.1.1`
+			for (let i = 0; i < this.identifyReplies; i++) this.#send({ address: '/*', args: [{ type: 's', value }] }, sender)
 			return
 		}
 		if (address === '/*S') {
