@@ -47,7 +47,7 @@ export interface PageFollowerOptions {
 	rangeOf: (view: number) => PageRange | undefined
 	/** One step, as `SurfaceContext.changePage` */
 	changePage: (forward: boolean) => void
-	/** The pages to visit once at start, in order, so Companion draws each of them. Read once, at the first draw. */
+	/** The pages to visit once at start, in order, so Companion draws each of them. Read at the first draw and on `realign`. */
 	scanPages?: () => number[]
 	/** Called once if a step did not land, which means page changes are not allowed for the surface */
 	onStuck: () => void
@@ -320,10 +320,18 @@ export class PageFollower {
 		if (view === this.#view) this.#align()
 	}
 
-	/** A scan still going is given up. */
+	/** A scan still going goes on, or starts over if its pages changed. */
 	realign(): void {
-		if (this.#scan) this.#endScan(this.#scan)
-		this.#align()
+		const scan = this.#scan
+		if (!scan) {
+			this.#align()
+			return
+		}
+		const pages = this.#options.scanPages?.() ?? []
+		if (pages.join() === scan.pages.join()) return
+		this.#endScan(scan)
+		this.#scan = { ...scan, pages, index: 0, currentPage: scan.pages[scan.index], landedAt: undefined }
+		this.#scanStep(this.#scan)
 	}
 
 	onViewChanged(view: number | null): void {

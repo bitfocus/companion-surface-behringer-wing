@@ -220,6 +220,33 @@ describe('WingSurface on a simulated full WING, layers 2 and 5 chosen, on pages 
 		expect(modeSets()).toBe(before)
 	})
 
+	it("still takes over every layer's used controls after a Save during the scan", async () => {
+		await open(new FakeCompanion(5, pages))
+		await elapse(100)
+		expect(console_.updateConfig({ ...console_.config, restoreOnClose: false })).toBe(true)
+		await elapse(1000)
+		expect(wing.values.get('/$ctl/user/2/1/bu/mode')).toBe('MIDICCP')
+		expect(wing.values.get('/$ctl/user/5/3/bu/mode')).toBe('MIDICCP')
+	})
+
+	it('takes over by the new pages after a Save during the scan that changes First page', async () => {
+		const companion = new FakeCompanion(5, { ...pages, 30: pages[20], 31: pages[21] })
+		await open(companion)
+		await elapse(100)
+		expect(console_.updateConfig({ ...console_.config, startPage: 30 })).toBe(true)
+		await elapse(1500)
+		expect(companion.pagesDrawn.filter((page) => page >= 30)).toEqual([30, 31, 30])
+		expect(companion.page).toBe(30)
+		expect(wing.values.get('/$ctl/user/2/1/bu/mode')).toBe('MIDICCP')
+		expect(wing.values.get('/$ctl/user/5/3/bu/mode')).toBe('MIDICCP')
+	})
+
+	it('corrects a First page stored past page 99 without a reconnect', async () => {
+		const stored = { model: 'full', layers: '2, 5', startPage: 150 }
+		const other = simulatedConsole(wing, parseConnectionConfig(stored)).console_
+		expect(other.updateConfig(parseConnectionConfig({ ...stored, startPage: 20 }))).toBe(true)
+	})
+
 	it('takes over only the page it sees if page changes are not allowed, and warns', async () => {
 		const companion = new FakeCompanion(20, pages, false)
 		await open(companion)
@@ -247,6 +274,27 @@ describe('WingSurface on a simulated full WING, layers 2 and 5 chosen, on pages 
 		)
 		expect(shown).toHaveLength(3)
 	}, 15000)
+
+	it('stops writing, defending and restoring the colour as soon as Write button colours is off', async () => {
+		await open(new FakeCompanion(20, pages))
+		await elapse(3000)
+		const col = () => wing.values.get('/$ctl/user/2/1/col')
+		expect(col()).toBe('9')
+		await surface!.updateConfig({ writeColors: false })
+		wing.consoleSet('/$ctl/user/2/1/col', 5)
+		await elapse(500)
+		expect(col()).toBe('5')
+		expect(wing.values.get('/$ctl/user/2/1/bu/name')).toBe('Layer 2')
+
+		await surface!.updateConfig({ writeColors: true })
+		await elapse(100)
+		expect(col()).toBe('9')
+
+		await surface!.updateConfig({ writeColors: false })
+		const written = wing.setsTo('/$ctl/user/2/1/col').length
+		await during(console_.stop())
+		expect(wing.setsTo('/$ctl/user/2/1/col')).toHaveLength(written)
+	})
 
 	it('sends presses and turns of the shown layer to the grid, and ignores other layers', async () => {
 		const companion = new FakeCompanion(20, {
@@ -1889,6 +1937,50 @@ describe('WingSurface on a simulated WING Compact: a setup hold for SETUP? on th
 			wing.release('/$ctl/user/U1/1/bu')
 			await elapse(200)
 			expect(companion.calls.filter((c) => c.endsWith(' b1'))).toEqual([])
+		} finally {
+			await during(surface.close())
+			await during(console_.stop())
+		}
+	})
+})
+
+describe('WingSurface with a wrong setup, where the plugin itself draws column 1', () => {
+	it.each([
+		{
+			where: 'the left page button of a Compact',
+			modelString: 'wing-compact',
+			shown: ['/$ctl/cfg/cscmode', 'USER'],
+			raw: { model: 'compact', sets: 'Opener 11-15, abc' },
+			column: 'U1/1',
+			label: 'HOLD HOME',
+		},
+		{
+			where: 'the set menu on the Home layer',
+			modelString: 'ngc-full',
+			shown: ['/$ctl/user/sel', '16'],
+			raw: { model: 'full', layers: '1-2, 16', homeLayer: '16', sets: 'Opener 11-12, Encore 21-22' },
+			column: '16/1',
+			label: '|Opener',
+		},
+	])('shows SETUP? at start on $where for 6 s, then its label', async (c) => {
+		const wing = new SimulatedWing(c.modelString, { ...fakeInitialValues(c.modelString), [c.shown[0]]: c.shown[1] })
+		const config = parseConnectionConfig(c.raw)
+		const console_ = simulatedConsole(wing, config).console_
+		console_.start()
+		await elapse(10)
+		const companion = new FakeCompanion(11, {})
+		const grid = createGrid(config.model, { grid: config.compactGrid, pageButtons: config.compactPageButtons })
+		const surface = new WingSurface('wing-test', 'WING', console_, navigatorOf(console_), grid, companion.context)
+		companion.surface = surface
+		const value = (setting: string) => wing.values.get(`/$ctl/user/${c.column}/${setting}`)
+		try {
+			await surface.init()
+			await elapse(100)
+			expect(value('bu/name')).toBe('SETUP?')
+			expect(value('col')).toBe('9')
+			await elapse(6500)
+			expect(value('bu/name')).toBe(c.label)
+			expect(value('col')).toBe('18')
 		} finally {
 			await during(surface.close())
 			await during(console_.stop())

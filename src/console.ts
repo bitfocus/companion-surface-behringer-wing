@@ -17,6 +17,7 @@ const VIEW_POLL_INTERVAL = 1000
 
 const LIVE_SETTINGS: ReadonlyArray<keyof ConnectionConfig> = [
 	'startPage',
+	'pagesPastLast',
 	'sets',
 	'ignoredSets',
 	'compactUserPages',

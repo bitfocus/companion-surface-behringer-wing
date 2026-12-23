@@ -1959,8 +1959,23 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 		])
 	})
 
+	it('Sets with only commas, which hides First page too', () => {
+		expect(full({ sets: ' , ', startPage: 20 })).toEqual([
+			'Set "," is not a page 1–99 or a range such as 11-15, with or without a name before it, so it is ignored.',
+			'"Sets" has no set that can be read, so the layers start on page 1, the default, as "First page" is hidden while Sets has text.',
+		])
+		expect(full({ sets: '11-15,', homeLayer: '16' })).toEqual([])
+	})
+
 	it('a First page past the last page, hidden by Sets with no set that can be read, is not reported', () => {
 		expect(full({ sets: 'abc', startPage: 200 })).not.toContainEqual(expect.stringContaining('past page'))
+	})
+
+	it('a page setting past the last page that the connection does not show is not reported', () => {
+		expect(full({ compactUserFirstPage: 150, compactUserLastPage: 150 })).toEqual([])
+		expect(full({ startPage: 150, sets: '11-15', homeLayer: '16' })).toEqual([])
+		expect(compact({ startPage: 150 })).toEqual([])
+		expect(compact({ compactUserLastPage: 150, sets: '11-15' })).toEqual([])
 	})
 
 	it('a Home layer that is also in Layers', () => {

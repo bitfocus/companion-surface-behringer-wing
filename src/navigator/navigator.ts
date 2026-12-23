@@ -131,7 +131,7 @@ export class Navigator {
 		this.#pages?.onViewChanged(view)
 	}
 
-	/** Redo the steps to the shown view's page; a start scan still going is given up. */
+	/** Redo the steps to the shown view's page. A start scan goes on, or starts over if its pages changed. */
 	realign(): void {
 		this.#pages?.realign()
 	}

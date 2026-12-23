@@ -418,6 +418,8 @@ export function parseSetList(text: string): { sets: PageSet[]; ignored: IgnoredS
 		}
 		sets.push({ ...(name === '' ? {} : { name }), first, last })
 	}
+	const typed = text.trim()
+	if (typed !== '' && sets.length === 0 && ignored.length === 0) ignored.push({ set: typed, reason: 'unreadable' })
 	return { sets, ignored }
 }
 
@@ -470,8 +472,8 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 	const model = WING_MODELS.includes(raw.model as WingModel) ? (raw.model as WingModel) : d.model
 	const setsText = typeof raw.sets === 'string' ? raw.sets : ''
 	const sets = parseSetList(setsText)
-	// Matches HAS_NO_SETS: the First page hidden by any text in Sets must not be the one used
-	const firstPageHidden = sets.sets.length === 0 && setsText.trim() !== ''
+	// Matches HAS_NO_SETS: a page setting that is hidden must not be the one used
+	const pagesShown = setsText.trim() === ''
 	const typedHomeLayer =
 		model === 'compact' ? { number: null, ignored: null } : parseNumberText(raw.homeLayer, LAYER_COUNT)
 	const homeLayer = typedHomeLayer.number === null ? null : String(typedHomeLayer.number)
@@ -498,14 +500,14 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		nativePort: int(raw.nativePort, d.nativePort, 1, 65535),
 		views: typed.layers.filter((layer) => layer !== homeLayer),
 		ignoredLayers: typed.ignored,
-		startPage: firstPageHidden ? d.startPage : page('startPage', d.startPage, 1),
+		startPage: pagesShown && model !== 'compact' ? page('startPage', d.startPage, 1) : d.startPage,
 		sets: sets.sets,
 		ignoredSets: sets.ignored,
 		homeLayer,
 		ignoredHomeLayer: typedHomeLayer.ignored,
 		homeLayerInLayers: homeLayer !== null && typed.layers.includes(homeLayer),
 		pagesPastLast,
-		compactUserPages: firstPageHidden ? d.compactUserPages : compactUserPages(),
+		compactUserPages: pagesShown && model === 'compact' ? compactUserPages() : d.compactUserPages,
 		compactWrap: typeof raw.compactWrap === 'boolean' ? raw.compactWrap : d.compactWrap,
 		compactHold: COMPACT_HOLDS.some((h) => h.id === raw.compactHold) ? (raw.compactHold as CompactHold) : d.compactHold,
 		compactHoldPages: int(raw.compactHoldPages, d.compactHoldPages, 1, 999),

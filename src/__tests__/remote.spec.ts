@@ -185,6 +185,26 @@ describe('saving a remote connection', () => {
 		}
 	})
 
+	it('does not say that a First page stored past page 99 stays at its default, as page 99 is used', async () => {
+		const warnings: string[] = []
+		const global_ = globalThis as { SURFACE_LOGGER?: unknown }
+		global_.SURFACE_LOGGER = (_source: string, level: string, message: string) => {
+			if (level === 'warn') warnings.push(message)
+		}
+		const stored = { ...defaultConnectionOptions(), model: 'full', address: '127.0.0.9', startPage: 150 }
+		try {
+			await WingPlugin.remote!.startConnections([{ connectionId: 'c7', config: stored }])
+			expect(warnings).toEqual([
+				expect.stringContaining('page 99 is used'),
+				expect.stringContaining('no valid value for "First page"'),
+			])
+			expect(warnings.join()).not.toContain('default')
+		} finally {
+			await WingPlugin.remote!.stopConnections(['c7'])
+			delete global_.SURFACE_LOGGER
+		}
+	})
+
 	it('logs each setup problem, on start and on a live change of Sets, not on a Save that changes nothing of it', async () => {
 		const warnings: string[] = []
 		const global_ = globalThis as { SURFACE_LOGGER?: unknown }
