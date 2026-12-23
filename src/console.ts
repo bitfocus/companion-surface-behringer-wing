@@ -341,8 +341,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const input = this.#decoder.decode(path, number)
 		if (!input) return
 		if (input.type !== 'rotate') this.#controls.pressed(path, input.type === 'down')
-		if (!this.#listener || to === 'nowhere') return
+		// A button pressed before Companion emptied it may be a setup hold only by now, but Companion still holds its key
+		const receiver = to === 'nowhere' && input.type === 'up' ? 'companion' : to
+		if (!this.#listener || receiver === 'nowhere') return
 		this.#logger.debug(`${input.type} ${path}${input.type === 'rotate' ? ` ${input.delta}` : ''}`)
-		this.#listener.onInput(input, to)
+		this.#listener.onInput(input, receiver)
 	}
 }
