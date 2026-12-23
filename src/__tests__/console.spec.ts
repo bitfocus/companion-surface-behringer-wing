@@ -1214,6 +1214,60 @@ describe('WingConsole on a simulated full WING: warns SETUP? when the layers or 
 	})
 })
 
+describe('WingConsole on a simulated full WING: a button pressed during SETUP?', () => {
+	const COLUMN = '/$ctl/user/1/1'
+	const opts = { names: true, colors: true }
+	const at = (bank: Bank) => ({ bank, column: 1, part: 'bu' }) as const
+	let wing: SimulatedWing
+	let console_: WingConsole
+	let layer1: Bank
+	let inputs: string[]
+
+	beforeEach(async () => {
+		wing = new SimulatedWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '1' })
+		console_ = consoleOn(wing, {
+			...DEFAULT_CONNECTION_CONFIG,
+			views: ['1'],
+			ignoredSets: [{ set: 'abc', reason: 'unreadable' }],
+		})
+		inputs = []
+		console_.attach({ onInput: (input) => inputs.push(input.type) })
+		console_.start()
+		await elapse(200)
+		layer1 = console_.views[0].banks[0]
+	})
+
+	afterEach(async () => {
+		await during(console_.stop())
+	})
+
+	it('is released in Companion though its press emptied it', async () => {
+		console_.controls.draw(at(layer1), { text: 'Go', color: '#ff0000' }, opts)
+		await elapse(200)
+		console_.controls.showSetupWarning(0)
+		await elapse(200)
+		wing.press(`${COLUMN}/bu`)
+		await elapse(50)
+		expect(inputs).toEqual(['down'])
+		console_.controls.draw(at(layer1), { text: '', color: '#000000' }, opts)
+		await elapse(100)
+		wing.release(`${COLUMN}/bu`)
+		await elapse(50)
+		expect(inputs).toEqual(['down', 'up'])
+		await elapse(10000)
+		expect(inputs).toEqual(['down', 'up'])
+		expect(wing.values.get(`${COLUMN}/bu/mode`)).toBe('MUTE')
+	})
+
+	it('does not press Companion when Companion does not use it', async () => {
+		console_.controls.showSetupWarning(0)
+		await elapse(200)
+		wing.press(`${COLUMN}/bu`)
+		await elapse(50)
+		expect(inputs).not.toContain('down')
+	})
+})
+
 describe('WingConsole on a simulated full WING: warns PAGE LOCK? when the surface cannot change page', () => {
 	let wing: SimulatedWing
 	let console_: WingConsole
@@ -1295,6 +1349,60 @@ describe('WingConsole on a simulated Compact: warns SETUP? on button 1', () => {
 		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
 		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Orig 1')
 		expect(wing.values.get('/$ctl/user/U1/1/col')).toBe('3')
+	})
+
+	it.each([
+		['one warning', false],
+		['two warnings', true],
+	])('does not hold button 1 for good when %s got no reply in a short drop', async (_name, both) => {
+		wing = new SimulatedWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+		console_ = consoleOn(wing, {
+			...DEFAULT_CONNECTION_CONFIG,
+			model: 'compact',
+			views: ['U'],
+			ignoredSets: [{ set: 'abc', reason: 'unreadable' }],
+			compactPageButtons: 'none',
+			compactWingPage: false,
+			compactOnlyUsed: true,
+		})
+		console_.start()
+		await elapse(200)
+		const button1 = { bank: console_.views[0].banks[0], column: 1, part: 'bu' } as const
+		const opts = { names: true, colors: true }
+		wing.silent = true
+		console_.controls.showSetupWarning(0)
+		if (both) console_.controls.showPageLockWarning(0)
+		await elapse(3500)
+		wing.silent = false
+		await elapse(10000)
+		console_.controls.draw(button1, { text: 'Go', color: '#ff0000' }, opts)
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')
+		console_.controls.draw(button1, { text: '', color: '#000000' }, opts)
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+	})
+
+	it('still shows a warning when a second one comes while button 1 is being taken over', async () => {
+		wing = new SimulatedWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+		console_ = consoleOn(wing, {
+			...DEFAULT_CONNECTION_CONFIG,
+			model: 'compact',
+			views: ['U'],
+			ignoredSets: [{ set: 'abc', reason: 'unreadable' }],
+			compactPageButtons: 'none',
+			compactWingPage: false,
+			compactOnlyUsed: true,
+		})
+		console_.start()
+		await elapse(200)
+		console_.controls.showSetupWarning(0)
+		console_.controls.showPageLockWarning(0)
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('SETUP?')
+		await elapse(6200)
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Orig 1')
 	})
 
 	it('gives the setup hold back when the connection stops during SETUP?, even with Restore when closed off', async () => {
@@ -1657,6 +1765,29 @@ describe.each<[string, SimulatedAdapterOptions['semantics']]>([
 		}
 		await settle()
 		expect(inputs.map((i) => i.type)).toEqual(['down', 'up', 'down', 'up', 'down', 'up'])
+	})
+
+	it.each([
+		['reports', true],
+		['does not report', false],
+	])('releases a button held through a snapshot recall once, when the WING %s its release', async (_name, reports) => {
+		console_.controls.draw({ bank: bank, column: 2, part: 'bu' }, red, opts)
+		await elapse(200)
+		wing.press(B2)
+		await elapse(200)
+		wing.recall({ [`${B2}/mode`]: 'MUTE', [`${B2}/name`]: 'Snap' })
+		await elapse(500)
+		expect(wing.values.get(`${B2}/mode`)).toBe('MIDICCP')
+		if (reports) wing.consoleSet(`${B2}/val`, 0)
+		await elapse(500)
+		expect(inputs.map((i) => i.type)).toEqual(['down', 'up'])
+		wing.press(B2)
+		await elapse(200)
+		wing.release(B2)
+		await elapse(200)
+		expect(inputs.map((i) => i.type)).toEqual(['down', 'up', 'down', 'up'])
+		await elapse(6000)
+		expect(wing.ledLit(B2)).toBe(true)
 	})
 
 	it('lights a coloured button again after a release even if Companion does not draw it again', async () => {

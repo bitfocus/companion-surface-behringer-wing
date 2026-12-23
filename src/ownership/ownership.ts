@@ -426,6 +426,11 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		if (this.#stopped || claims !== this.#claims) return
 		if (changed.some(Boolean)) this.#onClaimsChanged()
 		await this.#warnWithoutTakeBack(bank, SETUP_WARNING_COLUMN, name)
+		// No control could be claimed, so no warning ends the hold. A claim still queued is another warning's
+		const shown = this.#warnings.parts(bank, SETUP_WARNING_COLUMN) !== undefined
+		if (!shown && !controls.some((control) => claims.isPending(control))) {
+			this.#releaseSetupHolds(bank, SETUP_WARNING_COLUMN)
+		}
 	}
 
 	/** Where a press of `valPath` goes; undefined when it is not claimed, so it is someone else's and not decoded. */
@@ -919,9 +924,12 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		if (!(await claims.takeBack(bank, column, edit))) return
 		if (gone()) return
 		const parts = claims.takenParts(bank, column)
+		const warned = changedParts(parts, changed)
+		// Given back during the take-back: a warning would leave its red on a column that is the engineer's again
+		if (warned.length === 0) return
 		// The warning's label and colour are written here, never through the claims, so they are not originals
 		this.#restores.set(path, restore)
-		this.#warnings.start(bank, column, changedParts(parts, changed))
+		this.#warnings.start(bank, column, warned)
 		this.#writeWarning(bank, column)
 		const takeBack: TakeBack = { bank, column, parts, settings: changed, foundBy }
 		this.#log.add(takeBack)

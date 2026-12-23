@@ -354,6 +354,31 @@ describe('WingConsole: takeover edge cases', () => {
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
 	})
 
+	it.each([
+		['its column goes back to the engineer', false, '3'],
+		['its column stays with the button still used', true, '9'],
+	])('a button emptied while it is taken back shows no warning: %s', async (_name, lowerUsed, col) => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, go, opts)
+		if (lowerUsed) console_.controls.draw({ bank: layer1, column: 1, part: 'bd' }, go, opts)
+		await elapse(400)
+		// The take-back reads the recalled MIDI settings; the button is emptied before the reply
+		wing.beforeGetReply = (path) => {
+			if (path !== '/$ctl/user/1/1/bu/note') return
+			wing.beforeGetReply = null
+			console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, empty, opts)
+		}
+		wing.recall({ '/$ctl/user/1/1/bu/mode': 'MIDINP', '/$ctl/user/1/1/bu/note': '40' })
+		await elapse(100)
+		expect(wing.beforeGetReply).toBeNull()
+		const ledSets = wing.setsTo('/$ctl/user/1/1/led').length
+		await elapse(2000)
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDINP')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe(col)
+		expect(wing.setsTo('/$ctl/user/1/1/led')).toHaveLength(ledSets)
+	})
+
 	it("an engineer's LED change during a warning is kept: close restores it", async () => {
 		await connect()
 		const layer1 = views[0].banks[0]
