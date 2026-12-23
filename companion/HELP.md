@@ -84,8 +84,8 @@ per set, separated by commas, for example `Opener 11-15, Headliner 21-25, 31-35`
 the last page or range of the set is its pages, and everything before it is its name, so `Part 2 41-45` is named
 `Part 2` and `Encore 50` is a set of one page. A name cannot contain a comma. The name is for you, and for the
 WING Compact, whose page buttons show it (cut to fit the label); a set without a name is shown as `SET 1`,
-`SET 2` and so on, by its place in **Sets**. The chosen layers show the pages of the current set: the n-th
-layer, in number order, shows the set's n-th page. With layers `1-4, 9` and the set `21-25`, layer 1 shows page 21,
+`SET 2` and so on, by its place among the sets that can be read. The chosen layers show the pages of the current
+set: the n-th layer, in number order, shows the set's n-th page. With layers `1-4, 9` and the set `21-25`, layer 1 shows page 21,
 layer 4 page 24 and layer 9 page 25.
 
 - **Entering a set:** when Companion moves the surface to a page of a set (a button that jumps to a page on this
