@@ -1659,6 +1659,29 @@ describe.each<[string, SimulatedAdapterOptions['semantics']]>([
 		expect(inputs.map((i) => i.type)).toEqual(['down', 'up', 'down', 'up', 'down', 'up'])
 	})
 
+	it.each([
+		['reports', true],
+		['does not report', false],
+	])('releases a button held through a snapshot recall once, when the WING %s its release', async (_name, reports) => {
+		console_.controls.draw({ bank: bank, column: 2, part: 'bu' }, red, opts)
+		await elapse(200)
+		wing.press(B2)
+		await elapse(200)
+		wing.recall({ [`${B2}/mode`]: 'MUTE', [`${B2}/name`]: 'Snap' })
+		await elapse(500)
+		expect(wing.values.get(`${B2}/mode`)).toBe('MIDICCP')
+		if (reports) wing.consoleSet(`${B2}/val`, 0)
+		await elapse(500)
+		expect(inputs.map((i) => i.type)).toEqual(['down', 'up'])
+		wing.press(B2)
+		await elapse(200)
+		wing.release(B2)
+		await elapse(200)
+		expect(inputs.map((i) => i.type)).toEqual(['down', 'up', 'down', 'up'])
+		await elapse(6000)
+		expect(wing.ledLit(B2)).toBe(true)
+	})
+
 	it('lights a coloured button again after a release even if Companion does not draw it again', async () => {
 		console_.controls.draw({ bank: bank, column: 2, part: 'bu' }, red, opts)
 		await elapse(200)

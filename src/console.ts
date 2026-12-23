@@ -1,7 +1,7 @@
 import EventEmitter from 'node:events'
 import { createModuleLogger, type ModuleLogger } from '@companion-surface/base'
 import { GET_TIMEOUT_MS, LOST_AFTER_MS, type WingLink, type WingValue } from './wing/link.js'
-import { columnPath, compactViewForMode, viewsForModel, type View } from './wing/banks.js'
+import { compactViewForMode, partPath, viewsForModel, type View } from './wing/banks.js'
 import { modelDisplayName, type WingInfo } from './wing/info.js'
 import { ControlInputDecoder, ENCODER_CENTRE, type ControlInput } from './events/decoder.js'
 import { sameSetup, type ConnectionConfig } from './config.js'
@@ -292,6 +292,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 			if (value !== undefined && Number(value) > 0) return
 			if (value !== undefined || Date.now() >= deadline) break
 		}
+		this.#releaseHeldControl(valPath)
+	}
+
+	#releaseHeldControl(valPath: string): void {
 		const ref = this.#decoder.release(valPath)
 		if (ref) this.#listener?.onInput({ type: 'up', ref }, 'companion')
 	}
@@ -305,17 +309,18 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/** A control given back while held no longer reports its release, so Companion would keep the key down. */
 	#onClaimsChanged(released: readonly string[], encoders: readonly string[]): void {
-		for (const path of released) {
-			const ref = this.#decoder.release(path)
-			if (ref) this.#listener?.onInput({ type: 'up', ref }, 'companion')
-		}
+		for (const path of released) this.#releaseHeldControl(path)
 		for (const path of encoders) this.#decoder.setEncoderValue(path, ENCODER_CENTRE)
 		this.#watch()
 	}
 
 	#onTakenBack(takeBack: TakeBack, edit: WingEdit): void {
-		if (edit.parts.enc?.mode !== undefined) {
-			this.#decoder.setEncoderValue(`${columnPath(takeBack.bank, takeBack.column)}/enc/val`, ENCODER_CENTRE)
+		for (const part of takeBack.bank.parts) {
+			if (edit.parts[part]?.mode === undefined) continue
+			const valPath = `${partPath(takeBack.bank, takeBack.column, part)}/val`
+			if (part === 'enc') this.#decoder.setEncoderValue(valPath, ENCODER_CENTRE)
+			// The take-back wrote `val` 0, so the WING may not report the release of a held button
+			else this.#releaseHeldControl(valPath)
 		}
 		this.emit('takenBack', takeBack)
 	}
