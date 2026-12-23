@@ -52,6 +52,8 @@ export interface PageFollowerOptions {
 	rangeOf: (view: number) => PageRange | undefined
 	/** One step, as `SurfaceContext.changePage` */
 	changePage: (forward: boolean) => void
+	/** The host drops page changes and sends no draws while the surface is locked, whatever its settings */
+	isLocked?: () => boolean
 	/** The pages to visit once at start, in order, so Companion draws each of them. Read at the first draw and on `realign`. */
 	scanPages?: () => number[]
 	/** Called once if a step did not land, which means page changes are not allowed for the surface */
@@ -413,6 +415,7 @@ export class PageFollower {
 			// Page changes are not allowed: stay where the surface is, as without a scan
 			this.#endScan(scan)
 			this.#target = undefined
+			if (this.#options.isLocked?.()) return
 			this.#warned = true
 			this.#options.onStuck()
 		}, SETTLE_MS)
@@ -451,7 +454,7 @@ export class PageFollower {
 	}
 
 	#step(from: number, to: number): void {
-		if (from === to) return
+		if (from === to || this.#options.isLocked?.()) return
 		if (!this.#settling()) this.#stepFrom = from
 		const [low, high] = this.#settling() ? this.#passing : [from, from]
 		this.#passing = [Math.min(low, from, to), Math.max(high, from, to)]
@@ -466,6 +469,7 @@ export class PageFollower {
 			this.#cancelLandCheck = undefined
 			if (this.#scan || this.#landed || this.#target !== to) return
 			this.#target = undefined
+			if (this.#options.isLocked?.()) return
 			if (this.#warned) {
 				if (this.#reportedPage !== this.#stepFrom) this.#options.onFollowed?.()
 				return

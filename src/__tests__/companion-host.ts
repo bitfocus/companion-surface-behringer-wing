@@ -65,6 +65,12 @@ export class CompanionHost {
 		this.drawPage()
 	}
 
+	async lock(locked: boolean): Promise<void> {
+		this.locked = locked
+		await this.surface?.blank()
+		this.drawPage()
+	}
+
 	drawPage(): void {
 		const page = this.page
 		setTimeout(() => {

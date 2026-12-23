@@ -32,6 +32,7 @@ const SYSTEM_CLOCK: Clock = { now: () => Date.now(), setTimer: defaultSetTimer }
 export interface NavigatorPort {
 	/** One step, as `SurfaceContext.changePage` */
 	changePage(forward: boolean): void
+	isLocked(): boolean
 	selectView(view: number): void
 	/** Once, when a step did not land: page changes are not allowed for the surface */
 	onStuck(): void
@@ -103,6 +104,7 @@ export class Navigator {
 						),
 			enter: (page) => this.#enterSet(page),
 			changePage: (forward) => port.changePage(forward),
+			isLocked: () => port.isLocked(),
 			onStuck: () => port.onStuck(),
 			onScanned: () => port.onScanned(),
 			onFollowed: () => port.onFollowed(),

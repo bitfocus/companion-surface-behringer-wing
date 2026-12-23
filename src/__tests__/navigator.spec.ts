@@ -32,6 +32,7 @@ function harness(raw: OptionsObject, options: { page?: number; views?: number; s
 	let moved = 0
 	const port: NavigatorPort = {
 		changePage: (forward) => (companion.page += forward ? 1 : -1),
+		isLocked: () => false,
 		// As the console, which reports the selected layer at once
 		selectView: (view) => {
 			selected.push(view)

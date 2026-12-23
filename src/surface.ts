@@ -138,6 +138,7 @@ export class WingSurface implements SurfaceInstance {
 	#port(): NavigatorPort {
 		return {
 			changePage: (forward) => this.#context.changePage(forward),
+			isLocked: () => this.#context.isLocked,
 			selectView: (view) => this.#console.selectView(view),
 			onStuck: () => {
 				this.#console.controls.showPageLockWarning(this.#console.activeView)

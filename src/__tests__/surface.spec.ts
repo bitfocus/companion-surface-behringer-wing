@@ -2340,3 +2340,31 @@ describe('WingSurface: settings and buttons of the set menu', () => {
 		expect(taken.map(([path]) => path)).toEqual(['/$ctl/user/U4/3/bu/mode', '/$ctl/user/U4/4/bu/mode'])
 	})
 })
+
+describe('WingSurface locked in Companion', () => {
+	it('shows no PAGE LOCK? on a layer change, and goes to the page of the layer once unlocked', async () => {
+		const host = fullHost({ layers: '1-3', startPage: 21 }, '1')
+		await host.start()
+		await elapse(3000)
+		await host.lock(true)
+		host.wing.consoleSet('/$ctl/user/sel', 2)
+		await elapse(3000)
+		await host.lock(false)
+		await elapse(1000)
+		expect(warnedPageLock(host.wing)).toBe(false)
+		expect([host.page, shownName(host.wing, '2/1')]).toEqual([22, 'P22 bu-1'])
+	})
+
+	it.each([500, 1200])('shows no PAGE LOCK? if unlocked %i ms after a layer change', async (ms) => {
+		const host = fullHost({ layers: '1-3', startPage: 21 }, '1')
+		await host.start()
+		await elapse(3000)
+		await host.lock(true)
+		host.wing.consoleSet('/$ctl/user/sel', 2)
+		await elapse(ms)
+		await host.lock(false)
+		await elapse(3000)
+		expect(warnedPageLock(host.wing)).toBe(false)
+		expect(host.page).toBe(22)
+	})
+})
