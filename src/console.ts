@@ -341,7 +341,12 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		const to = this.#controls.routeOf(path)
 		if (to === undefined) return
 		const input = this.#decoder.decode(path, number)
-		if (!input) return
+		if (!input) {
+			// The real release of a button already released in Companion (it was held on leaving the set menu): the WING
+			// turned its LED off
+			if (number === 0) this.#controls.pressed(path, false)
+			return
+		}
 		if (input.type !== 'rotate') this.#controls.pressed(path, input.type === 'down')
 		// A button pressed before Companion emptied it may be a setup hold only by now, but Companion still holds its key
 		const receiver = to === 'nowhere' && input.type === 'up' ? 'companion' : to
