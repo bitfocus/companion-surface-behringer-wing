@@ -105,6 +105,24 @@ describe('WingOscClient', () => {
 		expect(wing.setsTo(NAME)).toEqual(['Go'])
 	})
 
+	it('does not count a computer clock set forward as a lost console', async () => {
+		useSocketTime()
+		wing = new FakeWing('ngc-full')
+		await wing.start()
+		client = new WingOscClient({ host: '127.0.0.1', port: wing.port })
+		let lost = false
+		client.on('lost', () => (lost = true))
+		client.start()
+		await passTime(1500)
+		expect(client.isConnected).toBe(true)
+		vi.setSystemTime(Date.now() + 3600_000)
+		await passTime(2000)
+		expect(lost).toBe(false)
+		wing.deaf = true
+		await passTime(12000)
+		expect(lost).toBe(true)
+	})
+
 	it('does not throw when a send fails after stop', async () => {
 		const send = vi.spyOn(dgram.Socket.prototype, 'send').mockReturnValue(undefined)
 		client = new WingOscClient({ host: '127.0.0.1' })

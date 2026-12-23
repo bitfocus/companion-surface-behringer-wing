@@ -148,7 +148,7 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 					? { type: 'i', value }
 					: { type: 'f', value }
 		this.#enqueue({ address: path, args: [arg] })
-		this.#sent.set(path, { value, at: Date.now() })
+		this.#sent.set(path, { value, at: performance.now() })
 		if (this.#info) this.#unconfirmed.delete(path)
 		else this.#unconfirmed.set(path, value)
 	}
@@ -245,13 +245,13 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 			for (const [path, { at }] of this.#sent) if (at < this.#lastIdentifyAt) this.#sent.delete(path)
 		}
 		this.#repliedSinceTick = false
-		this.#lastIdentifyAt = Date.now()
+		this.#lastIdentifyAt = performance.now()
 		this.#identifiesSent++
 		this.sendRaw('/?')
 	}
 
 	#checkLost(): void {
-		if (this.#info && Date.now() - this.#lastReceived > LOST_AFTER_MS) {
+		if (this.#info && performance.now() - this.#lastReceived > LOST_AFTER_MS) {
 			this.#logger.info('Console stopped responding')
 			for (const [path, { value }] of this.#sent) this.#unconfirmed.set(path, value)
 			this.emit('interrupted')
@@ -272,7 +272,7 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	}
 
 	#handle(msg: osc.OscMessage): void {
-		this.#lastReceived = Date.now()
+		this.#lastReceived = performance.now()
 		const args = toMetaArgs(msg.args)
 
 		if (
