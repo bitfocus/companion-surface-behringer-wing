@@ -45,10 +45,8 @@ See [docs/research-custom-control-surface.md](./docs/research-custom-control-sur
 - `src/surface.ts`: the surface Companion opens: draws, presses, the page buttons, sets and the set menu.
 - `src/page-follower.ts`: keeps the surface on the page of the layer the WING shows (on the Compact, USER mode).
 - `src/grid.ts`: where each WING control sits on the Companion grid.
-- `src/console.ts`: the OSC client, the event source, the claims and the display state of one console.
-- `src/claims.ts`: takes controls over (MIDI CC mode) one at a time, records and restores their originals, and re-claims them after a snapshot recall. WING and Rack take over only the controls whose Companion button is used; the Compact takes over every button of USER mode on its Companion pages, or only the used ones with Take over only used buttons.
-- `src/takeback.ts`: notices a control changed on the WING and takes it back.
-- `src/warning.ts`: the 6 s warnings on the console (COMPANION, SETUP?, PAGE LOCK?) and the take-back log lines.
+- `src/console.ts`: one console's connection: the layer it shows, the decoder, and passing presses on.
+- `src/ownership/`: control ownership. `ownership.ts` claims the controls Companion or the plugin draws, writes their columns, takes back what the engineer or a snapshot recall changed, and says where each press goes. `claims.ts` puts controls in MIDI CC mode one at a time and records and restores their originals. `warning.ts` keeps the 6 s warnings (COMPANION, SETUP?, PAGE LOCK?) and the take-back log lines. WING and Rack claim only the controls whose Companion button is used; the Compact claims every button of USER mode on its Companion pages, or only the used ones with Take over only used buttons.
 - `src/events/`: where presses come from. `osc-subscription.ts` holds `/*S` (exclusive with the Wing module). `native/` uses the native TCP protocol (the default). `decoder.ts` turns `…/val` changes into presses and turns.
 - `src/wing/`: OSC client, discovery, banks per model, colour palette.
 

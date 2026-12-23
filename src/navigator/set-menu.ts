@@ -1,7 +1,7 @@
-import type { ViewControl } from './grid.js'
-import { COLUMN_COUNT, MAX_NAME_LENGTH, type ControlPart } from './wing/banks.js'
-import { toWingName, type PartDisplay } from './wing/display.js'
-import { compactReadingOrder, type CompactPageButtons } from './wing/compact.js'
+import type { ViewControl } from '../grid.js'
+import { COLUMN_COUNT, MAX_NAME_LENGTH, type ControlPart } from '../wing/banks.js'
+import { toWingName, type PartDisplay } from '../wing/display.js'
+import { compactReadingOrder, type CompactPageButtons } from '../wing/compact.js'
 
 export interface MenuButton extends ViewControl {
 	/** undefined: a free slot */

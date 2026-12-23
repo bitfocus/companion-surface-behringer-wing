@@ -154,7 +154,7 @@ The default event source is the OSC Subscription (`src/config.ts:27`). Every but
 127 → 0 in `MIDICCP`. The only evidence so far is one Compact bank, U1, from issue #19 (research:33-37).
 
 Add one step to C1: press the same button **three times**, then Get `…/bu/val`. The claim writes `val` = 127 once
-(`src/claims.ts:11,161`). If the console stores the release value (0), later presses may send 0 → 0, and the
+(`src/ownership/claims.ts`). If the console stores the release value (0), later presses may send 0 → 0, and the
 decoder would see no press (`src/events/decoder.ts:16-17`). This is also the "did the press change the stored
 value?" half of C4.
 
@@ -162,7 +162,7 @@ If C1 comes out differently:
 
 - Another path or value: change `parseValPath` (`src/wing/banks.ts`) and the decoder.
 - No event at all: the design fails; release is off.
-- Stored `val` drops to 0: re-write `val` after each release in `src/claims.ts` / `src/console.ts`, or use a mode
+- Stored `val` drops to 0: re-write `val` after each release in `src/ownership/claims.ts` / `src/ownership/ownership.ts`, or use a mode
   that keeps it.
 
 **C3: Compact bank → physical button, and `cscmode` views.**

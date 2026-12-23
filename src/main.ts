@@ -29,7 +29,7 @@ const WingPlugin: SurfacePlugin<WingSurfaceInfo> = {
 		pluginInfo: WingSurfaceInfo,
 		context: SurfaceContext,
 	): Promise<OpenSurfaceResult> => {
-		const { console: wing } = pluginInfo
+		const { console: wing, navigator } = pluginInfo
 		// The console's reported model matches (a mismatch opens no surface), but the setting is what the page is built for
 		const model = wing.config.model
 		const views = wing.views.map((v) => v.id).join(', ')
@@ -40,7 +40,7 @@ const WingPlugin: SurfacePlugin<WingSurfaceInfo> = {
 		})
 
 		return {
-			surface: new WingSurface(surfaceId, `Behringer ${modelDisplayName(model)}`, wing, grid, context),
+			surface: new WingSurface(surfaceId, `Behringer ${modelDisplayName(model)}`, wing, navigator, grid, context),
 			registerProps: {
 				brightness: false,
 				surfaceLayout: grid.layout,

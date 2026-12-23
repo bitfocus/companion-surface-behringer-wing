@@ -11,11 +11,6 @@ export const GET_TIMEOUT_MS = 1000
 /** Bursts with a pause between them, so a full redraw cannot flood the console. */
 const SEND_BURST_SIZE = 20
 const SEND_BURST_INTERVAL_MS = 5
-const OWN_VALUES_KEPT = 4
-/** Long enough for a late report of our own Set to be known as ours. */
-const RECENT_SET_WINDOW_MS = 3000
-/** Short, because a real input with the same value may follow soon after our Set. */
-const ECHO_WINDOW_MS = 250
 
 export interface WingOscClientEvents {
 	/** The console answered `/?` for the first time, or again after it was lost, or a different console answered */
@@ -25,6 +20,8 @@ export interface WingOscClientEvents {
 	interrupted: []
 	/** Any message other than the `/?` reply */
 	message: [address: string, args: osc.MetaArgument[]]
+	/** A Set left the queue for the console */
+	sent: [path: string, value: string]
 }
 
 export interface WingOscClientOptions {
@@ -61,13 +58,6 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	#queue: osc.OscMessage[] = []
 	#flushTimer: NodeJS.Timeout | undefined
 	readonly #pendingGets = new Map<string, PendingGet[]>()
-	/** Per path: ascii value -> when it was set */
-	readonly #recentSets = new Map<string, Map<string, number>>()
-	/** Per path, the value last read back and the values set since, oldest first */
-	readonly #ownValues = new Map<string, string[]>()
-	/** Per path: ascii value -> when that Set left the queue */
-	readonly #sentToConsole = new Map<string, Map<string, number>>()
-	#reportsOwnSets = false
 
 	constructor(options: WingOscClientOptions) {
 		super()
@@ -137,8 +127,6 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 		this.#lastIdentifyAt = undefined
 		this.#sent.clear()
 		this.#unconfirmed.clear()
-		this.#sentToConsole.clear()
-		this.#reportsOwnSets = false
 
 		if (this.#info) {
 			this.#info = null
@@ -158,84 +146,24 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 					? { type: 'i', value }
 					: { type: 'f', value }
 		this.#enqueue({ address: path, args: [arg] })
-		const now = Date.now()
-		this.#sent.set(path, { value, at: now })
+		this.#sent.set(path, { value, at: Date.now() })
 		if (this.#info) this.#unconfirmed.delete(path)
 		else this.#unconfirmed.set(path, value)
-		const recent = this.#recentSets.get(path) ?? new Map<string, number>()
-		for (const [v, at] of recent) if (now - at > RECENT_SET_WINDOW_MS) recent.delete(v)
-		recent.set(String(value), now)
-		this.#recentSets.set(path, recent)
-		const values = this.#ownValues.get(path) ?? []
-		values.push(String(value))
-		this.#ownValues.set(path, values.slice(-OWN_VALUES_KEPT))
-	}
-
-	/** The value last set for `path` was read back from the console. */
-	confirm(path: string): void {
-		const values = this.#ownValues.get(path)
-		if (values) this.#ownValues.set(path, values.slice(-1))
 	}
 
 	/**
-	 * As ascii, oldest first: the value last confirmed and the values set since. The console showing one of them but
-	 * the last means later Sets were lost.
+	 * The Sets that may not have reached the console: those sent since it was lost, and those sent shortly before.
+	 * Each path's latest. Clears them.
 	 */
-	ownValues(path: string): readonly string[] {
-		return this.#ownValues.get(path) ?? []
-	}
-
-	/**
-	 * `value` is ascii. The console reports changes on the
-	 * same socket and address as Get replies, so a value read may be our own earlier Set, reported late.
-	 */
-	setRecently(path: string, value: string): boolean {
-		const at = this.#recentSets.get(path)?.get(value)
-		return at !== undefined && Date.now() - at <= RECENT_SET_WINDOW_MS
-	}
-
-	/**
-	 * Whether a report is only our own Set coming back. Counts each Set once, so the next report of the same value
-	 * is an input again. Only once the console has reported a text Set of ours back: a console that does not,
-	 * reports only inputs, even one that follows our Set at once.
-	 */
-	isEchoOfOwnSet(path: string, value: string): boolean {
-		const sent = this.#sentToConsole.get(path)
-		const at = sent?.get(value)
-		if (at === undefined) return false
-		sent!.delete(value)
-		if (Date.now() - at > ECHO_WINDOW_MS) return false
-		return this.#reportsOwnSets
-	}
-
-	/** As `isEchoOfOwnSet`, for a source that reports every Set of ours, repeats included: never counted off. */
-	isReportOfOwnSet(path: string, value: string, withinMs = ECHO_WINDOW_MS): boolean {
-		const at = this.#sentToConsole.get(path)?.get(value)
-		return at !== undefined && Date.now() - at <= withinMs
-	}
-
-	/**
-	 * After the console was lost: send again the Sets that may not have reached it, each path's latest, unless the
-	 * path was set again since it answers. A short drop sends them again by itself.
-	 */
-	resendUnconfirmed(): void {
+	takeUnconfirmed(): Array<[path: string, value: string | number]> {
 		const unconfirmed = [...this.#unconfirmed]
 		this.#unconfirmed.clear()
-		for (const [path, value] of unconfirmed) this.set(path, value)
-	}
-
-	dropUnconfirmed(): void {
-		this.#unconfirmed.clear()
+		return unconfirmed
 	}
 
 	#noteSent(msg: osc.OscMessage): void {
 		const [arg] = msg.args as osc.MetaArgument[]
-		if (!arg || !('value' in arg)) return
-		const now = Date.now()
-		const sent = this.#sentToConsole.get(msg.address) ?? new Map<string, number>()
-		for (const [v, at] of sent) if (now - at > ECHO_WINDOW_MS) sent.delete(v)
-		sent.set(String(arg.value), now)
-		this.#sentToConsole.set(msg.address, sent)
+		if (arg && 'value' in arg) this.emit('sent', msg.address, String(arg.value))
 	}
 
 	/** Bypasses the queue. */
@@ -381,10 +309,6 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 		}
 		// Changes are single-typed (`/*S`, WRP p.28), so this is a Get reply that came late or twice
 		if (args.length > 1) return
-
-		// Text, such as a mode or a name: unlike an input's `val`, never the console's own change at the same moment
-		const at = args[0]?.type === 's' ? this.#sentToConsole.get(msg.address)?.get(args[0].value) : undefined
-		if (at !== undefined && Date.now() - at <= ECHO_WINDOW_MS) this.#reportsOwnSets = true
 		this.emit('message', msg.address, args)
 	}
 }

@@ -1,6 +1,6 @@
-import { columnPath, type Bank, type ControlPart } from './wing/banks.js'
-import { isColumnWide, parsePartSetting, type ColumnSetting } from './wing/column.js'
-import type { TakeBack } from './takeback.js'
+import { columnPath, type Bank, type ControlPart } from '../wing/banks.js'
+import { isColumnWide, parsePartSetting, type ColumnSetting } from '../wing/column.js'
+import type { TakeBack } from './ownership.js'
 
 export const WARNING_NAME = 'COMPANION'
 export const SETUP_WARNING_NAME = 'SETUP?'

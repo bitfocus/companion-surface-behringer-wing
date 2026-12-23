@@ -8,9 +8,10 @@ import {
 } from '@companion-surface/base'
 import EventEmitter from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { WingConsole, type EventSourceFactory } from './console.js'
-import { OscSubscriptionSource } from './events/osc-subscription.js'
-import { NativeEventSource } from './events/native/index.js'
+import { WingConsole } from './console.js'
+import { WingLink } from './wing/link.js'
+import { nativeAdapter, subscriptionAdapter } from './wing/osc-adapter.js'
+import { Navigator } from './navigator/navigator.js'
 import { WingDiscovery } from './wing/discovery.js'
 import { modelDisplayName, type WingInfo } from './wing/info.js'
 import {
@@ -27,10 +28,9 @@ import {
 // Companion saves a connection as a stop and then a start, without waiting between them (Surface/Outbound.ts saveConfig)
 const SAVE_GRACE_MS = 1000
 
-const createEventSource: EventSourceFactory = (config, client) =>
-	config.eventSource === 'native'
-		? new NativeEventSource({ host: config.address, port: config.nativePort })
-		: new OscSubscriptionSource(client)
+function linkTo(config: ConnectionConfig): WingLink {
+	return new WingLink(config.eventSource === 'native' ? nativeAdapter(config) : subscriptionAdapter(config))
+}
 
 /** Every setting but the type and first layer at its default: see `defaultConnectionOptions`. */
 export function discoveredConnection(info: WingInfo): DiscoveredRemoteSurfaceInfo {
@@ -55,6 +55,7 @@ function chosenViews(config: ConnectionConfig): string {
 
 export interface WingSurfaceInfo {
 	console: WingConsole
+	navigator: Navigator
 }
 
 /** Each connection is one console, announced as one surface once it answers and its layers are claimed. */
@@ -67,6 +68,12 @@ export class WingRemoteService
 	readonly #pendingStops = new Map<string, { timer: NodeJS.Timeout; done: Promise<void>; settle: () => void }>()
 	readonly #stopping = new Set<Promise<void>>()
 	#discovery: WingDiscovery | undefined
+	readonly #linkTo: (config: ConnectionConfig) => WingLink
+
+	constructor(options: { linkTo?: (config: ConnectionConfig) => WingLink } = {}) {
+		super()
+		this.#linkTo = options.linkTo ?? linkTo
+	}
 
 	readonly configFields = CONNECTION_CONFIG_FIELDS
 	readonly checkConfigMatchesExpression = '$(objA:address) == $(objB:address) && $(objA:oscPort) == $(objB:oscPort)'
@@ -121,14 +128,15 @@ export class WingRemoteService
 						'In Surfaces > Remote, remove the connection and add it again.',
 				)
 			}
-			const wing = new WingConsole(config, createEventSource)
+			const wing = new WingConsole(config, this.#linkTo(config))
+			const navigator = new Navigator(config)
 			wing.on('ready', (info) => {
 				this.emit('surfacesConnected', [
 					{
 						deviceHandle: `${connectionId}/${randomUUID()}`,
 						surfaceId: `wing-${info.serial || info.address}`,
 						description: `Behringer ${modelDisplayName(config.model)}`,
-						pluginInfo: { console: wing },
+						pluginInfo: { console: wing, navigator },
 					},
 				])
 			})

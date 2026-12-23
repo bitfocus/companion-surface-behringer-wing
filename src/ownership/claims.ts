@@ -1,8 +1,8 @@
 import { createModuleLogger } from '@companion-surface/base'
-import { columnPath, COLUMN_COUNT, partPath, type Bank, type ControlPart } from './wing/banks.js'
-import { BUTTON_UNLIT_VALUE, ENCODER_CENTRE } from './events/decoder.js'
-import type { WingOscClient } from './wing/osc-client.js'
-import type { DrawOptions } from './takeback.js'
+import { columnPath, COLUMN_COUNT, partPath, type Bank, type ControlPart } from '../wing/banks.js'
+import { BUTTON_UNLIT_VALUE, ENCODER_CENTRE } from '../events/decoder.js'
+import type { WingLink } from '../wing/link.js'
+import type { DrawOptions } from './ownership.js'
 
 /** MIDI CC, push (WRP p.130) */
 export const BUTTON_MODE = 'MIDICCP'
@@ -13,7 +13,7 @@ const MIDI_MODES = new Set(['MIDICCT', 'MIDICCP', 'MIDINT', 'MIDINP', 'MIDICC'])
 
 /**
  * A setting whose Get had no answer is left out, so the give-back leaves the console's value. The mode never is: a
- * control whose mode can't be read is not taken over, so a give-back never leaves Companion's MIDI mode behind.
+ * control whose mode can't be read is not claimed, so a give-back never leaves Companion's MIDI mode behind.
  */
 interface OriginalPart {
 	mode: string
@@ -51,23 +51,23 @@ export interface ClaimedControl {
 const logger = createModuleLogger('Claims')
 
 /**
- * Takes over custom controls of the chosen banks, one control at a time: puts each in a MIDI mode so that presses
+ * Claims custom controls of the chosen banks, one control at a time: puts each in a MIDI mode so that presses
  * and turns are reported as `…/val` changes, and keeps the original settings so they can be put back.
  *
- * - `claim()` takes over every control (the Compact), or the given ones (again, after a reconnect).
- * - `use(control, used)` takes a control over when Companion starts using it and gives it back when Companion
+ * - `claim()` claims every control (the Compact), or the given ones (again, after a reconnect).
+ * - `use(control, used)` claims a control when Companion starts using it and gives it back when Companion
  *   stops (WING and Rack). The changes of one column run in order, so a quick used → empty → used ends right.
  *
- * Originals are read on every takeover, so giving a control back restores the engineer's latest version. Whether a
+ * Originals are read on every claim, so giving a control back restores the engineer's latest version. Whether a
  * control is ours is decided by what was recorded, not by its mode: the engineer may use our MIDI mode too. A
- * column's colour and LED are recorded when its first control is taken over, and restored when its last one is
+ * column's colour and LED are recorded when its first control is claimed, and restored when its last one is
  * given back.
  *
- * Custom control settings are part of the show (WRP p.177, p.179), so taking over edits the engineer's show and a
+ * Custom control settings are part of the show (WRP p.177, p.179), so a claim edits the engineer's show and a
  * snapshot recall can undo it. `takeBack()` keeps such a change as the new original and takes the control back.
  */
 export class ControlClaims {
-	readonly #client: WingOscClient
+	readonly #link: Pick<WingLink, 'read' | 'write'>
 	readonly #midiChannel: number
 	readonly #writes: (control: ClaimedControl) => DrawOptions
 	readonly #controls: ClaimedControl[] = []
@@ -79,17 +79,17 @@ export class ControlClaims {
 	/** Kept across reconnects, so a reconnect never records our own mode as the original. */
 	readonly #originalParts = new Map<string, OriginalPart>()
 	readonly #originalColumns = new Map<string, OriginalColumn>()
-	/** Logged once until a takeover of it succeeds */
+	/** Logged once until a claim of it succeeds */
 	readonly #unreadable = new Set<string>()
 
 	/** `writes`: whether Companion writes the control's label and its column's colour; only those are restored. */
 	constructor(
-		client: WingOscClient,
+		link: Pick<WingLink, 'read' | 'write'>,
 		banks: readonly Bank[],
 		midiChannel: number,
 		writes: (control: ClaimedControl) => DrawOptions,
 	) {
-		this.#client = client
+		this.#link = link
 		this.#midiChannel = midiChannel
 		this.#writes = writes
 
@@ -134,7 +134,7 @@ export class ControlClaims {
 		return bank.parts.some((part) => this.#taken.has(partPath(bank, column, part)))
 	}
 
-	/** Its original mode could not be read, so it is not taken over until its next draw or a reconnect. */
+	/** Its original mode could not be read, so it is not claimed until its next draw or a reconnect. */
 	isUnreadable(control: ClaimedControl): boolean {
 		return this.#unreadable.has(control.path)
 	}
@@ -177,7 +177,7 @@ export class ControlClaims {
 	 * The engineer changed taken-over settings of a column on the WING (or a snapshot recall did). Their new
 	 * values become the originals, so giving the control back restores their latest version, and a changed mode
 	 * is switched back to ours. Runs in the column's order with `use()`. Resolves with whether anything of the
-	 * column was still taken over; the caller writes Companion's label and colour again.
+	 * column was still claimed; the caller writes Companion's label and colour again.
 	 */
 	async takeBack(bank: Bank, column: number, edit: WingEdit): Promise<boolean> {
 		const first = bank.parts.map((part) => this.control(bank, column, part)).find((c) => c !== undefined)
@@ -265,21 +265,21 @@ export class ControlClaims {
 		this.#originalParts.delete(control.path)
 		const writes = this.#writes(control)
 		if (original) {
-			this.#client.set(`${control.path}/mode`, original.mode)
+			this.#link.write(`${control.path}/mode`, original.mode)
 			if (original.midi) {
 				for (const [key, value] of Object.entries(original.midi)) {
-					if (value !== undefined) this.#client.set(`${control.path}/${key}`, value)
+					if (value !== undefined) this.#link.write(`${control.path}/${key}`, value)
 				}
 			}
-			if (writes.names && original.name !== undefined) this.#client.set(`${control.path}/name`, original.name)
+			if (writes.names && original.name !== undefined) this.#link.write(`${control.path}/name`, original.name)
 		}
 		if (this.isColumnTaken(control.bank, control.column)) return
 
 		const column = columnPath(control.bank, control.column)
 		const originalColumn = this.#originalColumns.get(column)
 		this.#originalColumns.delete(column)
-		if (writes.colors && originalColumn?.led !== undefined) this.#client.set(`${column}/led`, originalColumn.led)
-		if (writes.colors && originalColumn?.col !== undefined) this.#client.set(`${column}/col`, originalColumn.col)
+		if (writes.colors && originalColumn?.led !== undefined) this.#link.write(`${column}/led`, originalColumn.led)
+		if (writes.colors && originalColumn?.col !== undefined) this.#link.write(`${column}/col`, originalColumn.col)
 		logger.debug(`Gave back ${control.path}`)
 	}
 
@@ -300,7 +300,7 @@ export class ControlClaims {
 
 	async #readMidi(control: ClaimedControl): Promise<OriginalPart['midi']> {
 		const [ch, cc, note, val] = await Promise.all(
-			['ch', 'cc', 'note', 'val'].map(async (k) => this.#client.get(`${control.path}/${k}`)),
+			['ch', 'cc', 'note', 'val'].map(async (k) => this.#value(`${control.path}/${k}`)),
 		)
 		return { ch, cc, note, val }
 	}
@@ -310,18 +310,24 @@ export class ControlClaims {
 		this.#originalColumns.set(path, definedOnly({ led, col }))
 	}
 
-	/** Once more if the reply is lost: once taken over, the console's value is ours and no longer the original. */
+	/** Once more if the reply is lost: once claimed, the console's value is ours and no longer the original. */
 	async #readOriginal(path: string): Promise<string | undefined> {
-		return (await this.#client.get(path)) ?? this.#client.get(path)
+		return (await this.#value(path)) ?? this.#value(path)
+	}
+
+	async #value(path: string): Promise<string | undefined> {
+		return (await this.#link.read(path)).value
 	}
 
 	#applyMode(control: ClaimedControl): void {
 		// The mode first: `ch`, `cc` and `val` only exist once the mode is a MIDI mode (WRP p.128–131)
-		this.#client.set(`${control.path}/mode`, modeFor(control.part))
-		this.#client.set(`${control.path}/ch`, this.#midiChannel)
-		this.#client.set(`${control.path}/cc`, control.cc)
-		// A button's LED shows its `val`: unlit until the console writes what Companion draws
-		this.#client.set(`${control.path}/val`, control.part === 'enc' ? ENCODER_CENTRE : BUTTON_UNLIT_VALUE)
+		this.#link.write([
+			[`${control.path}/mode`, modeFor(control.part)],
+			[`${control.path}/ch`, this.#midiChannel],
+			[`${control.path}/cc`, control.cc],
+			// A button's LED shows its `val`: unlit until the console writes what Companion draws
+			[`${control.path}/val`, control.part === 'enc' ? ENCODER_CENTRE : BUTTON_UNLIT_VALUE],
+		])
 	}
 }
 

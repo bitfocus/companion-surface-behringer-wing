@@ -1,10 +1,23 @@
 import type { OptionsObject, SomeCompanionInputField } from '@companion-surface/base'
 import { modelDisplayName, WING_MODELS, WING_NATIVE_PORT, WING_OSC_PORT, type WingModel } from './wing/info.js'
 import type { ControlEventSourceKind } from './events/source.js'
-import { COMPACT_GRIDS, COMPACT_PAGE_BUTTONS, type CompactGrid, type CompactPageButtons } from './wing/compact.js'
-import { COMPACT_USER } from './wing/banks.js'
-import { compactSetMenu, layerSetMenu, type SetMenu } from './set-menu.js'
-import { LAST_COMPANION_PAGE, MENU_PAGE, type PageHold, type PageRange } from './page-follower.js'
+import {
+	COMPACT_GRIDS,
+	COMPACT_PAGE_BUTTONS,
+	compactReadingOrder,
+	type CompactGrid,
+	type CompactPageButtons,
+} from './wing/compact.js'
+import { COLUMN_COUNT, COMPACT_USER } from './wing/banks.js'
+
+/** A step past it does not land, so a range without a last page stops there. */
+export const LAST_COMPANION_PAGE = 99
+
+export interface PageSpan {
+	first: number
+	/** null: no limit */
+	last: number | null
+}
 
 export const COMPACT_HOLDS = [
 	{ id: 'ends', label: 'Jump to the first / last page' },
@@ -35,7 +48,7 @@ export interface ConnectionConfig {
 	homeLayerInLayers: boolean
 	/** Page settings stored past Companion's last page, which are read as its last page */
 	pagesPastLast: Array<{ id: string; page: number }>
-	compactUserPages: PageRange
+	compactUserPages: PageSpan
 	compactWrap: boolean
 	compactHold: CompactHold
 	compactHoldPages: number
@@ -82,64 +95,6 @@ const USER_FIRST_PAGE_ID = 'compactUserFirstPage'
 const USER_LAST_PAGE_ID = 'compactUserLastPage'
 
 export const DEFAULT_LAYERS = '1'
-
-/**
- * One page per WING or Rack layer, a range for the Compact's User mode. undefined: a layer past the end of the
- * current set (`set`, an index into `config.sets`), which has no page in it.
- */
-export function pageRangeOf(config: ConnectionConfig, view: number, set = 0): PageRange | undefined {
-	if (config.model === 'compact') {
-		const current = config.sets[set] ?? config.sets[0]
-		const hold: PageHold = config.compactHold === 'jump' ? { jump: config.compactHoldPages } : config.compactHold
-		return {
-			...(current ?? config.compactUserPages),
-			wrap: config.compactWrap,
-			hold,
-			...(hasWingPage(config) ? { wingPage: true } : {}),
-			...(hasSetMenu(config) ? { home: MENU_PAGE } : {}),
-			...(current ? { set: setNames(config)[config.sets.indexOf(current)] } : {}),
-		}
-	}
-	const current = config.sets[set] ?? config.sets[0]
-	if (view === homeViewOf(config)) {
-		return hasSetMenu(config)
-			? { first: current.first, last: current.first, home: MENU_PAGE, homeOnly: true }
-			: undefined
-	}
-	if (!current) {
-		const page = config.startPage + view
-		return page <= PAGE_COUNT ? { first: page, last: page } : undefined
-	}
-	const page = current.first + view
-	return page <= current.last ? { first: page, last: page } : undefined
-}
-
-export function homeViewOf(config: ConnectionConfig): number | undefined {
-	return config.homeLayer === null ? undefined : config.views.length
-}
-
-export function setNames(config: ConnectionConfig): string[] {
-	return config.sets.map((set, index) => set.name ?? `SET ${index + 1}`)
-}
-
-export function hasSetMenu(config: ConnectionConfig): boolean {
-	if (config.sets.length === 0) return false
-	return config.model === 'compact' || config.homeLayer !== null
-}
-
-export function setMenuOf(config: ConnectionConfig): SetMenu {
-	return config.model === 'compact' ? compactSetMenu(config.compactPageButtons) : layerSetMenu()
-}
-
-export function setOf(config: ConnectionConfig, page: number): number | undefined {
-	const index = config.sets.findIndex((set) => page >= set.first && page <= set.last)
-	return index < 0 ? undefined : index
-}
-
-/** Without page buttons the WING page could be neither reached nor left, so the setting then does nothing. */
-export function hasWingPage(config: ConnectionConfig): boolean {
-	return config.model === 'compact' && config.compactWingPage && config.compactPageButtons !== 'none'
-}
 
 const IS_COMPACT = `$(options:model) == 'compact'`
 const IS_NOT_COMPACT = `$(options:model) != 'compact'`
@@ -527,7 +482,7 @@ export function parseConnectionConfig(raw: OptionsObject): ConnectionConfig {
 		pagesPastLast.push({ id, page: n })
 		return PAGE_COUNT
 	}
-	const compactUserPages = (): PageRange => {
+	const compactUserPages = (): PageSpan => {
 		const first = page(USER_FIRST_PAGE_ID, d.compactUserPages.first, 1)
 		const last = page(USER_LAST_PAGE_ID, d.compactUserPages.last ?? 0, 0)
 		return { first, last: last === 0 ? null : last }
@@ -585,8 +540,9 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		)
 	}
 	const noSetRead = config.sets.length === 0 && config.ignoredSets.length > 0
-	const menuSize = setMenuOf(config).capacity
-	if (hasSetMenu(config) && config.sets.length > menuSize) {
+	const hasSetMenu = config.sets.length > 0 && (config.model === 'compact' || config.homeLayer !== null)
+	const menuSize = config.model === 'compact' ? compactReadingOrder(config.compactPageButtons).length : 2 * COLUMN_COUNT
+	if (hasSetMenu && config.sets.length > menuSize) {
 		const one = config.sets.length === menuSize + 1
 		const left = one ? `set ${menuSize + 1} is` : `sets ${menuSize + 1}–${config.sets.length} are`
 		problems.push(
@@ -594,7 +550,7 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		)
 	}
 	if (config.model === 'compact') {
-		if (hasSetMenu(config) && config.compactPageButtons === 'none') {
+		if (hasSetMenu && config.compactPageButtons === 'none') {
 			problems.push('Sets need page buttons on the Compact to reach the set menu, so it shows only at start.')
 		}
 		const user = config.compactUserPages
@@ -606,7 +562,7 @@ export function setupProblems(config: ConnectionConfig): string[] {
 		}
 		return problems
 	}
-	const pageless = config.views.filter((_, view) => config.sets.length === 0 && pageRangeOf(config, view) === undefined)
+	const pageless = config.views.filter((_, view) => config.sets.length === 0 && config.startPage + view > PAGE_COUNT)
 	if (pageless.length > 0) {
 		problems.push(
 			`Layers ${pageless.join(', ')} would go past page ${PAGE_COUNT}, Companion's last page, so they have no page.`,

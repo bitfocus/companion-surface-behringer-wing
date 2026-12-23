@@ -8,132 +8,23 @@
  *   SOAK_SEED=1234 npx vitest run src/__tests__/soak.spec.ts
  *   SOAK_SEEDS=50 SOAK_STEPS=200 npx vitest run src/__tests__/soak.spec.ts
  *
- * The UDP network is replaced by an in-memory bus (`node:dgram` for the fake WING, `osc`'s UDPPort for the plugin),
- * with a link that can be cut to simulate a network drop.
+ * The WING is simulated behind the in-memory link, with native semantics; a network drop silences it.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { OptionsObject, SurfaceContext } from '@companion-surface/base'
-
-// ---------------------------------------------------------------------------------------------------------------
-// In-memory network
-// ---------------------------------------------------------------------------------------------------------------
-
-const net = vi.hoisted(() => {
-	type Rinfo = { address: string; port: number }
-	type Handler = (data: Buffer, from: Rinfo) => void
-	const sockets = new Map<number, Handler>()
-	const state = { up: true, latency: 1, nextPort: 40000, wingPort: 0 }
-	/** Deliver after `latency` ms (a fake timer), unless the link between plugin and WING is down. */
-	function send(data: Buffer, fromPort: number, toPort: number): void {
-		const crossesLink = fromPort === state.wingPort || toPort === state.wingPort
-		if (crossesLink && !state.up) return
-		const copy = Buffer.from(data)
-		setTimeout(() => {
-			if (crossesLink && !state.up) return
-			sockets.get(toPort)?.(copy, { address: '127.0.0.1', port: fromPort })
-		}, state.latency)
-	}
-	function reset(): void {
-		sockets.clear()
-		state.up = true
-		state.nextPort = 40000
-		state.wingPort = 0
-	}
-	return { sockets, state, send, reset }
-})
-
-vi.mock('node:dgram', async () => {
-	const { EventEmitter } = await import('node:events')
-	class MemSocket extends EventEmitter {
-		port = 0
-		bind(port: number, _host: string, cb: () => void): void {
-			this.port = port || net.state.nextPort++
-			net.state.wingPort = this.port
-			net.sockets.set(this.port, (data, from) =>
-				this.emit('message', data, { ...from, family: 'IPv4', size: data.length }),
-			)
-			cb()
-		}
-		address() {
-			return { address: '127.0.0.1', port: this.port, family: 'IPv4' }
-		}
-		send(data: Buffer, port: number, _address: string): void {
-			net.send(data, this.port, port)
-		}
-		close(): void {
-			net.sockets.delete(this.port)
-		}
-	}
-	const createSocket = () => new MemSocket()
-	return { default: { createSocket }, createSocket }
-})
-
-vi.mock('osc', async (importOriginal) => {
-	const real = (await importOriginal<{ default: unknown }>()).default as {
-		writePacket: (msg: unknown, opts: unknown) => Uint8Array
-		readPacket: (data: Uint8Array, opts: unknown) => unknown
-	}
-	const { EventEmitter } = await import('node:events')
-	class MemUDPPort extends EventEmitter {
-		readonly #remotePort: number
-		#port = 0
-		constructor(options: { remotePort: number }) {
-			super()
-			this.#remotePort = options.remotePort
-		}
-		open(): void {
-			this.#port = net.state.nextPort++
-			net.sockets.set(this.#port, (data, from) => {
-				let msg: unknown
-				try {
-					msg = real.readPacket(data, { metadata: true })
-				} catch {
-					return
-				}
-				this.emit('message', msg, undefined, from)
-			})
-			setTimeout(() => this.emit('ready'), 0)
-		}
-		send(msg: unknown): void {
-			if (!this.#port) throw new Error('not open')
-			net.send(Buffer.from(real.writePacket(msg, { metadata: true })), this.#port, this.#remotePort)
-		}
-		close(): void {
-			net.sockets.delete(this.#port)
-		}
-	}
-	return { default: { ...real, UDPPort: MemUDPPort } }
-})
-
-const claimRecords = vi.hoisted(() => ({ latest: undefined as undefined | { taken: { path: string }[] } }))
-
-// Whether a control is ours comes from the claim records, not its mode: the engineer may use our MIDI mode too
-vi.mock('../claims.js', async (importOriginal) => {
-	const real = await importOriginal<typeof import('../claims.js')>()
-	class RecordedClaims extends real.ControlClaims {
-		constructor(...args: ConstructorParameters<typeof real.ControlClaims>) {
-			super(...args)
-			claimRecords.latest = this
-		}
-	}
-	return { ...real, ControlClaims: RecordedClaims }
-})
-
 import { WingRemoteService } from '../remote.js'
 import { WingSurface } from '../surface.js'
 import { createGrid, type SurfaceGrid } from '../grid.js'
 import type { WingConsole } from '../console.js'
 import { viewsForModel, type Bank, type ControlPart } from '../wing/banks.js'
 import { toWingName } from '../wing/display.js'
-import {
-	defaultConnectionOptions,
-	hasSetMenu,
-	setMenuOf,
-	parseConnectionConfig,
-	setNames,
-	type ConnectionConfig,
-} from '../config.js'
-import { FakeWing, fakeInitialValues } from './fake-wing.js'
+import { defaultConnectionOptions, parseConnectionConfig, type ConnectionConfig } from '../config.js'
+import { hasSetMenu, setMenuOf, setNames } from '../navigator/ranges.js'
+import type { Navigator } from '../navigator/navigator.js'
+import { WingLink } from '../wing/link.js'
+import { fakeInitialValues } from './fake-wing.js'
+import { SimulatedWing } from './simulated-wing.js'
+import { SimulatedAdapter } from './simulated-adapter.js'
 
 // ---------------------------------------------------------------------------------------------------------------
 // Random
@@ -183,7 +74,6 @@ export interface Scenario {
 	pages: Record<number, Record<string, Button>>
 	startPage: number
 	canChangePage: boolean
-	echo: boolean
 }
 
 const MODEL_STRING: Record<Model, string> = { full: 'ngc-full', rack: 'wing-rack', compact: 'wing-compact' }
@@ -204,7 +94,7 @@ export function randomScenario(rng: Rng): Scenario {
 	const model = rng.pick<Model>(['full', 'rack', 'compact'])
 	const raw: Raw = {
 		...defaultConnectionOptions(),
-		eventSource: 'osc-subscription',
+		eventSource: 'native',
 		model,
 		address: '127.0.0.1',
 		restoreOnClose: true,
@@ -263,7 +153,6 @@ export function randomScenario(rng: Rng): Scenario {
 		pages,
 		startPage: rng.int(1, 99),
 		canChangePage: rng.chance(0.9),
-		echo: rng.chance(0.5) && process.env.SOAK_ECHO === '1',
 	}
 }
 
@@ -460,7 +349,7 @@ class FakeHost {
 		this.canChangePage = s.canChangePage
 	}
 
-	async open(console_: WingConsole, surfaceId: string): Promise<void> {
+	async open(console_: WingConsole, navigator: Navigator, surfaceId: string): Promise<void> {
 		if (this.surface) {
 			// Companion refuses a second surface with the same id while the first is open
 			this.refused++
@@ -504,7 +393,7 @@ class FakeHost {
 			},
 			sendVariableValue: () => {},
 		}
-		surface = new WingSurface(surfaceId, 'WING', console_, grid, context)
+		surface = new WingSurface(surfaceId, 'WING', console_, navigator, grid, context)
 		this.surface = surface
 		this.console = console_
 		this.grid = grid
@@ -607,8 +496,6 @@ export async function run(
 	actions: readonly Action[],
 	options: { stopAtFirst?: boolean } = {},
 ): Promise<RunResult> {
-	net.reset()
-	claimRecords.latest = undefined
 	errors.length = 0
 	const violations: Violation[] = []
 	const log: string[] = []
@@ -624,20 +511,20 @@ export async function run(
 	const onRejection = (reason: unknown) => errors.push(`unhandled rejection: ${String(reason)}`)
 	process.on('unhandledRejection', onRejection)
 
-	const wing = new FakeWing(MODEL_STRING[s.model], { ...fakeInitialValues(MODEL_STRING[s.model]), ...s.wing })
-	wing.echoRemoteSets = s.echo
+	const wing = new SimulatedWing(MODEL_STRING[s.model], { ...fakeInitialValues(MODEL_STRING[s.model]), ...s.wing })
 	if (process.env.SOAK_WIRE)
 		wing.onChange = (path, value, source) => log.push(`[${Date.now()}] wing ${source} ${path}=${value}`)
-	if (process.env.SOAK_DEBUG) process.stderr.write('wing start\n')
-	await wing.start()
-	if (process.env.SOAK_DEBUG) process.stderr.write('wing started\n')
 	const truth = new Map([...wing.values].filter(([p]) => SETTING.test(p)))
-	let raw: Raw = { ...s.raw, oscPort: wing.port }
+	let raw: Raw = s.raw
 	const host = new FakeHost(s)
-	const remote = new WingRemoteService()
+	const remote = new WingRemoteService({ linkTo: () => new WingLink(new SimulatedAdapter(wing)) })
+	let latestConsole: WingConsole | undefined
 	remote.on('surfacesConnected', (surfaces) => {
 		for (const info of surfaces) {
-			host.open(info.pluginInfo.console, info.surfaceId).catch((e) => errors.push(`open: ${e}`))
+			latestConsole = info.pluginInfo.console
+			host
+				.open(info.pluginInfo.console, info.pluginInfo.navigator, info.surfaceId)
+				.catch((e) => errors.push(`open: ${e}`))
 		}
 	})
 	const configOf = (): ConnectionConfig => parseConnectionConfig(raw)
@@ -714,7 +601,7 @@ export async function run(
 	const checkSettled = (step: number) => {
 		const c = configOf()
 		// Untaken parts and columns hold the engineer's values
-		const taken = (claimRecords.latest?.taken ?? []).map((c) => c.path)
+		const taken = latestConsole?.controls.claimedPaths ?? []
 		for (const path of settingPaths(wing.values)) {
 			const parts = path.split('/')
 			const owner = parts.slice(0, parts.length === 7 ? 6 : 5).join('/')
@@ -740,7 +627,7 @@ export async function run(
 		}
 		const surface = host.surface
 		const console_ = host.console
-		if (!surface || !console_ || !net.state.up) return
+		if (!surface || !console_ || wing.silent) return
 		// Companion holds no key that is not held on the WING
 		if (physicallyHeld.size === 0 && host.heldKeys.size > 0)
 			fail('stuck-key', step, `Companion still holds ${[...host.heldKeys.keys()].join(', ')}`)
@@ -880,12 +767,12 @@ export async function run(
 				break
 			}
 			case 'link':
-				net.state.up = action.up
+				wing.silent = !action.up
 				break
 			case 'drop':
-				net.state.up = false
+				wing.silent = true
 				await advance(action.ms)
-				net.state.up = true
+				wing.silent = false
 				await advance(3500)
 				break
 			case 'settle': {
@@ -917,7 +804,7 @@ export async function run(
 	await advance(9000)
 	checkStep(step, endFrom)
 	checkSettled(step)
-	const restoring = configOf().restoreOnClose && net.state.up
+	const restoring = configOf().restoreOnClose && !wing.silent
 	const closeFrom = wing.received.length
 	await during(remote.stopConnections([CONNECTION_ID]))
 	await advance(2000)
@@ -939,9 +826,7 @@ export async function run(
 		}
 	}
 	const timers = vi.getTimerCount()
-	// The fake WING's socket is closed below; nothing of the plugin may still run
 	if (timers > 0) fail('timers-after-close', step, `${timers} timers still pending after close`)
-	wing.stop()
 	process.off('unhandledRejection', onRejection)
 	for (const e of errors) fail(`error:${e.slice(0, 60)}`, step, e)
 	delete global_.SURFACE_LOGGER
@@ -1055,7 +940,7 @@ describe.runIf(process.env.SOAK_SEED || process.env.SOAK_SEEDS || process.env.SO
 			const result = await run(scenario, actions)
 			if (result.violations.length > 0) {
 				const lines = [
-					`SEED ${seed} (${scenario.model}) ${JSON.stringify(scenario.raw)} canChangePage=${scenario.canChangePage} echo=${scenario.echo} startPage=${scenario.startPage}`,
+					`SEED ${seed} (${scenario.model}) ${JSON.stringify(scenario.raw)} canChangePage=${scenario.canChangePage} startPage=${scenario.startPage}`,
 				]
 				for (const v of result.violations) {
 					lines.push(`  [${v.key}] step ${v.step}: ${v.message}`)
@@ -1080,12 +965,11 @@ describe.runIf(process.env.SOAK_SEED || process.env.SOAK_SEEDS || process.env.SO
 function scenarioOf(model: Model, raw: Raw, pages: Scenario['pages'], extra: Partial<Scenario> = {}): Scenario {
 	return {
 		model,
-		raw: { ...defaultConnectionOptions(), eventSource: 'osc-subscription', model, address: '127.0.0.1', ...raw },
+		raw: { ...defaultConnectionOptions(), eventSource: 'native', model, address: '127.0.0.1', ...raw },
 		wing: {},
 		pages,
 		startPage: 1,
 		canChangePage: true,
-		echo: false,
 		...extra,
 	}
 }
@@ -1176,10 +1060,7 @@ describe('soak findings', () => {
 			'full',
 			{ layers: '1', startPage: 1 },
 			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
-			{
-				wing: { '/$ctl/user/sel': '1' },
-				echo: true,
-			},
+			{ wing: { '/$ctl/user/sel': '1' } },
 		)
 		const { violations } = await run(s, [{ t: 'settle' }])
 		expect(messages(violations)).toEqual([])
@@ -1191,7 +1072,7 @@ describe('soak findings', () => {
 			'full',
 			{ layers: '1', startPage: 1 },
 			{ 1: { 'bu-1': { text: 'Go', color: RED } } },
-			{ wing: { '/$ctl/user/sel': '1' }, echo: true },
+			{ wing: { '/$ctl/user/sel': '1' } },
 		)
 		const { violations, keyDowns } = await run(s, [
 			{ t: 'settle' },

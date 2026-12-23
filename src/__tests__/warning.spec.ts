@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { TakeBackLog } from '../warning.js'
+import { BLINK_INTERVAL, TakeBackLog, TakeBackWarnings, WARNING_DURATION } from '../ownership/warning.js'
 import { banksForModel } from '../wing/banks.js'
 
 describe('TakeBackLog', () => {
@@ -70,5 +70,53 @@ describe('TakeBackLog', () => {
 			'Layer 1, column 1, upper button was changed on the WING; Companion took it back',
 			'Layer 1, column 1, lower button was changed on the WING; Companion took it back',
 		])
+	})
+})
+
+describe('TakeBackWarnings', () => {
+	const [layer1] = banksForModel('full')
+	let events: string[]
+	let warnings: TakeBackWarnings
+
+	beforeEach(() => {
+		vi.useFakeTimers()
+		events = []
+		warnings = new TakeBackWarnings({
+			led: (bank, column, on) => events.push(`led ${bank.id}/${column} ${on ? 1 : 0}`),
+			ended: (bank, column) => events.push(`ended ${bank.id}/${column}`),
+		})
+	})
+
+	afterEach(() => {
+		warnings.stopAll()
+		vi.useRealTimers()
+	})
+
+	it('blinks the LED and ends after the warning time', () => {
+		warnings.start(layer1, 1, ['bu'])
+		vi.advanceTimersByTime(BLINK_INTERVAL * 2)
+		expect(events).toEqual([`led ${layer1.id}/1 1`, `led ${layer1.id}/1 0`, `led ${layer1.id}/1 1`])
+		vi.advanceTimersByTime(WARNING_DURATION)
+		expect(events.at(-1)).toBe(`ended ${layer1.id}/1`)
+		expect(warnings.parts(layer1, 1)).toBeUndefined()
+	})
+
+	it('ends without writing once its last control is released', () => {
+		warnings.start(layer1, 1, ['bu', 'bd'], 'SETUP?')
+		expect(warnings.name(layer1, 1)).toBe('SETUP?')
+		expect(warnings.release(layer1, 1, 'bu')).toBe(false)
+		expect(warnings.release(layer1, 1, 'bd')).toBe(true)
+		vi.advanceTimersByTime(WARNING_DURATION)
+		expect(events.filter((e) => e.startsWith('ended'))).toEqual([])
+	})
+
+	it('ends every warning with its end writes, or stops them without', () => {
+		warnings.start(layer1, 1, ['bu'])
+		warnings.start(layer1, 2, ['bu'])
+		expect(warnings.endAll()).toBe(true)
+		expect(events.filter((e) => e.startsWith('ended'))).toEqual([`ended ${layer1.id}/1`, `ended ${layer1.id}/2`])
+		warnings.start(layer1, 3, ['bu'])
+		warnings.stopAll()
+		expect(warnings.endAll()).toBe(false)
 	})
 })
