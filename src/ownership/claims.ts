@@ -238,11 +238,9 @@ export class ControlClaims {
 		const column = columnPath(control.bank, control.column)
 		const firstOfColumn = !this.isColumnTaken(control.bank, control.column)
 		const stored = this.#originalColumns.get(column)
-		// Taken again after a reconnect: reads that went unanswered in the drop are read now, before ours are sent again
-		const incomplete = this.#taken.has(control.path) && (stored?.col === undefined || stored.led === undefined)
 		const [read] = await Promise.all([
 			this.#readOriginalPart(control),
-			firstOfColumn || !stored || incomplete ? this.#readOriginalColumn(column) : undefined,
+			firstOfColumn || !stored ? this.#readOriginalColumn(column) : undefined,
 		])
 		if (!read) {
 			this.#wanted.delete(control.path)
@@ -289,10 +287,11 @@ export class ControlClaims {
 			this.#readOriginal(`${control.path}/mode`),
 			this.#readOriginal(`${control.path}/name`),
 		])
-		const recorded = this.#originalParts.has(control.path)
-		if (mode === undefined) return recorded
+		const recorded = this.#originalParts.get(control.path)
+		if (mode === undefined) return recorded !== undefined
 		if (mode === modeFor(control.part) && recorded) return true
-		const original: OriginalPart = { mode, ...definedOnly({ name }) }
+		// Claimed again after a drop, the name may be our label: `ControlOwnership` checks whose it is
+		const original: OriginalPart = { mode, ...definedOnly({ name: recorded ? recorded.name : name }) }
 		if (MIDI_MODES.has(mode)) original.midi = await this.#readMidi(control)
 		this.#originalParts.set(control.path, original)
 		return true

@@ -233,6 +233,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			this.#reconcileControls((control) => claims.isUnreadable(control))
 		}
 		this.#onClaimsChanged()
+		if (resumed) this.#checkUnwritten()
 		return resumed
 	}
 
@@ -481,10 +482,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		if (path.endsWith('/led') && this.#warnings.parts(at.bank, at.column)) return true
 		const columnKey = columnPath(at.bank, at.column)
 		const setting = path.slice(columnKey.length + 1) as ColumnSetting
-		if (!this.#expected(at.bank, at.column).has(setting)) {
-			const reports = this.#unwrittenReports.get(columnKey) ?? new Set()
-			this.#unwrittenReports.set(columnKey, reports.add(setting))
-		}
+		if (!this.#expected(at.bank, at.column).has(setting)) this.#noteUnwritten(columnKey, setting)
 		// Mode and name are text, so the value only says that something changed
 		this.#onSettingChanged(at.bank, at.column)
 		return true
@@ -998,6 +996,20 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			else restore.names[parsePartSetting(setting).part] = value
 		})
 		return restore
+	}
+
+	/** Changes made during a drop come without a report, so the next check reads what Companion has not written too. */
+	#checkUnwritten(): void {
+		for (const [path, { bank, column }] of this.#settingPaths) {
+			const columnKey = columnPath(bank, column)
+			const setting = path.slice(columnKey.length + 1) as ColumnSetting
+			if (!this.#expected(bank, column).has(setting)) this.#noteUnwritten(columnKey, setting)
+		}
+	}
+
+	#noteUnwritten(columnKey: string, setting: ColumnSetting): void {
+		const reports = this.#unwrittenReports.get(columnKey) ?? new Set()
+		this.#unwrittenReports.set(columnKey, reports.add(setting))
 	}
 
 	/**

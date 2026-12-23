@@ -1620,6 +1620,49 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
 	}, 25000)
 
+	it("keeps the original name when only the mode changed during the drop, not Companion's label", async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, go, opts)
+		await elapse(200)
+		await dropAndReconnect(() => wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP'))
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
+		await during(console_.stop())
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('TAP')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
+	})
+
+	it('keeps a name, colour and LED changed during the drop on a layer not shown yet as the originals', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, go, { names: false, colors: false })
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
+		await dropAndReconnect(() => {
+			wing.recall({ '/$ctl/user/1/1/bu/name': 'Talk', '/$ctl/user/1/1/col': '5', '/$ctl/user/1/1/led': '1' })
+		})
+		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, { ...go, color: '#000000' }, opts)
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('0')
+		await during(console_.stop())
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
+	})
+
+	it("does not take Companion's LED for the original when the original colour could not be read", async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		wing.values.delete('/$ctl/user/1/1/col')
+		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, go, opts)
+		await elapse(3000)
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
+		await dropAndReconnect()
+		await during(console_.stop())
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('0')
+	})
+
 	it('tries again on a reconnect to take over a control whose original mode could not be read', async () => {
 		await connect()
 		const layer1 = views[0].banks[0]
