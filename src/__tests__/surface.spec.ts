@@ -2342,6 +2342,22 @@ describe('WingSurface: settings and buttons of the set menu', () => {
 })
 
 describe('WingSurface locked in Companion', () => {
+	it.each([300, 1000, 4000])('goes on with the start scan when unlocked %i ms after a lock during it', async (ms) => {
+		const host = fullHost({ layers: '1-4', startPage: 21 }, '1')
+		await host.start()
+		await elapse(400)
+		await host.lock(true)
+		await elapse(ms)
+		await host.lock(false)
+		await elapse(6000)
+		expect(warnedPageLock(host.wing)).toBe(false)
+		const modes = [1, 2, 3, 4].map((layer) => host.wing.values.get(`/$ctl/user/${layer}/1/bu/mode`))
+		expect([host.page, ...modes]).toEqual([21, 'MIDICCP', 'MIDICCP', 'MIDICCP', 'MIDICCP'])
+		await tap(host.wing, '1/1')
+		await elapse(100)
+		expect(host.keys).toEqual(['down bu-1@21', 'up bu-1@21'])
+	})
+
 	it('goes to the page of a layer selected while locked, also if a step came just before the lock', async () => {
 		const host = fullHost({ layers: '1-3', startPage: 21 }, '1')
 		await host.start()
