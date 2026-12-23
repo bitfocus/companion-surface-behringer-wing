@@ -2239,6 +2239,21 @@ describe('WingSurface: a Companion page change within 1.5 s of a step of its own
 		expect([host.wing.values.get('/$ctl/user/sel'), host.page]).toEqual(['2', 22])
 	})
 
+	it('while page changes are not allowed, shows the page Companion went to during a retry', async () => {
+		const host = fullHost({ layers: '1-4', startPage: 21 }, '1')
+		await host.start()
+		await elapse(3000)
+		host.canChangePage = false
+		host.wing.consoleSet('/$ctl/user/sel', 4)
+		await elapse(10000)
+		expect(shownName(host.wing, '4/1')).toBe('P21 bu-1')
+		host.drawPage()
+		await elapse(300)
+		host.goTo(22)
+		await elapse(3000)
+		expect(shownName(host.wing, '4/1')).toBe('P22 bu-1')
+	})
+
 	it('without sets, pulls Companion back to the page of the layer', async () => {
 		const host = fullHost({ layers: '1-3', startPage: 21 }, '1')
 		await host.start()

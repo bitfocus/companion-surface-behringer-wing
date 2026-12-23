@@ -453,9 +453,13 @@ export class PageFollower {
 		// A step the host ignores brings no draw, so waiting for one would never notice it
 		this.#cancelLandCheck = this.#setTimer(() => {
 			this.#cancelLandCheck = undefined
-			if (this.#scan || this.#landed || this.#warned || this.#target !== to) return
-			this.#warned = true
+			if (this.#scan || this.#landed || this.#target !== to) return
 			this.#target = undefined
+			if (this.#warned) {
+				if (this.#reportedPage !== this.#stepFrom) this.#options.onFollowed?.()
+				return
+			}
+			this.#warned = true
 			this.#options.onStuck()
 		}, SETTLE_MS)
 	}
