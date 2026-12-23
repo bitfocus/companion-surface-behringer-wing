@@ -1241,7 +1241,7 @@ describe('parseSetList', () => {
 		},
 	)
 
-	it.each(['#1', '2.', '1)', 'Act 2', 'Part 1/2', '24-7 Band', 'Tour 2026-27', 'AC/DC'])(
+	it.each(['#1', '2.', '1)', 'Act 2', 'Part 1/2', '24/7', '24-7 Band', 'Tour 2026-27', 'AC/DC'])(
 		'reads %s as a name',
 		(name) => {
 			expect(parseSetList(`${name} 11-15`)).toEqual({ sets: [{ name, first: 11, last: 15 }], ignored: [] })

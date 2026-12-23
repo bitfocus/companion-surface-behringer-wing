@@ -80,6 +80,7 @@ interface Scan {
 	index: number
 	currentPage: number
 	landedAt: number | undefined
+	awaitsUnlock: boolean
 	cancelTimer: (() => void) | undefined
 }
 
@@ -183,6 +184,8 @@ export class PageFollower {
 	#stepFrom: number | undefined
 	#steppedAt = -Infinity
 	#landed = false
+	/** Companion may have left the page the steps were counted from, as a late draw was still being checked */
+	#countedFromLeftPage = false
 	#warned = false
 	#cancelLandCheck: (() => void) | undefined
 	#cancelLateDrawCheck: (() => void) | undefined
@@ -262,6 +265,11 @@ export class PageFollower {
 		return this.#scan !== undefined
 	}
 
+	/** The first draw came, and the start scan is over */
+	get started(): boolean {
+		return this.#reportedPage !== undefined && !this.#scan
+	}
+
 	/** Since `onStuck`, until the surface reaches its target page */
 	get stuck(): boolean {
 		return this.#warned
@@ -279,7 +287,11 @@ export class PageFollower {
 		if (this.#scan) {
 			const { currentPage, pages, index } = this.#scan
 			if (page >= Math.min(currentPage, pages[index]) && page <= Math.max(currentPage, pages[index])) {
-				this.#onScanDraw(this.#scan, page)
+				if (this.#scan.awaitsUnlock) {
+					this.#scan.awaitsUnlock = false
+					this.#scan.currentPage = page
+					this.#scanStep(this.#scan)
+				} else this.#onScanDraw(this.#scan, page)
 				return
 			}
 			// Companion's own page change: the scan's next steps would not land
@@ -289,7 +301,15 @@ export class PageFollower {
 		}
 		const pages = first ? (this.#options.scanPages?.() ?? []) : []
 		if (pages.length > 0) {
-			this.#scan = { pages, origin: page, index: 0, currentPage: page, landedAt: undefined, cancelTimer: undefined }
+			this.#scan = {
+				pages,
+				origin: page,
+				index: 0,
+				currentPage: page,
+				landedAt: undefined,
+				awaitsUnlock: false,
+				cancelTimer: undefined,
+			}
 			this.#scanStep(this.#scan)
 			return
 		}
@@ -369,7 +389,8 @@ export class PageFollower {
 		const pages = this.#options.scanPages?.() ?? []
 		if (pages.join() === scan.pages.join()) return
 		this.#endScan(scan)
-		this.#scan = { ...scan, pages, index: 0, currentPage: scan.pages[scan.index], landedAt: undefined }
+		const currentPage = scan.awaitsUnlock ? scan.currentPage : scan.pages[scan.index]
+		this.#scan = { ...scan, pages, index: 0, currentPage, landedAt: undefined, awaitsUnlock: false }
 		this.#scanStep(this.#scan)
 	}
 
@@ -387,8 +408,9 @@ export class PageFollower {
 		const wait = Math.max(0, Math.min(SCAN_QUIET_MS, scan.landedAt + SCAN_MAX_MS - now))
 		scan.cancelTimer = this.#setTimer(() => {
 			scan.currentPage = scan.pages[scan.index]
-			scan.index++
 			scan.landedAt = undefined
+			if (this.#pausesForLock(scan)) return
+			scan.index++
 			this.#scanStep(scan)
 		}, wait)
 	}
@@ -404,6 +426,7 @@ export class PageFollower {
 			this.#options.onScanned?.()
 			return
 		}
+		if (this.#pausesForLock(scan)) return
 		// Already on it (the first page): its draws are coming, so wait for them to stop
 		if (page === scan.currentPage) {
 			this.#onScanDraw(scan, page)
@@ -411,14 +434,19 @@ export class PageFollower {
 		}
 		this.#step(scan.currentPage, page)
 		scan.cancelTimer = this.#setTimer(() => {
-			if (scan.landedAt !== undefined) return
+			if (scan.landedAt !== undefined || this.#pausesForLock(scan)) return
 			// Page changes are not allowed: stay where the surface is, as without a scan
 			this.#endScan(scan)
 			this.#target = undefined
-			if (this.#options.isLocked?.()) return
 			this.#warned = true
 			this.#options.onStuck()
 		}, SETTLE_MS)
+	}
+
+	/** The first draw after the unlock goes on with the scan. */
+	#pausesForLock(scan: Scan): boolean {
+		scan.awaitsUnlock = this.#options.isLocked?.() ?? false
+		return scan.awaitsUnlock
 	}
 
 	#endScan(scan: Scan): void {
@@ -454,8 +482,15 @@ export class PageFollower {
 	}
 
 	#step(from: number, to: number): void {
-		if (from === to || this.#options.isLocked?.()) return
+		if (from === to) return
+		if (this.#options.isLocked?.()) {
+			// Else the draws after an unlock, of the page an earlier step reached, would count as this one's
+			this.#target = undefined
+			return
+		}
 		if (!this.#settling()) this.#stepFrom = from
+		this.#countedFromLeftPage =
+			this.#cancelLateDrawCheck !== undefined || (this.#settling() && this.#countedFromLeftPage)
 		const [low, high] = this.#settling() ? this.#passing : [from, from]
 		this.#passing = [Math.min(low, from, to), Math.max(high, from, to)]
 		const steps = to - from
@@ -472,6 +507,11 @@ export class PageFollower {
 			if (this.#options.isLocked?.()) return
 			if (this.#warned) {
 				if (this.#reportedPage !== this.#stepFrom) this.#options.onFollowed?.()
+				return
+			}
+			if (this.#countedFromLeftPage && this.#reportedPage !== undefined) {
+				this.#followCompanion(this.#reportedPage, true)
+				this.#options.onFollowed?.()
 				return
 			}
 			this.#warned = true

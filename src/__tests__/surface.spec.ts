@@ -2214,6 +2214,20 @@ describe('WingSurface on a simulated full WING, layers 1-3 with sets 21-23 and H
 })
 
 describe('WingSurface: a Companion page change within 1.5 s of a step of its own', () => {
+	it('shows the page it is on, without PAGE LOCK?, if a page button is pressed right after that change', async () => {
+		const host = compactHost()
+		await host.start()
+		await elapse(2000)
+		await tap(host.wing, 'U4/4')
+		await elapse(200)
+		host.goTo(21)
+		await elapse(100)
+		await tap(host.wing, 'U4/4')
+		await elapse(3000)
+		expect(warnedPageLock(host.wing)).toBe(false)
+		expect(shownName(host.wing, 'U1/1')).toBe(`P${host.page} b1`)
+	})
+
 	it('on a Compact, shows the page Companion went back to', async () => {
 		const host = compactHost()
 		await host.start()
@@ -2311,16 +2325,19 @@ describe('WingSurface: a button held while its connection stops', () => {
 })
 
 describe('WingSurface: settings and buttons of the set menu', () => {
-	it('lights the coloured button under the finger that chose a set, once it is released', async () => {
-		const host = compactHost({ sets: '21-23, 31-33' })
-		await host.start()
-		await elapse(2000)
-		expect(host.navigator.isOnMenu(0)).toBe(true)
-		await tap(host.wing, 'U1/2', 150)
-		await elapse(3000)
-		expect(shownName(host.wing, 'U1/2')).toBe('P31 b9')
-		expect(host.wing.ledLit('/$ctl/user/U1/2/bu')).toBe(true)
-	})
+	it.each([60, 100, 150])(
+		'lights the coloured button under the finger that chose a set, after a tap of %i ms',
+		async (ms) => {
+			const host = compactHost({ sets: '21-23, 31-33' })
+			await host.start()
+			await elapse(2000)
+			expect(host.navigator.isOnMenu(0)).toBe(true)
+			await tap(host.wing, 'U1/2', ms)
+			await elapse(3000)
+			expect(shownName(host.wing, 'U1/2')).toBe('P31 b9')
+			expect(host.wing.ledLit('/$ctl/user/U1/2/bu')).toBe(true)
+		},
+	)
 
 	it('gives the buttons back on the WING page after its setting was unticked and ticked on the menu', async () => {
 		const host = compactHost({ sets: '21-23, 31-33', compactWingPage: true })
@@ -2342,6 +2359,54 @@ describe('WingSurface: settings and buttons of the set menu', () => {
 })
 
 describe('WingSurface locked in Companion', () => {
+	it('does the start scan after the unlock, also if the WING was lost in between', async () => {
+		const host = fullHost({ layers: '1-4', startPage: 21 }, '1')
+		host.locked = true
+		await host.start()
+		await elapse(3000)
+		host.wing.silent = true
+		await elapse(14000)
+		host.wing.silent = false
+		await elapse(3000)
+		await host.lock(false)
+		await elapse(5000)
+		const modes = [1, 2, 3, 4].map((layer) => host.wing.values.get(`/$ctl/user/${layer}/1/bu/mode`))
+		expect(modes).toEqual(['MIDICCP', 'MIDICCP', 'MIDICCP', 'MIDICCP'])
+	})
+
+	it.each([300, 1000, 4000])('goes on with the start scan when unlocked %i ms after a lock during it', async (ms) => {
+		const host = fullHost({ layers: '1-4', startPage: 21 }, '1')
+		await host.start()
+		await elapse(400)
+		await host.lock(true)
+		await elapse(ms)
+		await host.lock(false)
+		await elapse(6000)
+		expect(warnedPageLock(host.wing)).toBe(false)
+		const modes = [1, 2, 3, 4].map((layer) => host.wing.values.get(`/$ctl/user/${layer}/1/bu/mode`))
+		expect([host.page, ...modes]).toEqual([21, 'MIDICCP', 'MIDICCP', 'MIDICCP', 'MIDICCP'])
+		await tap(host.wing, '1/1')
+		await elapse(100)
+		expect(host.keys).toEqual(['down bu-1@21', 'up bu-1@21'])
+	})
+
+	it('goes to the page of a layer selected while locked, also if a step came just before the lock', async () => {
+		const host = fullHost({ layers: '1-3', startPage: 21 }, '1')
+		await host.start()
+		await elapse(3000)
+		host.wing.consoleSet('/$ctl/user/sel', 2)
+		await elapse(300)
+		await host.lock(true)
+		await elapse(200)
+		host.wing.consoleSet('/$ctl/user/sel', 3)
+		await elapse(300)
+		await host.lock(false)
+		await elapse(5000)
+		await tap(host.wing, '3/1')
+		await elapse(100)
+		expect([shownName(host.wing, '3/1'), host.keys]).toEqual(['P23 bu-1', ['down bu-1@23', 'up bu-1@23']])
+	})
+
 	it('shows no PAGE LOCK? on a layer change, and goes to the page of the layer once unlocked', async () => {
 		const host = fullHost({ layers: '1-3', startPage: 21 }, '1')
 		await host.start()

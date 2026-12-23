@@ -402,7 +402,7 @@ export function parseSetList(text: string): { sets: PageSet[]; ignored: IgnoredS
 	}
 	// More likely a missing comma, or another separator, as in `11-15; 21-25`
 	const holdsAnotherSet = (name: string) =>
-		/^[\d\s;/|&+\-–—]+$/.test(name) ||
+		/^[\d\s\-–—]+$|^[\d\s;/|&+\-–—]*[;/|&+]$/.test(name) ||
 		[...name.matchAll(/(?<!\d)(\d+)\s*[-–—]\s*(\d+)(?!\d)/g)].some(([, from, to]) => {
 			const [first, last] = [page(from), page(to)]
 			return first !== null && last !== null && first <= last
