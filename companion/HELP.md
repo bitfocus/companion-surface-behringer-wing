@@ -102,7 +102,8 @@ layer 4 page 24 and layer 9 page 25.
   skipped, with a warning (see "When the layers or sets are wrong").
 - A change to **Sets** applies at once, without a reconnect, and starts again from the first set.
 - With **Sets** empty, **First page** is used as before. Any text in **Sets** hides **First page**, even text
-  that is not a set: then **First page** is still used, with a warning. Clear **Sets** to see it again.
+  that is not a set. Then the layers start on page 1, whatever **First page** was, with a warning. Clear
+  **Sets** to see **First page** again.
 - Companion has pages 1–99. Pages past 99 cannot be used: such a set is skipped, and a layer whose page
   would be past 99 gets no page, with a warning.
 
@@ -251,8 +252,8 @@ The plugin checks the settings for these problems:
 - a set that overlaps another set (the later one is ignored)
 - a set in **Sets** whose pages are not a page 1–99 or a range, such as `abc`, `Opener 25-21` or `95-105`, or
   whose name is only numbers or holds another page range, such as `11-15; 21-25` (it is ignored)
-- text in **Sets** with no set that can be read (**First page**, and on the WING Compact User mode's **Last
-  page**, are used, although they are hidden while **Sets** has text)
+- text in **Sets** with no set that can be read (the default pages are used: from page 1 on a WING or WING Rack,
+  pages 11–15 on a WING Compact. Pages you typed before are not used, as they are hidden while **Sets** has text)
 - a **Home layer** that is not a layer 1–16 (there is no Home layer)
 - a **Home layer** that is also in **Layers** (it is used as the Home layer only)
 - more sets than the set menu has buttons for (the extra sets are left off the menu)
