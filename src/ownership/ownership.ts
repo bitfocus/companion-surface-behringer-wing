@@ -322,6 +322,14 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 	}
 
 	/**
+	 * As `draw`, for a view that is not shown: claims the control if it is used, but writes label and colour only if an
+	 * earlier draw did.
+	 */
+	drawUnshown(control: Control, display: PartDisplay): void {
+		this.draw(control, display, this.#drawOptionsOf(control.bank, control.column, control.part))
+	}
+
+	/**
 	 * The controls the plugin draws now, in every view: the page buttons, and the set menu's buttons while it is shown.
 	 * Menu buttons show their display whatever the surface's settings say. A button that leaves the menu is given
 	 * back, so the WING's own label and colour return, then claimed again if Companion uses it.
