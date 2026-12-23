@@ -1896,6 +1896,50 @@ describe('WingSurface on a simulated WING Compact: a setup hold for SETUP? on th
 	})
 })
 
+describe('WingSurface with a wrong setup, where the plugin itself draws column 1', () => {
+	it.each([
+		{
+			where: 'the left page button of a Compact',
+			modelString: 'wing-compact',
+			shown: ['/$ctl/cfg/cscmode', 'USER'],
+			raw: { model: 'compact', sets: 'Opener 11-15, abc' },
+			column: 'U1/1',
+			label: 'HOLD HOME',
+		},
+		{
+			where: 'the set menu on the Home layer',
+			modelString: 'ngc-full',
+			shown: ['/$ctl/user/sel', '16'],
+			raw: { model: 'full', layers: '1-2, 16', homeLayer: '16', sets: 'Opener 11-12, Encore 21-22' },
+			column: '16/1',
+			label: '|Opener',
+		},
+	])('shows SETUP? at start on $where for 6 s, then its label', async (c) => {
+		const wing = new SimulatedWing(c.modelString, { ...fakeInitialValues(c.modelString), [c.shown[0]]: c.shown[1] })
+		const config = parseConnectionConfig(c.raw)
+		const console_ = simulatedConsole(wing, config).console_
+		console_.start()
+		await elapse(10)
+		const companion = new FakeCompanion(11, {})
+		const grid = createGrid(config.model, { grid: config.compactGrid, pageButtons: config.compactPageButtons })
+		const surface = new WingSurface('wing-test', 'WING', console_, navigatorOf(console_), grid, companion.context)
+		companion.surface = surface
+		const value = (setting: string) => wing.values.get(`/$ctl/user/${c.column}/${setting}`)
+		try {
+			await surface.init()
+			await elapse(100)
+			expect(value('bu/name')).toBe('SETUP?')
+			expect(value('col')).toBe('9')
+			await elapse(6500)
+			expect(value('bu/name')).toBe(c.label)
+			expect(value('col')).toBe('18')
+		} finally {
+			await during(surface.close())
+			await during(console_.stop())
+		}
+	})
+})
+
 describe('WingSurface on a simulated WING that cannot change page: PAGE LOCK? after a Save', () => {
 	it('shows PAGE LOCK? again after a Save while the surface still cannot change page', async () => {
 		const wing = new SimulatedWing('ngc-full', { ...fakeInitialValues('ngc-full'), '/$ctl/user/sel': '2' })

@@ -430,6 +430,10 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		const claims = this.#claims
 		if (!claims || !this.#link.isReachable) return
 		const controls = bank.parts.flatMap((part) => claims.control(bank, SETUP_WARNING_COLUMN, part) ?? [])
+		const isTakenOverNow = controls.some((control) => claims.isPending(control) && !this.#setupHolds.has(control.path))
+		// Not for a control that another setup warning is taking over: the two would overwrite each other's label
+		if (isTakenOverNow) await claims.settled()
+		if (this.#stopped || claims !== this.#claims) return
 		for (const control of controls) this.#setupHolds.add(control.path)
 		const changed = await Promise.all(controls.map(async (control) => claims.use(control, true)))
 		if (this.#stopped || claims !== this.#claims) return
