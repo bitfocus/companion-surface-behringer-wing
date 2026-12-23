@@ -643,6 +643,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 				if (changed) delete this.#written.get(path)?.vals?.[control.part]
 				if (!claims.isTaken(control)) delete this.#written.get(path)?.names[control.part]
 				if (!claims.isColumnTaken(control.bank, control.column)) this.#written.delete(path)
+				if (changed && !claims.isTaken(control)) this.#clearWarning(control, claims)
 				if (warningEnded) this.#endWarning(control.bank, control.column)
 				this.#writeColumn(control.bank, control.column, this.#drawOptionsOf(control.bank, control.column, control.part))
 			})
@@ -838,6 +839,20 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			if (restore?.col !== undefined) this.#link.write(`${path}/col`, restore.col)
 			if (restore?.led !== undefined) this.#link.write(`${path}/led`, restore.led)
 		}
+	}
+
+	/** The give-back restores only what Companion writes, but the warning wrote label and colour whatever the settings. */
+	#clearWarning(control: ClaimedControl, claims: ControlClaims): void {
+		const { bank, column, part } = control
+		const path = columnPath(bank, column)
+		const restore = this.#restores.get(path)
+		if (!restore || !this.#link.isReachable) return
+		const restored = this.#restoreOptionsOf(control)
+		const name = restore.names[part]
+		if (!restored.names && name !== undefined) this.#link.write(`${control.path}/name`, name)
+		if (restored.colors || claims.isColumnTaken(bank, column)) return
+		if (restore.col !== undefined) this.#link.write(`${path}/col`, restore.col)
+		if (restore.led !== undefined) this.#link.write(`${path}/led`, restore.led)
 	}
 
 	/** Back on the same claims: write the ends of the warnings stopped while the console could not be reached. */

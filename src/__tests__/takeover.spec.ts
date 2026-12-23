@@ -395,6 +395,44 @@ describe('WingConsole: takeover edge cases', () => {
 		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('0')
 	})
 
+	it('with Write button colours off, a button emptied during its warning leaves no red behind', async () => {
+		await connect()
+		const button = { bank: views[0].banks[0], column: 1, part: 'bu' } as const
+		const off = { names: true, colors: false }
+		console_.controls.draw(button, go, off)
+		await elapse(400)
+		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
+		await elapse(500)
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('9')
+		console_.controls.draw(button, empty, off)
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('TAP')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('3')
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('0')
+	})
+
+	it('a layer not shown yet that is given back during a warning shows no COMPANION or red', async () => {
+		await connect()
+		const upper = { bank: views[0].banks[0], column: 1, part: 'bu' } as const
+		const lower = { ...upper, part: 'bd' } as const
+		for (const button of [upper, lower]) console_.controls.draw(button, go, { names: false, colors: false })
+		await elapse(400)
+		wing.recall({
+			'/$ctl/user/1/1/bu/mode': 'SOF',
+			'/$ctl/user/1/1/bu/name': 'Snap',
+			'/$ctl/user/1/1/bd/mode': 'TAP',
+			'/$ctl/user/1/1/col': '5',
+		})
+		await elapse(500)
+		expect(wing.values.get('/$ctl/user/1/1/bd/name')).toBe('COMPANION')
+		console_.controls.setEngineerViews([0])
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Snap')
+		expect(wing.values.get('/$ctl/user/1/1/bd/name')).not.toBe('COMPANION')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
+	})
+
 	it("an engineer's LED change during a warning is kept: close restores it", async () => {
 		await connect()
 		const layer1 = views[0].banks[0]
