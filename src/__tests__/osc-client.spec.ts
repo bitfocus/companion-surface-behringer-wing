@@ -105,6 +105,27 @@ describe('WingOscClient', () => {
 		expect(wing.setsTo(NAME)).toEqual(['Go'])
 	})
 
+	it('renews the Subscription at once after a short drop, which may have lost the renewal', async () => {
+		useSocketTime()
+		wing = new FakeWing('ngc-full')
+		await wing.start()
+		let renewals = 0
+		wing.onSubscribe = () => renewals++
+		client = new WingOscClient({ host: '127.0.0.1', port: wing.port })
+		client.start()
+		await passTime(500)
+		const source = new OscSubscriptionSource(client)
+		source.start()
+		await passTime(6000)
+		wing.deaf = true
+		await passTime(3000)
+		expect(renewals).toBe(1)
+		wing.deaf = false
+		await passTime(3500)
+		source.stop()
+		expect(renewals).toBe(2)
+	})
+
 	it('does not count a computer clock set forward as a lost console', async () => {
 		useSocketTime()
 		wing = new FakeWing('ngc-full')

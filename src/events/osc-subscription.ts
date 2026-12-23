@@ -32,6 +32,7 @@ export class OscSubscriptionSource extends EventEmitter<ControlEventSourceEvents
 		this.#started = true
 		this.#client.on('message', this.#onMessage)
 		this.#client.on('connected', this.#subscribe)
+		this.#client.on('interrupted', this.#subscribe)
 		if (this.#client.isConnected) this.#subscribe()
 		this.#timer = setInterval(this.#subscribe, SUBSCRIPTION_RENEW_INTERVAL)
 	}
@@ -43,6 +44,7 @@ export class OscSubscriptionSource extends EventEmitter<ControlEventSourceEvents
 		this.#timer = undefined
 		this.#client.off('message', this.#onMessage)
 		this.#client.off('connected', this.#subscribe)
+		this.#client.off('interrupted', this.#subscribe)
 		// There is no unsubscribe: the Subscription lapses 10 s after the last renewal
 	}
 
