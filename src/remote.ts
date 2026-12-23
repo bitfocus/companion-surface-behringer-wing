@@ -124,7 +124,7 @@ export class WingRemoteService
 			if (blocking.length > 0) {
 				this.#logger.warn(
 					`${connectionId} was saved by an earlier version of the plugin and has no valid value for ${blocking.map((id) => `"${settingLabel(id)}"`).join(', ')}. ` +
-						'Companion cannot save it (Save does nothing), so those settings stay at their defaults. ' +
+						'Companion cannot save it (Save does nothing) until every setting has a valid value. ' +
 						'In Surfaces > Remote, remove the connection and add it again.',
 				)
 			}
