@@ -40,6 +40,7 @@ function harness(raw: OptionsObject, options: { page?: number; views?: number; s
 		onStuck: () => stuck++,
 		onScanned: () => {},
 		onMoved: () => moved++,
+		onFollowed: () => {},
 	}
 	const views = options.views ?? 1
 	const advance = (ms: number) => {

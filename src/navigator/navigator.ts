@@ -38,6 +38,7 @@ export interface NavigatorPort {
 	onScanned(): void
 	/** A hold moved the page, with no press or draw to say so */
 	onMoved(): void
+	onFollowed(): void
 }
 
 /** A control the plugin draws itself, not Companion: a page button or a set menu button. */
@@ -104,6 +105,7 @@ export class Navigator {
 			changePage: (forward) => port.changePage(forward),
 			onStuck: () => port.onStuck(),
 			onScanned: () => port.onScanned(),
+			onFollowed: () => port.onFollowed(),
 			now: this.#clock.now,
 			setTimer: this.#clock.setTimer,
 		})

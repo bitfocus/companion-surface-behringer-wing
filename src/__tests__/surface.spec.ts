@@ -9,9 +9,13 @@ import { Navigator } from '../navigator/navigator.js'
 import { fakeInitialValues } from './fake-wing.js'
 import { SimulatedWing } from './simulated-wing.js'
 import { during, elapse, simulatedConsole, useSimulatedTime } from './simulated-adapter.js'
+import { closeHosts, compactHost, fullHost, shownName, tap } from './companion-host.js'
 
 beforeEach(() => useSimulatedTime())
-afterEach(() => vi.useRealTimers())
+afterEach(async () => {
+	await closeHosts()
+	vi.useRealTimers()
+})
 
 function fakeContext() {
 	const calls: string[] = []
@@ -2207,4 +2211,42 @@ describe('WingSurface on a simulated full WING, layers 1-3 with sets 21-23 and H
 		expect(value('8/1/enc/mode')).toBe('OFF')
 		expect(value('8/1/bd/mode')).toBe('OFF')
 	}, 15000)
+})
+
+describe('WingSurface: a Companion page change within 1.5 s of a step of its own', () => {
+	it('on a Compact, shows the page Companion went back to', async () => {
+		const host = compactHost()
+		await host.start()
+		await elapse(2000)
+		await tap(host.wing, 'U4/4')
+		await elapse(200)
+		expect([host.page, shownName(host.wing, 'U1/1')]).toEqual([22, 'P22 b1'])
+		host.goTo(21)
+		await elapse(1000)
+		expect(host.page).toBe(21)
+		expect([shownName(host.wing, 'U1/1'), shownName(host.wing, 'U4/4')]).toEqual(['P21 b1', 'PAGE 2 >'])
+	})
+
+	it('selects the layer of the page of the set Companion went to', async () => {
+		const host = fullHost({ layers: '1-3', sets: '21-23' }, '1')
+		await host.start()
+		await elapse(3000)
+		host.wing.consoleSet('/$ctl/user/sel', 3)
+		await elapse(300)
+		expect(host.page).toBe(23)
+		host.goTo(22)
+		await elapse(1000)
+		expect([host.wing.values.get('/$ctl/user/sel'), host.page]).toEqual(['2', 22])
+	})
+
+	it('without sets, pulls Companion back to the page of the layer', async () => {
+		const host = fullHost({ layers: '1-3', startPage: 21 }, '1')
+		await host.start()
+		await elapse(3000)
+		host.wing.consoleSet('/$ctl/user/sel', 3)
+		await elapse(300)
+		host.goTo(22)
+		await elapse(1000)
+		expect(host.page).toBe(23)
+	})
 })

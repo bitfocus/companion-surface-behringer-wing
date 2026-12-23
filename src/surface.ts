@@ -149,6 +149,10 @@ export class WingSurface implements SurfaceInstance {
 				this.#followWingPages()
 				this.#writePageButtons()
 			},
+			onFollowed: () => {
+				this.#writeKnown()
+				this.#followWingPages()
+			},
 		}
 	}
 

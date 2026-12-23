@@ -376,6 +376,40 @@ describe('PageFollower', () => {
 		expect(steps).toEqual([true, false, false, false, false])
 	})
 
+	it('takes a draw of a page passed on the way for a late one if the target is drawn again', () => {
+		const { follower, steps, advance } = setup()
+		follower.onDraw(10)
+		follower.onViewChanged(2)
+		expect(steps).toEqual([true, true])
+		for (const page of [11, 12, 11, 12, 11, 11]) {
+			follower.onDraw(page)
+			advance(100)
+			expect(follower.isCurrent(11)).toBe(false)
+		}
+		follower.onDraw(12)
+		advance(10000)
+		expect(steps).toEqual([true, true])
+	})
+
+	it('follows Companion to a page passed on the way once the target is not drawn again', () => {
+		const entered: number[] = []
+		const { follower, advance } = setupRanges(
+			(view) => ({ first: 10 + view, last: 10 + view }),
+			[],
+			(page) => entered.push(page) > 0,
+		)
+		follower.onDraw(10)
+		follower.onViewChanged(2)
+		follower.onDraw(12)
+		advance(1400)
+		follower.onDraw(11)
+		advance(150) // past the settling, before the check of the late draw
+		follower.onDraw(11)
+		expect(entered).toEqual([11])
+		advance(1000)
+		expect(entered).toEqual([11])
+	})
+
 	it('pulls a locked WING layer back when Companion moves the surface', () => {
 		const { follower, steps, advance } = setup(10)
 		follower.onDraw(10)
