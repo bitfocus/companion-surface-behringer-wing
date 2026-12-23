@@ -1773,6 +1773,32 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('0')
 	})
 
+	it("keeps the engineer's later name and colour on a control whose original has Companion's MIDI settings", async () => {
+		// As a close without a restore leaves it
+		await connect({
+			...fakeInitialValues('ngc-full'),
+			'/$ctl/user/1/1/bu/mode': 'MIDICCP',
+			'/$ctl/user/1/1/bu/ch': '16',
+			'/$ctl/user/1/1/bu/cc': '1',
+			'/$ctl/user/1/1/bu/note': '0',
+			'/$ctl/user/1/1/bu/val': '0',
+		})
+		const button = { bank: views[0].banks[0], column: 1, part: 'bu' } as const
+		console_.controls.draw(button, go, opts)
+		await elapse(400)
+		expect(wing.values.get('/$ctl/user/1/1/bu/cc')).toBe('1')
+		console_.controls.draw(button, empty, opts)
+		await elapse(4000)
+		wing.recall({ '/$ctl/user/1/1/bu/name': 'Talk', '/$ctl/user/1/1/col': '7' })
+		console_.controls.draw(button, go, opts)
+		await elapse(400)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
+		console_.controls.draw(button, empty, opts)
+		await elapse(400)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('7')
+	})
+
 	it('tries again on a reconnect to take over a control whose original mode could not be read', async () => {
 		await connect()
 		const layer1 = views[0].banks[0]

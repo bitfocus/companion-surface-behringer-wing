@@ -279,13 +279,18 @@ export class ControlClaims {
 		this.#givenBackParts.delete(control.path)
 		if (firstOfColumn) this.#givenBackColumns.delete(column)
 		const read = this.#originalParts.get(control.path)
-		const isOurs =
-			read?.mode === modeFor(control.part) &&
-			read.midi?.ch === String(this.#midiChannel) &&
-			read.midi.cc === String(control.cc)
-		if (!givenBack || !isOurs) return
+		// Originals that are our settings too, such as after a close without a restore, do not tell a lost give-back
+		if (!givenBack || this.#isOurs(control, givenBack) || !this.#isOurs(control, read)) return
 		this.#originalParts.set(control.path, givenBack)
 		if (firstOfColumn && givenBackColumn) this.#originalColumns.set(column, givenBackColumn)
+	}
+
+	#isOurs(control: ClaimedControl, part: OriginalPart | undefined): boolean {
+		return (
+			part?.mode === modeFor(control.part) &&
+			part.midi?.ch === String(this.#midiChannel) &&
+			part.midi.cc === String(control.cc)
+		)
 	}
 
 	#giveBack(control: ClaimedControl): void {
