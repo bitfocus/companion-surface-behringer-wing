@@ -1,6 +1,7 @@
 import { createModuleLogger } from '@companion-surface/base'
 import { columnPath, COLUMN_COUNT, partPath, type Bank, type ControlPart } from '../wing/banks.js'
 import { BUTTON_UNLIT_VALUE, ENCODER_CENTRE } from '../events/decoder.js'
+import { isColumnWide, parsePartSetting, type ColumnSetting } from '../wing/column.js'
 import type { WingLink } from '../wing/link.js'
 import type { DrawOptions } from './ownership.js'
 
@@ -211,6 +212,12 @@ export class ControlClaims {
 		})
 		if (changed) logger.debug(`${columnPath(bank, column)} was changed on the WING; took it back`)
 		return changed
+	}
+
+	originalOf(bank: Bank, column: number, setting: ColumnSetting): string | undefined {
+		if (isColumnWide(setting)) return this.#originalColumns.get(columnPath(bank, column))?.[setting]
+		const { part, key } = parsePartSetting(setting)
+		return this.#originalParts.get(partPath(bank, column, part))?.[key]
 	}
 
 	async keepOriginalName(control: ClaimedControl, name: string): Promise<void> {

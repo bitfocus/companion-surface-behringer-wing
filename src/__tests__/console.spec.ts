@@ -1186,6 +1186,24 @@ describe('WingConsole on a simulated full WING: warns SETUP? when the layers or 
 		expect(wing.values.get(`${COLUMN}/bu/mode`)).toBe('MIDICCP')
 	})
 
+	it.each(['bu/name', 'col'])('leaves nothing of SETUP? behind when the reply for %s is lost', async (setting) => {
+		await connect()
+		const get = wing.get.bind(wing)
+		let reads = 0
+		// The claim reads each original first; the warning reads it again
+		vi.spyOn(wing, 'get').mockImplementation((path) => {
+			const value = get(path)
+			return path === `${COLUMN}/${setting}` && ++reads === 2 ? undefined : value
+		})
+		console_.controls.showSetupWarning(console_.activeView)
+		await elapse(9000)
+		expect(reads).toBeGreaterThanOrEqual(2)
+		expect(wing.values.get(`${COLUMN}/bu/mode`)).toBe('MUTE')
+		expect(wing.values.get(`${COLUMN}/bu/name`)).toBe('Orig 1')
+		expect(wing.values.get(`${COLUMN}/col`)).toBe('3')
+		expect(wing.values.get(`${COLUMN}/led`)).toBe('0')
+	})
+
 	it('shows nothing when the setup is right', async () => {
 		await connect({})
 		console_.controls.showSetupWarning(console_.activeView)
