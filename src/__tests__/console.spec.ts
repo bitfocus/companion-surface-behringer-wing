@@ -1755,6 +1755,24 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Fog')
 	})
 
+	it('keeps the original colour when two buttons of a column are used again before the console got their give-back', async () => {
+		await connect()
+		const upper = { bank: views[0].banks[0], column: 1, part: 'bu' } as const
+		const lower = { ...upper, part: 'bd' } as const
+		for (const button of [upper, lower]) console_.controls.draw(button, go, opts)
+		await elapse(400)
+		wing.silent = true
+		for (const button of [upper, lower]) console_.controls.draw(button, empty, opts)
+		await elapse(4000)
+		wing.silent = false
+		for (const button of [upper, lower]) console_.controls.draw(button, go, opts)
+		await elapse(3000)
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('9')
+		await during(console_.stop())
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('3')
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('0')
+	})
+
 	it('tries again on a reconnect to take over a control whose original mode could not be read', async () => {
 		await connect()
 		const layer1 = views[0].banks[0]

@@ -80,8 +80,9 @@ export class ControlClaims {
 	/** Kept across reconnects, so a reconnect never records our own mode as the original. */
 	readonly #originalParts = new Map<string, OriginalPart>()
 	readonly #originalColumns = new Map<string, OriginalColumn>()
-	/** The originals last written back, by control, in case the console never got them */
-	readonly #givenBack = new Map<string, { part: OriginalPart; column?: OriginalColumn }>()
+	/** The originals last written back, in case the console never got them */
+	readonly #givenBackParts = new Map<string, OriginalPart>()
+	readonly #givenBackColumns = new Map<string, OriginalColumn>()
 	/** Logged once until a claim of it succeeds */
 	readonly #unreadable = new Set<string>()
 
@@ -272,18 +273,19 @@ export class ControlClaims {
 	 * settings; our channel and CC tell them from the engineer's own MIDI control.
 	 */
 	#keepUndelivered(control: ClaimedControl, firstOfColumn: boolean): void {
-		const givenBack = this.#givenBack.get(control.path)
-		this.#givenBack.delete(control.path)
+		const column = columnPath(control.bank, control.column)
+		const givenBack = this.#givenBackParts.get(control.path)
+		const givenBackColumn = this.#givenBackColumns.get(column)
+		this.#givenBackParts.delete(control.path)
+		if (firstOfColumn) this.#givenBackColumns.delete(column)
 		const read = this.#originalParts.get(control.path)
 		const isOurs =
 			read?.mode === modeFor(control.part) &&
 			read.midi?.ch === String(this.#midiChannel) &&
 			read.midi.cc === String(control.cc)
 		if (!givenBack || !isOurs) return
-		this.#originalParts.set(control.path, givenBack.part)
-		if (firstOfColumn && givenBack.column) {
-			this.#originalColumns.set(columnPath(control.bank, control.column), givenBack.column)
-		}
+		this.#originalParts.set(control.path, givenBack)
+		if (firstOfColumn && givenBackColumn) this.#originalColumns.set(column, givenBackColumn)
 	}
 
 	#giveBack(control: ClaimedControl): void {
@@ -299,14 +301,14 @@ export class ControlClaims {
 				}
 			}
 			if (writes.names && original.name !== undefined) this.#link.write(`${control.path}/name`, original.name)
-			this.#givenBack.set(control.path, { part: original })
+			this.#givenBackParts.set(control.path, original)
 		}
 		if (this.isColumnTaken(control.bank, control.column)) return
 
 		const column = columnPath(control.bank, control.column)
 		const originalColumn = this.#originalColumns.get(column)
 		this.#originalColumns.delete(column)
-		if (original) this.#givenBack.set(control.path, { part: original, column: originalColumn })
+		if (originalColumn) this.#givenBackColumns.set(column, originalColumn)
 		if (writes.colors && originalColumn?.led !== undefined) this.#link.write(`${column}/led`, originalColumn.led)
 		if (writes.colors && originalColumn?.col !== undefined) this.#link.write(`${column}/col`, originalColumn.col)
 		logger.debug(`Gave back ${control.path}`)
