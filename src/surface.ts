@@ -63,6 +63,8 @@ export class WingSurface implements SurfaceInstance {
 		const onView = (index: number | null) => this.#onViewChanged(index)
 		const onConfig = () => {
 			this.#navigator.setConfig(this.#console.config)
+			// Without WING pages, the console forgets the views given back
+			this.#wingPages = undefined
 			// onStuck does not fire again while the surface stays stuck
 			if (this.#navigator.stuck) this.#console.controls.showPageLockWarning(this.#console.activeView)
 			this.#followWingPages()
