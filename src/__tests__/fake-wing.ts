@@ -197,7 +197,8 @@ export function fakeInitialValues(model: string): Record<string, string> {
 		? ['U1', 'U2', 'U3', 'U4', 'MM', 'D1', 'D2', 'D3', 'D4']
 		: Array.from({ length: 16 }, (_, i) => String(i + 1))
 	const initial: Record<string, string> = {}
-	if (!isCompact) initial['/$ctl/user/sel'] = '1'
+	if (isCompact) initial['/$ctl/cfg/cscmode'] = 'USER'
+	else initial['/$ctl/user/sel'] = '1'
 	for (const bank of banks) {
 		Object.assign(initial, compactBankValues(bank))
 		if (!isCompact) {

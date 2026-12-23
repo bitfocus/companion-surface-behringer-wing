@@ -105,7 +105,6 @@ for (const path of Object.keys(initialValues))
 			new Map(Object.entries(initialValues)),
 			path.slice(0, -'/name'.length),
 		)
-if (model === 'compact') initialValues[CSCMODE_PATH] = 'USER'
 if (flags.snapshot) {
 	try {
 		const values = snapshotValues(
