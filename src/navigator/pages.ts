@@ -6,6 +6,11 @@ import { toWingName } from '../wing/display.js'
 const SETTLE_MS = 1500
 /** If the surface is stuck off its page, try again at most this often (page changes may be allowed later). */
 const RETRY_MS = 5000
+/**
+ * Companion queues draws per control, so one of a page passed on the way can still arrive after the target's first. The
+ * target's own draw of that control follows it: only without one for this long did Companion change the page.
+ */
+const LATE_DRAW_MS = 250
 /** While scanning, a page is drawn once no draw for it came for this long... */
 const SCAN_QUIET_MS = 250
 /** ...or this long after it first came, whichever is sooner. */
@@ -47,6 +52,8 @@ export interface PageFollowerOptions {
 	rangeOf: (view: number) => PageRange | undefined
 	/** One step, as `SurfaceContext.changePage` */
 	changePage: (forward: boolean) => void
+	/** The host drops page changes and sends no draws while the surface is locked, whatever its settings */
+	isLocked?: () => boolean
 	/** The pages to visit once at start, in order, so Companion draws each of them. Read at the first draw and on `realign`. */
 	scanPages?: () => number[]
 	/** Called once if a step did not land, which means page changes are not allowed for the surface */
@@ -57,6 +64,8 @@ export interface PageFollowerOptions {
 	 * stay there (the view shown changes to one whose range holds it), false to be pulled back.
 	 */
 	enter?: (page: number) => boolean
+	/** A timer, not a draw, showed that Companion had changed the page: its draws may all have come already */
+	onFollowed?: () => void
 	now?: () => number
 	setTimer?: SetTimer
 }
@@ -176,6 +185,7 @@ export class PageFollower {
 	#landed = false
 	#warned = false
 	#cancelLandCheck: (() => void) | undefined
+	#cancelLateDrawCheck: (() => void) | undefined
 
 	constructor(options: PageFollowerOptions) {
 		this.#options = options
@@ -185,6 +195,7 @@ export class PageFollower {
 
 	close(): void {
 		this.#cancelLandCheck?.()
+		this.#cancelLateDrawCheck?.()
 		this.#scan?.cancelTimer?.()
 		this.#scan = undefined
 	}
@@ -247,6 +258,10 @@ export class PageFollower {
 		return this.#warned && !this.#scan ? this.#reportedPage : this.targetPage
 	}
 
+	get scanning(): boolean {
+		return this.#scan !== undefined
+	}
+
 	/** Since `onStuck`, until the surface reaches its target page */
 	get stuck(): boolean {
 		return this.#warned
@@ -257,10 +272,20 @@ export class PageFollower {
 		if (page === undefined) return
 		const previous = this.#reportedPage
 		const first = previous === undefined
+		const moved = page !== previous || this.#cancelLateDrawCheck !== undefined
+		this.#cancelLateDrawCheck?.()
+		this.#cancelLateDrawCheck = undefined
 		this.#reportedPage = page
 		if (this.#scan) {
-			this.#onScanDraw(this.#scan, page)
-			return
+			const { currentPage, pages, index } = this.#scan
+			if (page >= Math.min(currentPage, pages[index]) && page <= Math.max(currentPage, pages[index])) {
+				this.#onScanDraw(this.#scan, page)
+				return
+			}
+			// Companion's own page change: the scan's next steps would not land
+			this.#endScan(this.#scan)
+			this.#target = undefined
+			this.#options.onScanned?.()
 		}
 		const pages = first ? (this.#options.scanPages?.() ?? []) : []
 		if (pages.length > 0) {
@@ -282,12 +307,26 @@ export class PageFollower {
 		if (page === this.targetPage) this.#warned = false
 		if (first || this.#settling() || page === this.targetPage) {
 			if (first) this.#align()
+			else if (this.#landed && this.#settling() && page !== this.#target) this.#checkLateDraw(page)
 			return
 		}
+		this.#followCompanion(page, moved)
+	}
 
-		// Companion changed the page: keep it inside the view's range
+	#checkLateDraw(page: number): void {
+		this.#cancelLateDrawCheck = this.#setTimer(() => {
+			this.#cancelLateDrawCheck = undefined
+			const steppedSince = !this.#landed
+			if (steppedSince) return
+			this.#target = undefined
+			this.#followCompanion(page, true)
+			this.#options.onFollowed?.()
+		}, LATE_DRAW_MS)
+	}
+
+	#followCompanion(page: number, moved: boolean): void {
 		const range = this.#view === null ? undefined : this.#options.rangeOf(this.#view)
-		if (page !== previous && !(range && inRange(page, range)) && this.#options.enter?.(page)) {
+		if (moved && !(range && inRange(page, range)) && this.#options.enter?.(page)) {
 			const entered = this.#view === null ? undefined : this.#options.rangeOf(this.#view)
 			if (this.#view !== null && entered && inRange(page, entered)) this.#use(this.#view, page)
 			return
@@ -376,6 +415,7 @@ export class PageFollower {
 			// Page changes are not allowed: stay where the surface is, as without a scan
 			this.#endScan(scan)
 			this.#target = undefined
+			if (this.#options.isLocked?.()) return
 			this.#warned = true
 			this.#options.onStuck()
 		}, SETTLE_MS)
@@ -414,7 +454,7 @@ export class PageFollower {
 	}
 
 	#step(from: number, to: number): void {
-		if (from === to) return
+		if (from === to || this.#options.isLocked?.()) return
 		if (!this.#settling()) this.#stepFrom = from
 		const [low, high] = this.#settling() ? this.#passing : [from, from]
 		this.#passing = [Math.min(low, from, to), Math.max(high, from, to)]
@@ -427,9 +467,14 @@ export class PageFollower {
 		// A step the host ignores brings no draw, so waiting for one would never notice it
 		this.#cancelLandCheck = this.#setTimer(() => {
 			this.#cancelLandCheck = undefined
-			if (this.#scan || this.#landed || this.#warned || this.#target !== to) return
-			this.#warned = true
+			if (this.#scan || this.#landed || this.#target !== to) return
 			this.#target = undefined
+			if (this.#options.isLocked?.()) return
+			if (this.#warned) {
+				if (this.#reportedPage !== this.#stepFrom) this.#options.onFollowed?.()
+				return
+			}
+			this.#warned = true
 			this.#options.onStuck()
 		}, SETTLE_MS)
 	}

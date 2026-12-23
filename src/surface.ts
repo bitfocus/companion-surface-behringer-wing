@@ -63,6 +63,8 @@ export class WingSurface implements SurfaceInstance {
 		const onView = (index: number | null) => this.#onViewChanged(index)
 		const onConfig = () => {
 			this.#navigator.setConfig(this.#console.config)
+			// Without WING pages, the console forgets the views given back
+			this.#wingPages = undefined
 			// onStuck does not fire again while the surface stays stuck
 			if (this.#navigator.stuck) this.#console.controls.showPageLockWarning(this.#console.activeView)
 			this.#followWingPages()
@@ -136,6 +138,7 @@ export class WingSurface implements SurfaceInstance {
 	#port(): NavigatorPort {
 		return {
 			changePage: (forward) => this.#context.changePage(forward),
+			isLocked: () => this.#context.isLocked,
 			selectView: (view) => this.#console.selectView(view),
 			onStuck: () => {
 				this.#console.controls.showPageLockWarning(this.#console.activeView)
@@ -148,6 +151,10 @@ export class WingSurface implements SurfaceInstance {
 			onMoved: () => {
 				this.#followWingPages()
 				this.#writePageButtons()
+			},
+			onFollowed: () => {
+				this.#writeKnown()
+				this.#followWingPages()
 			},
 		}
 	}
@@ -280,6 +287,8 @@ export class WingSurface implements SurfaceInstance {
 			return
 		}
 		if (this.#navigator.isOnMenu(index)) return
+		// Companion is on another layer's page, and would run that page's button
+		if (this.#navigator.scanning) return
 		const id = this.#grid.idFor(control)
 		if (!id) return
 		switch (input.type) {

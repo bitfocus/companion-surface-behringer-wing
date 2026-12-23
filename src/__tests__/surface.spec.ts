@@ -9,9 +9,13 @@ import { Navigator } from '../navigator/navigator.js'
 import { fakeInitialValues } from './fake-wing.js'
 import { SimulatedWing } from './simulated-wing.js'
 import { during, elapse, simulatedConsole, useSimulatedTime } from './simulated-adapter.js'
+import { closeHosts, compactHost, fullHost, shownName, tap, warnedPageLock } from './companion-host.js'
 
 beforeEach(() => useSimulatedTime())
-afterEach(() => vi.useRealTimers())
+afterEach(async () => {
+	await closeHosts()
+	vi.useRealTimers()
+})
 
 function fakeContext() {
 	const calls: string[] = []
@@ -2207,4 +2211,160 @@ describe('WingSurface on a simulated full WING, layers 1-3 with sets 21-23 and H
 		expect(value('8/1/enc/mode')).toBe('OFF')
 		expect(value('8/1/bd/mode')).toBe('OFF')
 	}, 15000)
+})
+
+describe('WingSurface: a Companion page change within 1.5 s of a step of its own', () => {
+	it('on a Compact, shows the page Companion went back to', async () => {
+		const host = compactHost()
+		await host.start()
+		await elapse(2000)
+		await tap(host.wing, 'U4/4')
+		await elapse(200)
+		expect([host.page, shownName(host.wing, 'U1/1')]).toEqual([22, 'P22 b1'])
+		host.goTo(21)
+		await elapse(1000)
+		expect(host.page).toBe(21)
+		expect([shownName(host.wing, 'U1/1'), shownName(host.wing, 'U4/4')]).toEqual(['P21 b1', 'PAGE 2 >'])
+	})
+
+	it('selects the layer of the page of the set Companion went to', async () => {
+		const host = fullHost({ layers: '1-3', sets: '21-23' }, '1')
+		await host.start()
+		await elapse(3000)
+		host.wing.consoleSet('/$ctl/user/sel', 3)
+		await elapse(300)
+		expect(host.page).toBe(23)
+		host.goTo(22)
+		await elapse(1000)
+		expect([host.wing.values.get('/$ctl/user/sel'), host.page]).toEqual(['2', 22])
+	})
+
+	it('while page changes are not allowed, shows the page Companion went to during a retry', async () => {
+		const host = fullHost({ layers: '1-4', startPage: 21 }, '1')
+		await host.start()
+		await elapse(3000)
+		host.canChangePage = false
+		host.wing.consoleSet('/$ctl/user/sel', 4)
+		await elapse(10000)
+		expect(shownName(host.wing, '4/1')).toBe('P21 bu-1')
+		host.drawPage()
+		await elapse(300)
+		host.goTo(22)
+		await elapse(3000)
+		expect(shownName(host.wing, '4/1')).toBe('P22 bu-1')
+	})
+
+	it('without sets, pulls Companion back to the page of the layer', async () => {
+		const host = fullHost({ layers: '1-3', startPage: 21 }, '1')
+		await host.start()
+		await elapse(3000)
+		host.wing.consoleSet('/$ctl/user/sel', 3)
+		await elapse(300)
+		host.goTo(22)
+		await elapse(1000)
+		expect(host.page).toBe(23)
+	})
+})
+
+describe('WingSurface during the start scan', () => {
+	it('passes no press or turn to Companion, which is on the page of another layer', async () => {
+		const host = fullHost({ layers: '1-8', startPage: 21 }, '1')
+		await host.start()
+		await elapse(700)
+		expect(host.page).toBeGreaterThan(21)
+		expect(shownName(host.wing, '1/1')).toBe('P21 bu-1')
+		await tap(host.wing, '1/1')
+		host.wing.consoleSet('/$ctl/user/1/1/enc/val', 66)
+		await elapse(5000)
+		expect(host.keys).toEqual([])
+		await tap(host.wing, '1/1')
+		await elapse(100)
+		expect(host.keys).toEqual(['down bu-1@21', 'up bu-1@21'])
+	})
+
+	it('follows a Companion page change, without PAGE LOCK?', async () => {
+		const host = fullHost({ layers: '1-4', sets: '21-24, 31-34' }, '1')
+		await host.start()
+		await elapse(400)
+		expect(host.page).toBe(22)
+		host.goTo(32)
+		await elapse(10000)
+		expect(warnedPageLock(host.wing)).toBe(false)
+		expect([host.wing.values.get('/$ctl/user/sel'), host.page]).toEqual(['2', 32])
+	})
+})
+
+describe('WingSurface: a button held while its connection stops', () => {
+	it.each(['a Save that restarts', 'disabling'])('is released in Companion: %s', async (how) => {
+		const host = compactHost()
+		await host.start()
+		await elapse(2000)
+		host.wing.press('/$ctl/user/U1/1/bu')
+		await elapse(100)
+		if (how === 'disabling') await during(host.remote.stopConnections(['c']))
+		else await host.save({ midiChannel: 5 })
+		await elapse(1000)
+		host.wing.release('/$ctl/user/U1/1/bu')
+		await elapse(3000)
+		expect(host.keys).toEqual(['down b1@21', 'up b1@21'])
+	})
+})
+
+describe('WingSurface: settings and buttons of the set menu', () => {
+	it('lights the coloured button under the finger that chose a set, once it is released', async () => {
+		const host = compactHost({ sets: '21-23, 31-33' })
+		await host.start()
+		await elapse(2000)
+		expect(host.navigator.isOnMenu(0)).toBe(true)
+		await tap(host.wing, 'U1/2', 150)
+		await elapse(3000)
+		expect(shownName(host.wing, 'U1/2')).toBe('P31 b9')
+		expect(host.wing.ledLit('/$ctl/user/U1/2/bu')).toBe(true)
+	})
+
+	it('gives the buttons back on the WING page after its setting was unticked and ticked on the menu', async () => {
+		const host = compactHost({ sets: '21-23, 31-33', compactWingPage: true })
+		await host.start()
+		await elapse(2000)
+		await tap(host.wing, 'U4/3', 700)
+		await elapse(2000)
+		expect(host.navigator.isOnMenu(0)).toBe(true)
+		await host.save({ compactWingPage: false })
+		await elapse(2000)
+		await host.save({ compactWingPage: true })
+		await elapse(2000)
+		await tap(host.wing, 'U4/4')
+		await elapse(3000)
+		expect(shownName(host.wing, 'U4/4')).toBe('SET 1 >')
+		const taken = [...host.wing.values].filter(([path, v]) => /\/U\d\/\d\/bu\/mode$/.test(path) && v === 'MIDICCP')
+		expect(taken.map(([path]) => path)).toEqual(['/$ctl/user/U4/3/bu/mode', '/$ctl/user/U4/4/bu/mode'])
+	})
+})
+
+describe('WingSurface locked in Companion', () => {
+	it('shows no PAGE LOCK? on a layer change, and goes to the page of the layer once unlocked', async () => {
+		const host = fullHost({ layers: '1-3', startPage: 21 }, '1')
+		await host.start()
+		await elapse(3000)
+		await host.lock(true)
+		host.wing.consoleSet('/$ctl/user/sel', 2)
+		await elapse(3000)
+		await host.lock(false)
+		await elapse(1000)
+		expect(warnedPageLock(host.wing)).toBe(false)
+		expect([host.page, shownName(host.wing, '2/1')]).toEqual([22, 'P22 bu-1'])
+	})
+
+	it.each([500, 1200])('shows no PAGE LOCK? if unlocked %i ms after a layer change', async (ms) => {
+		const host = fullHost({ layers: '1-3', startPage: 21 }, '1')
+		await host.start()
+		await elapse(3000)
+		await host.lock(true)
+		host.wing.consoleSet('/$ctl/user/sel', 2)
+		await elapse(ms)
+		await host.lock(false)
+		await elapse(3000)
+		expect(warnedPageLock(host.wing)).toBe(false)
+		expect(host.page).toBe(22)
+	})
 })

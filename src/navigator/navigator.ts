@@ -32,12 +32,14 @@ const SYSTEM_CLOCK: Clock = { now: () => Date.now(), setTimer: defaultSetTimer }
 export interface NavigatorPort {
 	/** One step, as `SurfaceContext.changePage` */
 	changePage(forward: boolean): void
+	isLocked(): boolean
 	selectView(view: number): void
 	/** Once, when a step did not land: page changes are not allowed for the surface */
 	onStuck(): void
 	onScanned(): void
 	/** A hold moved the page, with no press or draw to say so */
 	onMoved(): void
+	onFollowed(): void
 }
 
 /** A control the plugin draws itself, not Companion: a page button or a set menu button. */
@@ -102,8 +104,10 @@ export class Navigator {
 						),
 			enter: (page) => this.#enterSet(page),
 			changePage: (forward) => port.changePage(forward),
+			isLocked: () => port.isLocked(),
 			onStuck: () => port.onStuck(),
 			onScanned: () => port.onScanned(),
+			onFollowed: () => port.onFollowed(),
 			now: this.#clock.now,
 			setTimer: this.#clock.setTimer,
 		})
@@ -204,6 +208,10 @@ export class Navigator {
 
 	get pageToShow(): number | undefined {
 		return this.#pages?.pageToShow
+	}
+
+	get scanning(): boolean {
+		return this.#pages?.scanning ?? false
 	}
 
 	get stuck(): boolean {
