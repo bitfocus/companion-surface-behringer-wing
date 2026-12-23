@@ -235,7 +235,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			this.#reconcileControls((control) => claims.isUnreadable(control))
 		}
 		this.#onClaimsChanged()
-		if (resumed) this.#checkUnwritten()
+		if (resumed) this.checkUnwritten()
 		return resumed
 	}
 
@@ -1019,7 +1019,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 	}
 
 	/** Changes made during a drop come without a report, so the next check reads what Companion has not written too. */
-	#checkUnwritten(): void {
+	checkUnwritten(): void {
 		for (const [path, { bank, column }] of this.#settingPaths) {
 			const columnKey = columnPath(bank, column)
 			const setting = path.slice(columnKey.length + 1) as ColumnSetting

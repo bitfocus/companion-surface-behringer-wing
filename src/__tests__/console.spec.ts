@@ -1838,6 +1838,25 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
 	})
 
+	it('keeps a name and colour changed during a short drop on a layer not shown yet as the originals', async () => {
+		await connect()
+		const button = { bank: views[0].banks[0], column: 1, part: 'bu' } as const
+		console_.controls.draw(button, go, { names: false, colors: false })
+		await elapse(400)
+		wing.silent = true
+		await elapse(3000)
+		wing.recall({ '/$ctl/user/1/1/bu/name': 'Talk', '/$ctl/user/1/1/col': '5' })
+		wing.silent = false
+		await elapse(15000)
+		expect(console_.reconnected).toBe(false)
+		console_.controls.draw(button, go, opts)
+		await elapse(400)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
+		await during(console_.stop())
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
+	})
+
 	it('tries again on a reconnect to take over a control whose original mode could not be read', async () => {
 		await connect()
 		const layer1 = views[0].banks[0]
