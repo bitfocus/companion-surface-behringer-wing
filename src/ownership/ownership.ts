@@ -426,6 +426,11 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		if (this.#stopped || claims !== this.#claims) return
 		if (changed.some(Boolean)) this.#onClaimsChanged()
 		await this.#warnWithoutTakeBack(bank, SETUP_WARNING_COLUMN, name)
+		// No control could be claimed, so no warning ends the hold. A claim still queued is another warning's
+		const shown = this.#warnings.parts(bank, SETUP_WARNING_COLUMN) !== undefined
+		if (!shown && !controls.some((control) => claims.isPending(control))) {
+			this.#releaseSetupHolds(bank, SETUP_WARNING_COLUMN)
+		}
 	}
 
 	/** Where a press of `valPath` goes; undefined when it is not claimed, so it is someone else's and not decoded. */

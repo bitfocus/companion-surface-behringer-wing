@@ -1351,6 +1351,60 @@ describe('WingConsole on a simulated Compact: warns SETUP? on button 1', () => {
 		expect(wing.values.get('/$ctl/user/U1/1/col')).toBe('3')
 	})
 
+	it.each([
+		['one warning', false],
+		['two warnings', true],
+	])('does not hold button 1 for good when %s got no reply in a short drop', async (_name, both) => {
+		wing = new SimulatedWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+		console_ = consoleOn(wing, {
+			...DEFAULT_CONNECTION_CONFIG,
+			model: 'compact',
+			views: ['U'],
+			ignoredSets: [{ set: 'abc', reason: 'unreadable' }],
+			compactPageButtons: 'none',
+			compactWingPage: false,
+			compactOnlyUsed: true,
+		})
+		console_.start()
+		await elapse(200)
+		const button1 = { bank: console_.views[0].banks[0], column: 1, part: 'bu' } as const
+		const opts = { names: true, colors: true }
+		wing.silent = true
+		console_.controls.showSetupWarning(0)
+		if (both) console_.controls.showPageLockWarning(0)
+		await elapse(3500)
+		wing.silent = false
+		await elapse(10000)
+		console_.controls.draw(button1, { text: 'Go', color: '#ff0000' }, opts)
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MIDICCP')
+		console_.controls.draw(button1, { text: '', color: '#000000' }, opts)
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+	})
+
+	it('still shows a warning when a second one comes while button 1 is being taken over', async () => {
+		wing = new SimulatedWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
+		console_ = consoleOn(wing, {
+			...DEFAULT_CONNECTION_CONFIG,
+			model: 'compact',
+			views: ['U'],
+			ignoredSets: [{ set: 'abc', reason: 'unreadable' }],
+			compactPageButtons: 'none',
+			compactWingPage: false,
+			compactOnlyUsed: true,
+		})
+		console_.start()
+		await elapse(200)
+		console_.controls.showSetupWarning(0)
+		console_.controls.showPageLockWarning(0)
+		await elapse(200)
+		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('SETUP?')
+		await elapse(6200)
+		expect(wing.values.get('/$ctl/user/U1/1/bu/mode')).toBe('MUTE')
+		expect(wing.values.get('/$ctl/user/U1/1/bu/name')).toBe('Orig 1')
+	})
+
 	it('gives the setup hold back when the connection stops during SETUP?, even with Restore when closed off', async () => {
 		wing = new SimulatedWing('wing-compact', { ...fakeInitialValues('wing-compact'), '/$ctl/cfg/cscmode': 'USER' })
 		let ready = false
