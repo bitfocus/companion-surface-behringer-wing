@@ -185,6 +185,17 @@ describe('WingLink', () => {
 			expect(changes).toEqual([[NAME, 'Eng']])
 		})
 
+		it('takes a native label that reads as a number for text', async () => {
+			link.watch([NAME])
+			for (const label of ['+1', '1.0', '007']) {
+				link.write(NAME, label)
+				await elapse(500)
+			}
+			wing.consoleSet(NAME, '05')
+			await elapse(10)
+			expect(changes).toEqual([[NAME, '05']])
+		})
+
 		it('reports an engineer’s label that matches a label of ours from a moment ago', async () => {
 			link.watch([NAME])
 			link.write(NAME, 'Go')

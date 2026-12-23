@@ -26,7 +26,7 @@ export interface WingAdapterEvents {
 	/** Writes and reports, a release too, may have been lost */
 	interrupted: []
 	sent: [path: string, value: string]
-	/** Text is NaN, unless the adapter has it as `text` */
+	/** Text the adapter does not have as `text` is NaN, or a number if it reads as one */
 	value: [path: string, value: number, text?: string]
 }
 
@@ -78,6 +78,7 @@ const READ_AGAIN_MS = 100
  * of ours there is not a lost write.
  */
 const SETTING_PATH = /^\/\$ctl\/user\/.+\/(mode|name|col|led)$/
+const TEXT_PATH = /\/(mode|name)$/
 const BUTTON_VAL_PATH = /\/(bu|bd)\/val$/
 
 /**
@@ -287,7 +288,7 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 			this.#onChange(path, text)
 			return
 		}
-		if (!Number.isNaN(value)) {
+		if (!Number.isNaN(value) && !TEXT_PATH.test(path)) {
 			this.#onChange(path, value)
 			return
 		}
