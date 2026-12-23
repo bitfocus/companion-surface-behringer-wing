@@ -129,6 +129,13 @@ describe('WingLink', () => {
 			expect(wing.values.get(MODE)).toBe('MIDICCP')
 		})
 
+		it('does not send a write left over from a drop once the same path was written again', async () => {
+			await drop(() => link.write(NAME, 'Go'))
+			link.write(NAME, 'Stop')
+			link.resendUnconfirmed()
+			expect(wing.values.get(NAME)).toBe('Stop')
+		})
+
 		it('drops the writes left over from a drop when told to', async () => {
 			link.write(NAME, 'Go')
 			await drop(() => link.write(NAME, 'Stop'))

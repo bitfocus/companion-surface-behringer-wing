@@ -178,6 +178,7 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 	write(pathOrBatch: string | ReadonlyArray<readonly [string, WingValue]>, value?: WingValue): void {
 		const batch = typeof pathOrBatch === 'string' ? [[pathOrBatch, value!] as const] : pathOrBatch
 		for (const [path, v] of batch) {
+			this.#unconfirmed.delete(path)
 			this.#adapter.set(path, v)
 			this.#noteWritten(path, String(v))
 			if (path.endsWith('/mode')) this.#relisten()
