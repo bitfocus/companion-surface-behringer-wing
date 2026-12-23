@@ -2,7 +2,7 @@ import { createModuleLogger } from '@companion-surface/base'
 import { columnPath, COLUMN_COUNT, partPath, type Bank, type ControlPart } from '../wing/banks.js'
 import { BUTTON_UNLIT_VALUE, ENCODER_CENTRE } from '../events/decoder.js'
 import { isColumnWide, parsePartSetting, type ColumnSetting } from '../wing/column.js'
-import type { WingLink } from '../wing/link.js'
+import type { Reading, WingLink } from '../wing/link.js'
 import type { DrawOptions } from './ownership.js'
 
 /** MIDI CC, push (WRP p.130) */
@@ -250,7 +250,7 @@ export class ControlClaims {
 		const stored = this.#originalColumns.get(column)
 		const [read] = await Promise.all([
 			this.#readOriginalPart(control),
-			firstOfColumn || !stored ? this.#readOriginalColumn(column) : undefined,
+			firstOfColumn || !stored || this.#taken.has(control.path) ? this.#readOriginalColumn(column, stored) : undefined,
 		])
 		if (!read) {
 			this.#wanted.delete(control.path)
@@ -326,11 +326,12 @@ export class ControlClaims {
 			this.#readOriginal(`${control.path}/name`),
 		])
 		const recorded = this.#originalParts.get(control.path)
-		if (mode === undefined) return recorded !== undefined
-		if (mode === modeFor(control.part) && recorded) return true
-		// Claimed again after a drop, the name may be our label: `ControlOwnership` checks whose it is
-		const original: OriginalPart = { mode, ...definedOnly({ name: recorded ? recorded.name : name }) }
-		if (MIDI_MODES.has(mode)) original.midi = await this.#readMidi(control)
+		// Claimed again after a drop, the name may be our label
+		if (recorded && name.whose === 'not-ours') recorded.name = name.value
+		if (mode.value === undefined) return recorded !== undefined
+		if (mode.value === modeFor(control.part) && recorded) return true
+		const original: OriginalPart = { mode: mode.value, ...definedOnly({ name: recorded ? recorded.name : name.value }) }
+		if (MIDI_MODES.has(mode.value)) original.midi = await this.#readMidi(control)
 		this.#originalParts.set(control.path, original)
 		return true
 	}
@@ -342,14 +343,20 @@ export class ControlClaims {
 		return { ch, cc, note, val }
 	}
 
-	async #readOriginalColumn(path: string): Promise<void> {
+	/** `recorded`: the originals so far, when the column is claimed again after a drop and may show our colour and LED */
+	async #readOriginalColumn(path: string, recorded?: OriginalColumn): Promise<void> {
 		const [led, col] = await Promise.all([this.#readOriginal(`${path}/led`), this.#readOriginal(`${path}/col`)])
-		this.#originalColumns.set(path, definedOnly({ led, col }))
+		const isOriginal = ({ whose }: Reading) => !recorded || whose === 'not-ours'
+		this.#originalColumns.set(path, {
+			...recorded,
+			...definedOnly({ led: isOriginal(led) ? led.value : undefined, col: isOriginal(col) ? col.value : undefined }),
+		})
 	}
 
 	/** Once more if the reply is lost: once claimed, the console's value is ours and no longer the original. */
-	async #readOriginal(path: string): Promise<string | undefined> {
-		return (await this.#value(path)) ?? this.#value(path)
+	async #readOriginal(path: string): Promise<Reading> {
+		const reading = await this.#link.read(path)
+		return reading.value === undefined ? this.#link.read(path) : reading
 	}
 
 	async #value(path: string): Promise<string | undefined> {

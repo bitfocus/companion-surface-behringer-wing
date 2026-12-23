@@ -1799,6 +1799,25 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('7')
 	})
 
+	it('keeps a snapshot recalled during a drop as the originals when PAGE LOCK? was up as the console was lost', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		for (const part of layer1.parts) console_.controls.draw({ bank: layer1, column: 1, part }, go, opts)
+		await elapse(400)
+		wing.silent = true
+		await elapse(8000)
+		console_.controls.showPageLockWarning(0)
+		await elapse(4000)
+		expect(console_.info).toBeNull()
+		wing.recall({ '/$ctl/user/1/1/bu/mode': 'SOF', '/$ctl/user/1/1/bu/name': 'Snap', '/$ctl/user/1/1/col': '5' })
+		await startAgain()
+		await elapse(8000)
+		await during(console_.stop())
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('SOF')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Snap')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
+	})
+
 	it('tries again on a reconnect to take over a control whose original mode could not be read', async () => {
 		await connect()
 		const layer1 = views[0].banks[0]
