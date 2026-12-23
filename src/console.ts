@@ -297,9 +297,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#releaseHeldControl(valPath)
 	}
 
-	#releaseHeldControl(valPath: string): void {
+	#releaseHeldControl(valPath: string): boolean {
 		const ref = this.#decoder.release(valPath)
 		if (ref) this.#listener?.onInput({ type: 'up', ref }, 'companion')
+		return ref !== null
 	}
 
 	#clearTimers(): void {
@@ -311,7 +312,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 
 	/** A control given back while held no longer reports its release, so Companion would keep the key down. */
 	#onClaimsChanged(released: readonly string[], encoders: readonly string[]): void {
-		for (const path of released) this.#releaseHeldControl(path)
+		for (const path of released) if (this.#releaseHeldControl(path)) this.#controls.releasedEarly(path)
 		for (const path of encoders) this.#decoder.setEncoderValue(path, ENCODER_CENTRE)
 		this.#watch()
 	}

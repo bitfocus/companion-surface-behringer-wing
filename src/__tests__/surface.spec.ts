@@ -2325,16 +2325,19 @@ describe('WingSurface: a button held while its connection stops', () => {
 })
 
 describe('WingSurface: settings and buttons of the set menu', () => {
-	it('lights the coloured button under the finger that chose a set, once it is released', async () => {
-		const host = compactHost({ sets: '21-23, 31-33' })
-		await host.start()
-		await elapse(2000)
-		expect(host.navigator.isOnMenu(0)).toBe(true)
-		await tap(host.wing, 'U1/2', 150)
-		await elapse(3000)
-		expect(shownName(host.wing, 'U1/2')).toBe('P31 b9')
-		expect(host.wing.ledLit('/$ctl/user/U1/2/bu')).toBe(true)
-	})
+	it.each([60, 100, 150])(
+		'lights the coloured button under the finger that chose a set, after a tap of %i ms',
+		async (ms) => {
+			const host = compactHost({ sets: '21-23, 31-33' })
+			await host.start()
+			await elapse(2000)
+			expect(host.navigator.isOnMenu(0)).toBe(true)
+			await tap(host.wing, 'U1/2', ms)
+			await elapse(3000)
+			expect(shownName(host.wing, 'U1/2')).toBe('P31 b9')
+			expect(host.wing.ledLit('/$ctl/user/U1/2/bu')).toBe(true)
+		},
+	)
 
 	it('gives the buttons back on the WING page after its setting was unticked and ticked on the menu', async () => {
 		const host = compactHost({ sets: '21-23, 31-33', compactWingPage: true })

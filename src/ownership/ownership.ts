@@ -100,6 +100,8 @@ const REPEAT_WINDOW = 2000
 const SETUP_WARNING_COLUMN = 1
 /** ms. After Companion's redraw that follows a release. */
 const RELIGHT_FALLBACK_MS = 300
+/** ms. After the claim's `val` 0 and the time in which the link takes a release for its echo. */
+const HIDDEN_RELEASE_MS = 200
 const BUTTON_PRESSED_VALUE = 127
 // The WING shows an empty name as its own `CC…` label; a space shows blank and is kept as written
 const BLANK_NAME = ' '
@@ -472,6 +474,18 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			if (this.#stopped || !this.#claims?.isTaken(control)) return
 			this.#writeColumn(bank, column, { names: false, colors: false })
 		}, RELIGHT_FALLBACK_MS)
+		this.#relightTimers.add(timer)
+	}
+
+	/**
+	 * A button given back while held (a set menu button that chose a set). If Companion claims it again at once, the
+	 * WING's release right after may pass for the echo of the claim's `val` 0, and nothing says that the LED went off.
+	 */
+	releasedEarly(valPath: string): void {
+		const timer = setTimeout(() => {
+			this.#relightTimers.delete(timer)
+			this.pressed(valPath, false)
+		}, HIDDEN_RELEASE_MS)
 		this.#relightTimers.add(timer)
 	}
 
