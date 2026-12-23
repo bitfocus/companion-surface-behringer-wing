@@ -7,6 +7,8 @@ export interface ControlEventSourceEvents {
 	 * parameter changed. A source that has the text passes it as `text`.
 	 */
 	value: [path: string, value: number, text?: string]
+	/** Reports, a release too, may have been missed: at each drop, and again once the paths are heard again */
+	interrupted: []
 }
 
 /**
@@ -20,6 +22,12 @@ export interface ControlEventSource extends EventEmitter<ControlEventSourceEvent
 
 	/** Safe to call once; reconnects are the source's own job. */
 	start(): void
+
+	/**
+	 * The console answers again after it was lost. For a source with a connection of its own, which may be gone
+	 * without a sign.
+	 */
+	recover?(): void
 
 	/** Releases every socket and timer. The source is not reused afterwards. */
 	stop(): void

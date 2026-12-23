@@ -21,7 +21,10 @@ export class OscAdapter extends EventEmitter<WingAdapterEvents> implements WingA
 		super()
 		this.#client = new WingOscClient(options)
 		this.#createSource = createSource
-		this.#client.on('connected', (info) => this.emit('connected', info))
+		this.#client.on('connected', (info) => {
+			this.#source?.recover?.()
+			this.emit('connected', info)
+		})
 		this.#client.on('lost', () => this.emit('lost'))
 		this.#client.on('interrupted', () => this.emit('interrupted'))
 		this.#client.on('sent', (path, value) => this.emit('sent', path, value))
@@ -62,6 +65,7 @@ export class OscAdapter extends EventEmitter<WingAdapterEvents> implements WingA
 		if (!this.#source) {
 			const source = this.#createSource(this.#client)
 			source.on('value', (path, value, text) => this.emit('value', path, value, text))
+			source.on('interrupted', () => this.emit('interrupted'))
 			source.start()
 			this.#source = source
 		}

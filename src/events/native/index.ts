@@ -51,7 +51,14 @@ import net from 'node:net'
 import { createModuleLogger, type ModuleLogger } from '@companion-surface/base'
 import type { ControlEventSource, ControlEventSourceEvents } from '../source.js'
 import { AUDIO_ENGINE_CHANNEL, NativeFrameDecoder, encodeFrame } from './framing.js'
-import { encodeChildDefinitionsRequest, parseTokens, tokenValue, type NodeDefinition, type Token } from './tokens.js'
+import {
+	encodeChildDefinitionsRequest,
+	parseTokens,
+	ROOT_ID,
+	tokenValue,
+	type NodeDefinition,
+	type Token,
+} from './tokens.js'
 import { resolvePath } from './resolver.js'
 
 export { NativeFrameDecoder, encodeFrame, AUDIO_ENGINE_CHANNEL } from './framing.js'
@@ -112,11 +119,15 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 	#keepAliveTimer: NodeJS.Timeout | undefined
 	#reconnectTimer: NodeJS.Timeout | undefined
 	#retryTimer: NodeJS.Timeout | undefined
+	/** Runs until any data shows that the console still knows the connection */
+	#silenceTimer: NodeJS.Timeout | undefined
 	#reconnectDelay: number
 	#failuresLogged = 0
 
 	#watched: string[] = []
 	readonly #resolved = new Map<string, number>()
+	/** Heard before the connection dropped, and not since */
+	readonly #missed = new Set<string>()
 	readonly #pathsById = new Map<number, string[]>()
 	readonly #childrenCache = new Map<number, Promise<NodeDefinition[]>>()
 	#inflight: InflightRequest | undefined
@@ -162,6 +173,21 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 		this.#watched = []
 	}
 
+	/** Connects without waiting for the delay. An open connection is kept if the console still answers on it. */
+	recover(): void {
+		this.#reconnectDelay = this.#reconnectMinMs
+		if (this.#reconnectTimer) {
+			clearTimeout(this.#reconnectTimer)
+			this.#reconnectTimer = undefined
+			this.#connect()
+			return
+		}
+		const socket = this.#socket
+		if (!socket || !this.#connected || this.#silenceTimer) return
+		this.#silenceTimer = setTimeout(() => socket.destroy(), this.#requestTimeoutMs)
+		void this.#resolveAll()
+	}
+
 	setWatchedPaths(paths: readonly string[]): void {
 		this.#watched = [...new Set(paths)]
 		const watched = new Set(this.#watched)
@@ -204,6 +230,7 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 			this.#teardownConnection()
 			if (wasConnected) this.#logger.info('Disconnected')
 			this.#scheduleReconnect()
+			this.emit('interrupted')
 		})
 	}
 
@@ -228,6 +255,8 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 		this.#keepAliveTimer = undefined
 		clearTimeout(this.#retryTimer)
 		this.#retryTimer = undefined
+		clearTimeout(this.#silenceTimer)
+		this.#silenceTimer = undefined
 		this.#failInflight(new Error('connection closed'))
 
 		const socket = this.#socket
@@ -243,6 +272,7 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 		this.#pending = Buffer.alloc(0)
 		this.#currentId = undefined
 		this.#childrenCache.clear()
+		for (const path of this.#resolved.keys()) this.#missed.add(path)
 		this.#resolved.clear()
 		this.#pathsById.clear()
 	}
@@ -266,6 +296,8 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 	#onData(chunk: Buffer): void {
 		// Only data proves the console took us: a WING with all its clients, or one still booting, accepts and drops
 		this.#failuresLogged = 0
+		clearTimeout(this.#silenceTimer)
+		this.#silenceTimer = undefined
 		this.#reconnectDelay = this.#reconnectMinMs
 		for (const { channel, data } of this.#decoder.push(chunk)) {
 			if (channel !== AUDIO_ENGINE_CHANNEL) continue
@@ -371,6 +403,9 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 		try {
 			do {
 				this.#resolveAgain = false
+				let heardAgain = false
+				// The console sends nothing while idle, so ask it something
+				if (this.#silenceTimer) await this.#requestChildren(ROOT_ID).catch(() => undefined)
 				for (const path of this.#watched) {
 					if (this.#generation !== generation) return
 					if (this.#resolved.has(path)) continue
@@ -385,6 +420,7 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 					if (this.#generation !== generation || !this.#watched.includes(path)) continue
 					if (result.ok) {
 						this.#map(path, result.id)
+						if (this.#missed.delete(path)) heardAgain = true
 						this.#logger.debug(`Resolved ${path} to ${hex(result.id)}`)
 					} else {
 						// The child may appear later (e.g. `val` once a MIDI mode is set): ask again next time
@@ -394,6 +430,7 @@ export class NativeEventSource extends EventEmitter<ControlEventSourceEvents> im
 						)
 					}
 				}
+				if (heardAgain) this.emit('interrupted')
 			} while (this.#resolveAgain && this.#generation === generation)
 		} finally {
 			this.#resolving = false
