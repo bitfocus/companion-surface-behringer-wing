@@ -1971,6 +1971,13 @@ describe('setupProblems: what is wrong with the sets and home settings', () => {
 		expect(full({ sets: 'abc', startPage: 200 })).not.toContainEqual(expect.stringContaining('past page'))
 	})
 
+	it('a page setting past the last page that the connection does not show is not reported', () => {
+		expect(full({ compactUserFirstPage: 150, compactUserLastPage: 150 })).toEqual([])
+		expect(full({ startPage: 150, sets: '11-15', homeLayer: '16' })).toEqual([])
+		expect(compact({ startPage: 150 })).toEqual([])
+		expect(compact({ compactUserLastPage: 150, sets: '11-15' })).toEqual([])
+	})
+
 	it('a Home layer that is also in Layers', () => {
 		expect(full({ layers: '1-4', homeLayer: '4' })).toEqual([
 			'Layer 4 is the Home layer and is also in "Layers", so it is used as the Home layer only.',
