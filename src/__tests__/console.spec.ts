@@ -1818,6 +1818,26 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
 	})
 
+	it('does not take an old label of a clock button for a change made on the WING during the drop', async () => {
+		await connect()
+		const takenBack: TakeBack[] = []
+		console_.on('takenBack', (t) => takenBack.push(t))
+		const button = { bank: views[0].banks[0], column: 1, part: 'bu' } as const
+		let second = 0
+		const tick = () => console_.controls.draw(button, { ...go, text: `12:00:${second++}` }, opts)
+		tick()
+		await elapse(400)
+		wing.silent = true
+		const clock = setInterval(() => console_.info && tick(), 1000)
+		await waitUntilLost()
+		clearInterval(clock)
+		await startAgain()
+		expect(takenBack).toEqual([])
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe(`12:00:${second - 1}`)
+		await during(console_.stop())
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
+	})
+
 	it('tries again on a reconnect to take over a control whose original mode could not be read', async () => {
 		await connect()
 		const layer1 = views[0].banks[0]

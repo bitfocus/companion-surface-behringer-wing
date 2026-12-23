@@ -3,6 +3,7 @@ import type { WingInfo } from './info.js'
 import { sameValue } from './column.js'
 import { defaultSetTimer, type SetTimer } from '../navigator/pages.js'
 import { BUTTON_LIT_VALUE, BUTTON_UNLIT_VALUE } from '../events/decoder.js'
+import { LOST_AFTER_MS } from './osc-client.js'
 
 export { GET_TIMEOUT_MS, LOST_AFTER_MS } from './osc-client.js'
 
@@ -62,6 +63,8 @@ export interface WingLinkOptions {
 }
 
 const OWN_VALUES_KEPT = 4
+/** A label that changes every second, such as a clock, changes often before a drop is noticed. */
+const OWN_VALUES_KEPT_MS = LOST_AFTER_MS + 5000
 /** Long enough for a late report of our own write to be known as ours. */
 const IN_FLIGHT_MS = 3000
 /** Short, because a real input with the same value may follow soon after our write. */
@@ -95,7 +98,7 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 	#watched: readonly string[] = []
 	#cancelRelisten: (() => void) | undefined
 	/** Per path, as ascii: the value last read back and the values written since, oldest first */
-	readonly #ownValues = new Map<string, string[]>()
+	readonly #ownValues = new Map<string, Array<{ value: string; at: number }>>()
 	/** Per path: ascii value -> when it was written */
 	readonly #writtenAt = new Map<string, Map<string, number>>()
 	/** Per path: ascii value -> when it left for the console */
@@ -155,7 +158,7 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 
 	resendLatest(path: string): void {
 		const latest = this.#ownValues.get(path)?.at(-1)
-		if (latest !== undefined) this.write(path, latest)
+		if (latest !== undefined) this.write(path, latest.value)
 	}
 
 	resendUnconfirmed(): void {
@@ -238,11 +241,11 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 
 	#isLatest(path: string, value: string): boolean {
 		const latest = this.#ownValues.get(path)?.at(-1)
-		return latest !== undefined && sameAs(path, value, latest)
+		return latest !== undefined && sameAs(path, value, latest.value)
 	}
 
 	#isEarlierOwn(path: string, value: string): boolean {
-		return (this.#ownValues.get(path) ?? []).slice(0, -1).some((own) => sameAs(path, value, own))
+		return (this.#ownValues.get(path) ?? []).slice(0, -1).some((own) => sameAs(path, value, own.value))
 	}
 
 	#noteWritten(path: string, value: string): void {
@@ -252,8 +255,10 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 		written.set(value, now)
 		this.#writtenAt.set(path, written)
 		const own = this.#ownValues.get(path) ?? []
-		own.push(value)
-		this.#ownValues.set(path, own.slice(-OWN_VALUES_KEPT))
+		own.push({ value, at: now })
+		// The console may show a value until its successor arrives, so the successor's age counts
+		const kept = own.filter((_, i) => i >= own.length - OWN_VALUES_KEPT || now - own[i + 1].at <= OWN_VALUES_KEPT_MS)
+		this.#ownValues.set(path, kept)
 	}
 
 	#noteSent(path: string, value: string): void {
