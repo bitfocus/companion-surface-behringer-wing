@@ -1007,8 +1007,9 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 
 		const readings = await Promise.all(toRead.map(async (setting) => this.#link.read(`${path}/${setting}`)))
 		toRead.forEach((setting, i) => {
-			const { value: answer } = readings[i]
-			if (answer !== undefined) addToEdit(edit, setting, answer)
+			const { value: answer, whose } = readings[i]
+			// Written by Companion before it stopped writing labels or colours: not an original
+			if (answer !== undefined && whose === 'not-ours') addToEdit(edit, setting, answer)
 			const value = answer ?? this.#claims?.originalOf(bank, column, setting)
 			if (value === undefined) return
 			if (isColumnWide(setting)) restore[setting] = value

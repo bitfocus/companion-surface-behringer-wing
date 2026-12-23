@@ -379,6 +379,22 @@ describe('WingConsole: takeover edge cases', () => {
 		expect(wing.setsTo('/$ctl/user/1/1/led')).toHaveLength(ledSets)
 	})
 
+	it("an edit while Write button colours is off does not make Companion's colour the original", async () => {
+		await connect()
+		const button = { bank: views[0].banks[0], column: 1, part: 'bu' } as const
+		console_.controls.draw(button, go, opts)
+		await elapse(400)
+		console_.controls.draw(button, go, { names: true, colors: false })
+		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
+		await elapse(8000)
+		console_.controls.draw(button, go, opts)
+		await elapse(400)
+		await stop(console_)
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('TAP')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('3')
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('0')
+	})
+
 	it("an engineer's LED change during a warning is kept: close restores it", async () => {
 		await connect()
 		const layer1 = views[0].banks[0]
