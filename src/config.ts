@@ -418,6 +418,8 @@ export function parseSetList(text: string): { sets: PageSet[]; ignored: IgnoredS
 		}
 		sets.push({ ...(name === '' ? {} : { name }), first, last })
 	}
+	const typed = text.trim()
+	if (typed !== '' && sets.length === 0 && ignored.length === 0) ignored.push({ set: typed, reason: 'unreadable' })
 	return { sets, ignored }
 }
 
