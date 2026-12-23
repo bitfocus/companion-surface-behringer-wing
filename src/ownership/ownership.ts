@@ -919,9 +919,12 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		if (!(await claims.takeBack(bank, column, edit))) return
 		if (gone()) return
 		const parts = claims.takenParts(bank, column)
+		const warned = changedParts(parts, changed)
+		// Given back during the take-back: a warning would leave its red on a column that is the engineer's again
+		if (warned.length === 0) return
 		// The warning's label and colour are written here, never through the claims, so they are not originals
 		this.#restores.set(path, restore)
-		this.#warnings.start(bank, column, changedParts(parts, changed))
+		this.#warnings.start(bank, column, warned)
 		this.#writeWarning(bank, column)
 		const takeBack: TakeBack = { bank, column, parts, settings: changed, foundBy }
 		this.#log.add(takeBack)
