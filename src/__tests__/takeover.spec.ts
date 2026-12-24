@@ -411,7 +411,7 @@ describe('WingConsole: takeover edge cases', () => {
 		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('0')
 	})
 
-	it('a layer not shown yet that is given back during a warning shows no COMPANION or red', async () => {
+	it('a layer not shown yet that is given back during a warning shows no IN USE or red', async () => {
 		await connect()
 		const upper = { bank: views[0].banks[0], column: 1, part: 'bu' } as const
 		const lower = { ...upper, part: 'bd' } as const
@@ -424,11 +424,11 @@ describe('WingConsole: takeover edge cases', () => {
 			'/$ctl/user/1/1/col': '5',
 		})
 		await elapse(500)
-		expect(wing.values.get('/$ctl/user/1/1/bd/name')).toBe('COMPANION')
+		expect(wing.values.get('/$ctl/user/1/1/bd/name')).toBe('IN USE')
 		console_.controls.setEngineerViews([0])
 		await elapse(200)
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Snap')
-		expect(wing.values.get('/$ctl/user/1/1/bd/name')).not.toBe('COMPANION')
+		expect(wing.values.get('/$ctl/user/1/1/bd/name')).not.toBe('IN USE')
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
 	})
 

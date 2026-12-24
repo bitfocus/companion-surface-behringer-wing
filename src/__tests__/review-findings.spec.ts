@@ -137,7 +137,7 @@ describe('found by the review of the fixes', () => {
 		await elapse(1000)
 		wing.consoleSet(`${BU}/mode`, 'SOF')
 		await elapse(3000)
-		expect(wing.values.get(`${BU}/name`)).toBe('COMPANION')
+		expect(wing.values.get(`${BU}/name`)).toBe('IN USE')
 		wing.losesSet = (path) => path === `${BU}/name` || path === `${COLUMN}/col`
 		await elapse(3500)
 		wing.losesSet = null

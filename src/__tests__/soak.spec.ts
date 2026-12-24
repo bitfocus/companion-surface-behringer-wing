@@ -619,7 +619,7 @@ const CONNECTION_ID = 'conn-1'
 const FUNCTION_SETTING = /\/(?:enc|bu|bd)\/(?!mode$|name$|val$|\$)[^/]+$/
 const SETTING = new RegExp(`/(mode|name|col|led)$|${FUNCTION_SETTING.source}`)
 const MIDI_MODE = /^MIDICC[P]?$/
-const OUR_NAMES = new Set(['PAGE LOCK?', 'SETUP?', 'COMPANION'])
+const OUR_NAMES = new Set(['PAGE LOCK?', 'SETUP?', 'IN USE'])
 const MAX_SETS_PER_STEP = 1500
 
 export interface Violation {

@@ -49,7 +49,7 @@ afterEach(async () => {
 })
 
 describe('found by the soak harness', () => {
-	it('a button first used while its column is taken back does not keep the COMPANION label', async () => {
+	it('a button first used while its column is taken back does not keep the IN USE label', async () => {
 		await connect()
 		console_.controls.draw(
 			{ bank: views[0].banks[0], column: 1, part: 'enc' },
@@ -61,7 +61,7 @@ describe('found by the soak harness', () => {
 		await elapse(0)
 		draw(go)
 		await elapse(100)
-		expect(wing.values.get(`${COLUMN}/enc/name`)).toBe('COMPANION')
+		expect(wing.values.get(`${COLUMN}/enc/name`)).toBe('IN USE')
 		await elapse(30000)
 		expect(wing.values.get(`${BU}/name`)).toBe('Go')
 	})
