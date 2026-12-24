@@ -488,3 +488,5 @@ Choose with **Receive presses via** (under **Show advanced settings**).
   light grey (18), and greys and other pale colours become grey (17) or light grey. The display shows a column's
   colour next to its names whether the LED is on or off, so a black button cannot hide the colour: it gets light
   grey, which looks neutral.
+- The WING's displays show plain ASCII only, at most 16 characters. The plugin spells out other letters on the WING
+  (`Gäste` as `Gaeste`, `Café` as `Cafe`) and leaves out emoji and symbols. The text in Companion does not change.

@@ -220,4 +220,44 @@ describe('found by the soak harness', () => {
 		await elapse(1000)
 		expect(wing.values.get(`${COLUMN}/col`)).toBe('9')
 	})
+
+	it('with the OSC Subscription, a release lost in a drop under a second still reaches Companion', async () => {
+		await connect({ eventSource: 'osc-subscription' }, 'subscription')
+		draw(go)
+		await elapse(1000)
+		wing.press(BU)
+		await elapse(100)
+		expect(inputs).toEqual(['down'])
+		wing.silent = true
+		wing.release(BU)
+		await elapse(200)
+		wing.silent = false
+		await elapse(30000)
+		expect(inputs).toEqual(['down', 'up'])
+	})
+
+	it('a short tap just after Companion turns the button dark is released in Companion', async () => {
+		await connect()
+		draw(go)
+		await elapse(1000)
+		draw({ text: 'Go', color: '#000000' })
+		await elapse(20)
+		wing.press(BU)
+		await elapse(60)
+		wing.release(BU)
+		await elapse(20000)
+		expect(inputs).toEqual(['down', 'up'])
+	})
+
+	it('a button held longer than the check is not released', async () => {
+		await connect()
+		draw(go)
+		await elapse(1000)
+		wing.press(BU)
+		await elapse(35000)
+		expect(inputs).toEqual(['down'])
+		wing.release(BU)
+		await elapse(100)
+		expect(inputs).toEqual(['down', 'up'])
+	})
 })
