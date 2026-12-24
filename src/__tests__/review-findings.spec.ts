@@ -8,6 +8,7 @@ import { during, elapse, simulatedConsole, useSimulatedTime, type SimulatedAdapt
 
 const drawn = { names: true, colors: true }
 const go = { text: 'Go', color: '#ff0000' }
+const empty = { text: '', color: '#000000' }
 const BU = '/$ctl/user/1/1/bu'
 const COLUMN = '/$ctl/user/1/1'
 
@@ -89,5 +90,17 @@ describe('found by the review of the fixes', () => {
 		expect(takenBack).toBe(0)
 		await during(console_.stop())
 		expect(wing.values.get(`${COLUMN}/col`)).toBe('5')
+	})
+
+	it('a button emptied during a check is given back when the connection stops, even without a restore', async () => {
+		await connect({ restoreOnClose: false })
+		draw(go)
+		await elapse(5000)
+		wing.consoleSet(`${BU}/mode`, 'MIDICCT')
+		await elapse(1)
+		draw(empty)
+		await elapse(50)
+		await during(console_.stop())
+		expect(wing.values.get(`${BU}/mode`)).not.toBe('MIDICCP')
 	})
 })

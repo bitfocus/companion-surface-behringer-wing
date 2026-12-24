@@ -282,17 +282,21 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		this.#stopped = true
 		this.#clearRelightTimers()
 		this.#log.stop()
-		const setupHoldsAndMenu =
-			this.#claims?.controls.filter((control) => this.#isSetupHoldOnly(control) || this.#menuPaths.has(control.path)) ??
-			[]
+		const toGiveBack =
+			this.#claims?.controls.filter(
+				(control) =>
+					this.#isSetupHoldOnly(control) ||
+					this.#menuPaths.has(control.path) ||
+					(this.#claims?.isTaken(control) && this.#isUsed(control) === false),
+			) ?? []
 		// A warning ends with Companion's label, colour and LED, which the restore may then replace
 		let written = this.#warnings.endAll() && this.#link.isReachable
 		if (this.#claims && this.#link.isReachable) {
 			const claims = this.#claims
 			await claims.settled()
 			if (this.#config.restoreOnClose) claims.restore()
-			else await Promise.all(setupHoldsAndMenu.map(async (control) => claims.use(control, false)))
-			written ||= this.#config.restoreOnClose || setupHoldsAndMenu.length > 0
+			else await Promise.all(toGiveBack.map(async (control) => claims.use(control, false)))
+			written ||= this.#config.restoreOnClose || toGiveBack.length > 0
 		}
 		return written
 	}
