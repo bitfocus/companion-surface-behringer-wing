@@ -116,4 +116,16 @@ describe('found by the soak harness', () => {
 		await during(console_.stop())
 		expect(wing.values.get(`${COLUMN}/col`)).toBe('9')
 	})
+
+	it('a set menu left while PAGE LOCK? starts on it keeps no warning', async () => {
+		await connect({ homeLayer: '1', views: [] })
+		const button = { bank: views[0].banks[0], column: 1, part: 'bu' as const }
+		console_.controls.drawnByPlugin([{ ...button, kind: 'menu', display: { text: 'SET 1', color: undefined } }])
+		await elapse(1000)
+		console_.controls.showPageLockWarning(0)
+		console_.controls.drawnByPlugin([])
+		await elapse(20000)
+		await during(console_.stop())
+		expect([wing.values.get(`${BU}/name`), wing.values.get(`${COLUMN}/col`)]).toEqual(['Engineer', '5'])
+	})
 })

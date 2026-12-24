@@ -612,6 +612,11 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			this.#drawOptions.delete(path)
 		}
 		const controls = claims.controls.filter((control) => paths.includes(control.path))
+		for (const { bank, column } of controls) {
+			const written = this.#written.get(columnPath(bank, column))
+			delete written?.col
+			delete written?.led
+		}
 		await Promise.all(
 			controls.map(async (control) => {
 				const ended = this.#warnings.release(control.bank, control.column, control.part)
@@ -820,8 +825,10 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		// Nothing was changed on the WING, so what the restore reads is not kept as an original
 		const restore = await this.#warningRestore(bank, column, taken, taken, new Map(), { parts: {} })
 		if (this.#stopped || claims !== this.#claims) return
+		const warned = claims.takenParts(bank, column).filter((part) => restore.parts.has(part))
+		if (warned.length === 0) return
 		this.#restores.set(columnPath(bank, column), restore)
-		this.#warnings.start(bank, column, taken, name)
+		this.#warnings.start(bank, column, warned, name)
 		this.#writeWarning(bank, column)
 	}
 
@@ -1074,7 +1081,9 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			const { value: answer, whose } = readings[i]
 			// Written by Companion before it stopped writing labels or colours: not an original
 			if (answer !== undefined && whose === 'not-ours') addToEdit(edit, setting, answer)
-			const value = answer ?? this.#claims?.originalOf(bank, column, setting)
+			// The set menu may have written the colour; the LED's two values do not tell
+			const shown = whose === 'ours' && setting !== 'led' ? undefined : answer
+			const value = shown ?? this.#claims?.originalOf(bank, column, setting)
 			if (value === undefined) return
 			if (isColumnWide(setting)) restore[setting] = value
 			else restore.names[parsePartSetting(setting).part] = value
