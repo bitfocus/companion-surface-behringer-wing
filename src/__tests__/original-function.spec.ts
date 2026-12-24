@@ -215,6 +215,73 @@ describe('the function a control had before the claim', () => {
 		expect(wing.values.get('/$ctl/user/1/2/col')).toBe('7')
 	})
 
+	it("keeps the engineer's own MIDI control recalled in a drop that began right after the claim", async () => {
+		const recalled = { mode: 'MIDICCP', ch: '3', cc: '40' }
+		await connect(at(BU, { mode: 'CHPAGE', ch: '61', pg: 'INPUT' }))
+		await claim('bu')
+		wing.silent = true
+		await elapse(5000)
+		wing.recall(at(BU, recalled))
+		await elapse(8000)
+		expect(console_.info).toBeNull()
+		wing.silent = false
+		await elapse(3000)
+		await claim('bu')
+		await during(console_.stop())
+		expect(shown(BU, recalled)).toEqual(recalled)
+	})
+
+	it.each<Settings>([
+		{ mode: 'MUTE', ch: '12' },
+		{ mode: 'CHPAGE', ch: '61', pg: 'INPUT' },
+		{ mode: 'MIDICCT', ch: '3', cc: '40', val: '0' },
+	])('comes back as $mode when only the mode of an earlier give-back was lost', async (original) => {
+		await connect(at(BU, original))
+		await claim('bu')
+		wing.losesSet = (path) => path === `${BU}/mode`
+		draw('bu', empty)
+		await elapse(1000)
+		wing.losesSet = null
+		draw('bu', go)
+		await elapse(1000)
+		await claim('bu')
+		await during(console_.stop())
+		expect(shown(BU, original)).toEqual(original)
+	})
+
+	it.each<Settings>([
+		{ mode: 'MUTE', ch: '12' },
+		{ mode: 'CHPAGE', ch: '61', pg: 'INPUT' },
+		{ mode: 'MIDICCT', ch: '3', cc: '40', val: '0' },
+	])('keeps the settings of $mode when only the mode of the claim is lost', async (original) => {
+		await connect(at(BU, original))
+		wing.losesSet = (path) => path === `${BU}/mode`
+		draw('bu', go)
+		await elapse(100)
+		wing.losesSet = null
+		await elapse(20000)
+		await claim('bu')
+		await during(console_.stop())
+		expect(shown(BU, original)).toEqual(original)
+	})
+
+	it('is kept when the engineer turns to another mode and back before its settings are read', async () => {
+		const original = { mode: 'SHOWCTL', action: 'GOPREV' }
+		await connect(at(BU, original))
+		await claim('bu')
+		await elapse(5000)
+		wing.beforeGetReply = (path) => {
+			if (path !== BU) return
+			wing.beforeGetReply = null
+			wing.consoleSet(`${BU}/mode`, 'MIDICCP')
+		}
+		wing.consoleSet(`${BU}/mode`, 'MIDICCT')
+		await elapse(10000)
+		await claim('bu')
+		await during(console_.stop())
+		expect(shown(BU, original)).toEqual(original)
+	})
+
 	it('comes back after the set menu and a setup hold, also with Restore when closed off', async () => {
 		const original = { mode: 'CHPAGE', ch: '61', pg: 'INPUT' }
 		const HOLD = '/$ctl/user/1/1/bu'

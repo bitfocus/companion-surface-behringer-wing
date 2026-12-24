@@ -136,7 +136,7 @@ export class SimulatedAdapter extends EventEmitter<WingAdapterEvents> implements
 		this.#unconfirmed.delete(path)
 		this.#sentDuringSilence.delete(path)
 		if (!this.info) this.#unconfirmed.set(path, value)
-		else if (this.#wing.silent) this.#sentDuringSilence.set(path, value)
+		else this.#sentDuringSilence.set(path, value)
 		this.emit('sent', path, String(value))
 		if (!this.#wing.silent) this.#wing.set(path, value)
 	}
