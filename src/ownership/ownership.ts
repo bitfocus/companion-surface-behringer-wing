@@ -933,7 +933,18 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		await this.#keepUnwritten(bank, column, claims)
 		if (gone()) return
 		const settings = [...expected.keys()]
-		const readings = await Promise.all(settings.map(async (setting) => this.#link.read(`${path}/${setting}`)))
+		let readings = await Promise.all(settings.map(async (setting) => this.#link.read(`${path}/${setting}`)))
+		if (this.#checks.get(path)?.again) {
+			readings = await Promise.all(
+				readings.map(async (reading, i) => {
+					// Reading the LED again may take as long as before
+					if (reading.whose !== 'not-ours' || settings[i] === 'led') return reading
+					const again = await this.#link.read(`${path}/${settings[i]}`)
+					// Else Companion wrote over it meanwhile
+					return again.whose === 'not-ours' ? again : reading
+				}),
+			)
+		}
 		const values = readings.map((reading) => reading.value)
 		const now = this.#expected(bank, column)
 		const found = new Map<ColumnSetting, string>()

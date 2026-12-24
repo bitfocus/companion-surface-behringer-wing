@@ -75,4 +75,20 @@ describe('found by the soak harness', () => {
 		await elapse(60000)
 		expect([wing.values.get(`${BU}/mode`), wing.values.get(`${BU}/name`)]).toEqual(['MIDICCP', 'Go'])
 	})
+
+	it('of two snapshot recalls in quick succession, the later mode is the original', async () => {
+		await connect()
+		draw(go)
+		await elapse(1000)
+		wing.consoleSet(`${BU}/mode`, 'SOF')
+		await elapse(900)
+		// A snapshot has the column's LED too, here against what the blink shows now
+		wing.consoleSet(`${COLUMN}/led`, wing.values.get(`${COLUMN}/led`) === '1' ? 0 : 1)
+		wing.consoleSet(`${BU}/mode`, 'TAP')
+		await elapse(60)
+		wing.consoleSet(`${BU}/mode`, 'MUTE')
+		await elapse(30000)
+		await during(console_.stop())
+		expect(wing.values.get(`${BU}/mode`)).toBe('MUTE')
+	})
 })
