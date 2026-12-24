@@ -154,6 +154,8 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 	/** Only while the column warns */
 	readonly #restores = new Map<string, WarningRestore>()
 	readonly #unwrittenReports = new Map<string, Set<ColumnSetting>>()
+	/** Setting paths put back at the end of a warning and not defended, so a lost write is looked for once */
+	readonly #putBack = new Set<string>()
 	/** The settings the WING reported as changed since their column was last checked */
 	readonly #reported = new Map<string, Set<ColumnSetting>>()
 	/** The latest name each name path reported, where the source passes text */
@@ -871,16 +873,22 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			// Not Companion's: no longer defended
 			if (written) delete written.names[part]
 			const name = restore?.names[part]
-			if (name !== undefined) this.#link.write(`${path}/${part}/name`, name)
+			if (name !== undefined) this.#putBackSetting(path, partSetting(part, 'name'), name)
 		}
 		if (!companionColors) {
 			if (written) {
 				delete written.col
 				delete written.led
 			}
-			if (restore?.col !== undefined) this.#link.write(`${path}/col`, restore.col)
+			if (restore?.col !== undefined) this.#putBackSetting(path, 'col', restore.col)
 			if (restore?.led !== undefined) this.#link.write(`${path}/led`, restore.led)
 		}
+	}
+
+	#putBackSetting(columnKey: string, setting: ColumnSetting, value: string): void {
+		this.#link.write(`${columnKey}/${setting}`, value)
+		this.#putBack.add(`${columnKey}/${setting}`)
+		this.#noteUnwritten(columnKey, setting)
 	}
 
 	/** The give-back restores only what Companion writes, but the warning wrote label and colour whatever the settings. */
@@ -1158,7 +1166,9 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		settings.forEach((setting, i) => {
 			const { value, whose } = readings[i]
 			if (value === undefined || now.has(setting)) return
+			const isPutBack = this.#putBack.delete(`${path}/${setting}`)
 			// Written by Companion before it stopped writing labels or colours: still ours, not the engineer's
+			if (isPutBack && whose === 'lost' && !reported.has(setting)) this.#link.resendLatest(`${path}/${setting}`)
 			if (whose !== 'not-ours' && !(whose === 'lost' && this.#isReportedEdit(path, setting, value, reported))) return
 			addToEdit(edit, setting, value)
 			kept = true

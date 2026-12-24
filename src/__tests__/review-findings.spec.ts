@@ -130,4 +130,18 @@ describe('found by the review of the fixes', () => {
 		await elapse(20000)
 		expect(wing.values.get(`${COLUMN}/col`)).toBe('3')
 	})
+
+	it('a warning whose end was lost is cleared on a layer not shown yet', async () => {
+		await connect()
+		draw(go, { names: false, colors: false })
+		await elapse(1000)
+		wing.consoleSet(`${BU}/mode`, 'SOF')
+		await elapse(3000)
+		expect(wing.values.get(`${BU}/name`)).toBe('COMPANION')
+		wing.losesSet = (path) => path === `${BU}/name` || path === `${COLUMN}/col`
+		await elapse(3500)
+		wing.losesSet = null
+		await elapse(12000)
+		expect([wing.values.get(`${BU}/name`), wing.values.get(`${COLUMN}/col`)]).toEqual(['Engineer', '5'])
+	})
 })
