@@ -68,7 +68,7 @@ const logger = createModuleLogger('Claims')
  * snapshot recall can undo it. `takeBack()` keeps such a change as the new original and takes the control back.
  */
 export class ControlClaims {
-	readonly #link: Pick<WingLink, 'read' | 'write'>
+	readonly #link: Pick<WingLink, 'read' | 'write' | 'unconfirmed'>
 	readonly #midiChannel: number
 	readonly #writes: (control: ClaimedControl) => DrawOptions
 	readonly #controls: ClaimedControl[] = []
@@ -88,7 +88,7 @@ export class ControlClaims {
 
 	/** `writes`: whether Companion writes the control's label and its column's colour; only those are restored. */
 	constructor(
-		link: Pick<WingLink, 'read' | 'write'>,
+		link: Pick<WingLink, 'read' | 'write' | 'unconfirmed'>,
 		banks: readonly Bank[],
 		midiChannel: number,
 		writes: (control: ClaimedControl) => DrawOptions,
@@ -345,12 +345,16 @@ export class ControlClaims {
 
 	/** `recorded`: the originals so far, when the column is claimed again after a drop and may show our colour and LED */
 	async #readOriginalColumn(path: string, recorded?: OriginalColumn): Promise<void> {
-		const [led, col] = await Promise.all([this.#readOriginal(`${path}/led`), this.#readOriginal(`${path}/col`)])
-		const isOriginal = ({ whose }: Reading) => !recorded || whose === 'not-ours'
-		this.#originalColumns.set(path, {
-			...recorded,
-			...definedOnly({ led: isOriginal(led) ? led.value : undefined, col: isOriginal(col) ? col.value : undefined }),
-		})
+		const [led, col] = await Promise.all(
+			['led', 'col'].map(async (setting) => {
+				const settingPath = `${path}/${setting}`
+				const { value, whose } = await this.#readOriginal(settingPath)
+				if (whose === 'not-ours') return value
+				// Still showing Companion's, as a give-back during a drop is sent again only after the claims
+				return recorded ? undefined : (this.#link.unconfirmed(settingPath) ?? value)
+			}),
+		)
+		this.#originalColumns.set(path, { ...recorded, ...definedOnly({ led, col }) })
 	}
 
 	/** Once more if the reply is lost: once claimed, the console's value is ours and no longer the original. */

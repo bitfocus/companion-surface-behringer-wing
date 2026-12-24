@@ -154,4 +154,23 @@ describe('found by the soak harness', () => {
 		expect(wing.values.get(`${COLUMN}/bd/name`)).toBe('Lower')
 		expect([wing.values.get(`${BU}/name`), wing.values.get(`${COLUMN}/col`)]).toEqual(['Engineer', '5'])
 	})
+
+	it("another button of the column used after a page change in a long drop keeps the column's colour", async () => {
+		await connect()
+		draw(go)
+		// Still claimed after the drop, so checked before the give-back is sent again
+		console_.controls.draw({ bank: views[0].banks[0], column: 2, part: 'bu' }, go, drawn)
+		await elapse(1000)
+		wing.silent = true
+		await elapse(3000)
+		draw(empty)
+		await elapse(6500)
+		console_.controls.draw({ bank: views[0].banks[0], column: 1, part: 'bd' }, { text: 'Low', color: '#00ff00' }, drawn)
+		await elapse(6500)
+		wing.silent = false
+		await elapse(20000)
+		expect(wing.values.get(`${COLUMN}/bd/name`)).toBe('Low')
+		await during(console_.stop())
+		expect(wing.values.get(`${COLUMN}/col`)).toBe('5')
+	})
 })
