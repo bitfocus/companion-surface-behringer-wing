@@ -154,6 +154,8 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 	/** Only while the column warns */
 	readonly #restores = new Map<string, WarningRestore>()
 	readonly #unwrittenReports = new Map<string, Set<ColumnSetting>>()
+	/** Setting paths put back at the end of a warning and not defended, so a lost write is looked for once */
+	readonly #putBack = new Set<string>()
 	/** The settings the WING reported as changed since their column was last checked */
 	readonly #reported = new Map<string, Set<ColumnSetting>>()
 	/** The latest name each name path reported, where the source passes text */
@@ -282,17 +284,21 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		this.#stopped = true
 		this.#clearRelightTimers()
 		this.#log.stop()
-		const setupHoldsAndMenu =
-			this.#claims?.controls.filter((control) => this.#isSetupHoldOnly(control) || this.#menuPaths.has(control.path)) ??
-			[]
+		const toGiveBack =
+			this.#claims?.controls.filter(
+				(control) =>
+					this.#isSetupHoldOnly(control) ||
+					this.#menuPaths.has(control.path) ||
+					(this.#claims?.isTaken(control) && this.#isUsed(control) === false),
+			) ?? []
 		// A warning ends with Companion's label, colour and LED, which the restore may then replace
 		let written = this.#warnings.endAll() && this.#link.isReachable
 		if (this.#claims && this.#link.isReachable) {
 			const claims = this.#claims
 			await claims.settled()
 			if (this.#config.restoreOnClose) claims.restore()
-			else await Promise.all(setupHoldsAndMenu.map(async (control) => claims.use(control, false)))
-			written ||= this.#config.restoreOnClose || setupHoldsAndMenu.length > 0
+			else await Promise.all(toGiveBack.map(async (control) => claims.use(control, false)))
+			written ||= this.#config.restoreOnClose || toGiveBack.length > 0
 		}
 		return written
 	}
@@ -619,6 +625,10 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		}
 		await Promise.all(
 			controls.map(async (control) => {
+				// A change made on the WING just before is kept first, as in `#giveBackAfterCheck`
+				const check = this.#checks.get(columnPath(control.bank, control.column))
+				if (check) await check.done
+				if (this.#stopped || claims !== this.#claims || !this.#leavingMenu.has(control.path)) return
 				const ended = this.#warnings.release(control.bank, control.column, control.part)
 				return this.#setUsed(control, false, ended)
 			}),
@@ -863,16 +873,22 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			// Not Companion's: no longer defended
 			if (written) delete written.names[part]
 			const name = restore?.names[part]
-			if (name !== undefined) this.#link.write(`${path}/${part}/name`, name)
+			if (name !== undefined) this.#putBackSetting(path, partSetting(part, 'name'), name)
 		}
 		if (!companionColors) {
 			if (written) {
 				delete written.col
 				delete written.led
 			}
-			if (restore?.col !== undefined) this.#link.write(`${path}/col`, restore.col)
+			if (restore?.col !== undefined) this.#putBackSetting(path, 'col', restore.col)
 			if (restore?.led !== undefined) this.#link.write(`${path}/led`, restore.led)
 		}
+	}
+
+	#putBackSetting(columnKey: string, setting: ColumnSetting, value: string): void {
+		this.#link.write(`${columnKey}/${setting}`, value)
+		this.#putBack.add(`${columnKey}/${setting}`)
+		this.#noteUnwritten(columnKey, setting)
 	}
 
 	/** The give-back restores only what Companion writes, but the warning wrote label and colour whatever the settings. */
@@ -987,8 +1003,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			const want = expected.get(setting)
 			if (value === undefined || want === undefined) return
 			if (sameValue(setting, value, want) || whose === 'in-flight') return
-			// The WING reports no lost write, so an earlier value of ours that it reported is an edit
-			const isEdit = whose === 'not-ours' || (whose === 'lost' && reported.has(setting))
+			const isEdit = whose === 'not-ours' || (whose === 'lost' && this.#isReportedEdit(path, setting, value, reported))
 			if (now.get(setting) !== want) {
 				// The LED is left out: an earlier blink of ours reads as not ours
 				if (!isEdit || setting === 'led') return
@@ -1025,11 +1040,14 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		if (gone()) return
 		if (this.#checks.get(path)?.again) {
 			const later: WingEdit = { parts: {} }
-			for (const setting of settings) {
+			for (const setting of new Set([...settings, ...(this.#unwrittenReports.get(path) ?? [])])) {
 				// The warning writes over these before the next check
 				if (setting === 'led' || isModeSetting(setting)) continue
 				const { value, whose } = await this.#link.read(`${path}/${setting}`)
-				if (value !== undefined && whose === 'not-ours') addToEdit(later, setting, value)
+				if (value === undefined || whose !== 'not-ours') continue
+				addToEdit(later, setting, value)
+				if (isColumnWide(setting)) restore[setting] = value
+				else restore.names[parsePartSetting(setting).part] = value
 			}
 			await claims.takeBack(bank, column, later)
 			if (gone()) return
@@ -1107,6 +1125,16 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		return restore
 	}
 
+	/**
+	 * Whether an earlier value of ours was set at the WING again rather than left there by a lost write, which the WING
+	 * does not report. A report held up by a drop may still be the echo of our own write, and nobody types a label that
+	 * Companion wrote.
+	 */
+	#isReportedEdit(path: string, setting: ColumnSetting, value: string, reported: ReadonlySet<ColumnSetting>): boolean {
+		if (!isColumnWide(setting)) return false
+		return reported.has(setting) && !this.#link.wroteRecently(`${path}/${setting}`, value)
+	}
+
 	/** Changes made during a drop come without a report, so the next check reads what Companion has not written too. */
 	checkUnwritten(): void {
 		for (const [path, { bank, column }] of this.#settingPaths) {
@@ -1138,8 +1166,10 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		settings.forEach((setting, i) => {
 			const { value, whose } = readings[i]
 			if (value === undefined || now.has(setting)) return
+			const isPutBack = this.#putBack.delete(`${path}/${setting}`)
 			// Written by Companion before it stopped writing labels or colours: still ours, not the engineer's
-			if (whose !== 'not-ours' && !(whose === 'lost' && reported.has(setting))) return
+			if (isPutBack && whose === 'lost' && !reported.has(setting)) this.#link.resendLatest(`${path}/${setting}`)
+			if (whose !== 'not-ours' && !(whose === 'lost' && this.#isReportedEdit(path, setting, value, reported))) return
 			addToEdit(edit, setting, value)
 			kept = true
 		})
