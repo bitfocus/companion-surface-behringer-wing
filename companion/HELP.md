@@ -454,10 +454,14 @@ fit the other:
 - Companion's log gets one line per control taken back, for example "Layer 3, column 1, upper button was changed
   on the WING; Companion took it back". A snapshot recall that changes many controls at once logs one summary
   line instead. Companion's own buttons show no warning.
-- With **Restore when closed** on (the default), the original modes, names and colours of the controls taken
+- With **Restore when closed** on (the default), the original functions, names and colours of the controls taken
   over are written back when the connection stops: when it is removed or disabled, when a **Save** restarts it
   (see "Saving changes"), or when Companion shuts down cleanly. Colours are written back only while
   their surface setting is on. After a crash nothing is written back.
+- The function of a control is its mode and every setting of that mode, such as the channel and page of a CH PAGE
+  button or the target of a FADER SPILL button. All of it is recorded before a control is taken over. If the WING does
+  not answer for one of these settings, the control stays with the engineer, and the surface tries again within 10
+  seconds.
 - The WING has one colour per column, not per button. The colour of the upper button is used if it is
   taken over, else that of the lower button, else that of the encoder. When none of them is taken over, the
   column keeps its own colour. Black turns the column light grey (WING colour 18), which looks neutral on the
