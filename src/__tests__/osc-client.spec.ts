@@ -86,6 +86,33 @@ describe('WingOscClient', () => {
 		expect(await client.get(SEL)).toBe('3')
 	})
 
+	it('reads the names of the children of a control, which depend on its mode', async () => {
+		const BU = '/$ctl/user/1/1/bu'
+		const { client } = await connect({ [`${BU}/mode`]: 'CHPAGE' })
+		expect(await client.children(BU)).toEqual(['mode', 'name', '$fname', 'ch', 'pg'])
+		client.set(`${BU}/mode`, 'SHOWCTL')
+		expect(await client.children(BU)).toEqual(['mode', 'name', '$fname', 'action'])
+	})
+
+	it('sends the Sets lost in a short drop again in the order they were last sent', async () => {
+		const BU = '/$ctl/user/1/1/bu'
+		useSocketTime()
+		wing = new FakeWing('ngc-full', { [`${BU}/mode`]: 'MIDICCT' })
+		await wing.start()
+		client = new WingOscClient({ host: '127.0.0.1', port: wing.port })
+		client.start()
+		await passTime(1500)
+		wing.deaf = true
+		client.set(`${BU}/val`, 126)
+		client.set(`${BU}/mode`, 'MIDINT')
+		client.set(`${BU}/val`, '9')
+		await passTime(1000)
+		wing.deaf = false
+		await passTime(3000)
+		const sets = wing.received.filter((m) => m.args.length > 0 && m.address.startsWith(BU))
+		expect(sets.map((m) => m.address.slice(BU.length + 1))).toEqual(['mode', 'val'])
+	})
+
 	it('sends a Set lost in a short drop again, even if the network once delivered a reply twice', async () => {
 		const NAME = '/$ctl/user/1/1/bu/name'
 		useSocketTime()

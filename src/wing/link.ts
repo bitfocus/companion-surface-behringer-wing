@@ -40,6 +40,8 @@ export interface WingAdapter extends EventEmitter<WingAdapterEvents> {
 	stop(): void
 	/** Resolves undefined when unanswered */
 	get(path: string): Promise<string | undefined>
+	/** The names of a node's children; resolves undefined when unanswered */
+	children(path: string): Promise<string[] | undefined>
 	set(path: string, value: WingValue): void
 	/** Nothing to listen to frees the console's events, such as the single OSC Subscription. */
 	listen(paths: readonly string[]): void
@@ -156,6 +158,11 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 		return this.#readBack(path, { value, whose: this.#whose(path, value, false) })
 	}
 
+	/** The names of a node's children, which for a control depend on its mode; undefined when unanswered */
+	async children(path: string): Promise<string[] | undefined> {
+		return this.#adapter.children(path)
+	}
+
 	resendLatest(path: string): void {
 		const latest = this.#ownValues.get(path)?.at(-1)
 		if (latest !== undefined) this.write(path, latest.value)
@@ -211,7 +218,12 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 		const pending = this.#adapter.takeUnconfirmed()
 		const sameConsole = previous?.serial === info.serial && previous.modelString === info.modelString
 		if (!sameConsole) this.#unconfirmed.clear()
-		else for (const [path, value] of pending) this.#unconfirmed.set(path, value)
+		else {
+			for (const [path, value] of pending) {
+				this.#unconfirmed.delete(path)
+				this.#unconfirmed.set(path, value)
+			}
+		}
 		this.#held.clear()
 		this.#reachable = true
 		this.emit('reachable', info)
