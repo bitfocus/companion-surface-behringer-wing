@@ -147,13 +147,15 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 
 	#settingPaths = new Map<string, { bank: Bank; column: number }>()
 	/** Columns being checked after a change event; `again` when another event came meanwhile */
-	readonly #checks = new Map<string, { again: boolean }>()
+	readonly #checks = new Map<string, { again: boolean; done: Promise<void> }>()
 	/** The latest take-back of each setting path, to stop when the WING does not keep what is written */
 	readonly #recent = new Map<string, { value: string; at: number }>()
 	readonly #warnings: TakeBackWarnings
 	/** Only while the column warns */
 	readonly #restores = new Map<string, WarningRestore>()
 	readonly #unwrittenReports = new Map<string, Set<ColumnSetting>>()
+	/** The settings the WING reported as changed since their column was last checked */
+	readonly #reported = new Map<string, Set<ColumnSetting>>()
 	/** The latest name each name path reported, where the source passes text */
 	readonly #reportedNames = new Map<string, string>()
 	/** One line per control taken back, or one for a burst */
@@ -311,6 +313,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		const claimed = this.#claimsControlByControl ? this.#claims?.control(bank, column, part) : undefined
 		if (claimed) {
 			const used = this.#isUsed(claimed) === true
+			if (!used && this.#giveBackAfterCheck(claimed)) return
 			// The last warning control given back ends its column's warning
 			const ended = !used && this.#warnings.release(bank, column, part)
 			void this.#setUsed(claimed, used, ended)
@@ -501,13 +504,18 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		const columnKey = columnPath(at.bank, at.column)
 		const setting = path.slice(columnKey.length + 1) as ColumnSetting
 		if (!this.#expected(at.bank, at.column).has(setting)) this.#noteUnwritten(columnKey, setting)
+		this.#reported.set(columnKey, (this.#reported.get(columnKey) ?? new Set()).add(setting))
 		// Mode and name are text, so the value only says that something changed
 		this.#onSettingChanged(at.bank, at.column)
 		return true
 	}
 
-	/** Reads every claimed column and takes back what was changed on the WING without an event. */
+	/**
+	 * Reads every claimed column and takes back what was changed on the WING without an event. Claims the used controls
+	 * that could not be read before.
+	 */
 	async check(): Promise<void> {
+		this.#reconcileControls((control) => this.#claims?.isUnreadable(control) === true)
 		const columns = new Map((this.#claims?.taken ?? []).map((c) => [columnPath(c.bank, c.column), c]))
 		await Promise.all([...columns.values()].map(async (c) => this.#checkColumn(c.bank, c.column, 'check')))
 	}
@@ -575,9 +583,23 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			const used = this.#isUsed(control)
 			if (used === undefined) continue
 			if (used === claims.isTaken(control) && !claims.isPending(control)) continue
+			if (!used && this.#giveBackAfterCheck(control)) continue
 			const ended = !used && this.#warnings.release(bank, column, part)
 			void this.#setUsed(control, used, ended)
 		}
+	}
+
+	/** If a change of its column is being read, gives the control back once that is kept. Returns whether it waits. */
+	#giveBackAfterCheck(control: ClaimedControl): boolean {
+		const claims = this.#claims
+		const { bank, column, part } = control
+		const check = this.#checks.get(columnPath(bank, column))
+		if (!check || !claims?.isTaken(control)) return false
+		void check.done.then(() => {
+			if (this.#stopped || claims !== this.#claims || this.#isUsed(control) !== false) return
+			void this.#setUsed(control, false, this.#warnings.release(bank, column, part))
+		})
+		return true
 	}
 
 	async #leaveMenu(paths: readonly string[]): Promise<void> {
@@ -590,6 +612,11 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			this.#drawOptions.delete(path)
 		}
 		const controls = claims.controls.filter((control) => paths.includes(control.path))
+		for (const { bank, column } of controls) {
+			const written = this.#written.get(columnPath(bank, column))
+			delete written?.col
+			delete written?.led
+		}
 		await Promise.all(
 			controls.map(async (control) => {
 				const ended = this.#warnings.release(control.bank, control.column, control.part)
@@ -666,7 +693,11 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 	/** The menu writes label and colour whatever the surface's settings say, so it restores both. */
 	#restoreOptionsOf(control: ClaimedControl): DrawOptions {
 		if (this.#menuPaths.has(control.path) || this.#leavingMenu.has(control.path)) return { names: true, colors: true }
-		return this.#drawOptionsOf(control.bank, control.column, control.part)
+		const { bank, column, part } = control
+		return {
+			names: this.#drawOptionsOf(bank, column, part).names,
+			colors: bank.parts.some((other) => this.#drawOptionsOf(bank, column, other).colors),
+		}
 	}
 
 	#colorsDrawn(bank: Bank, column: number): boolean {
@@ -710,6 +741,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		if (options.names) {
 			for (const part of taken) {
 				if (options.parts && !options.parts.includes(part)) continue
+				if (!warning?.has(part) && !this.#drawOptionsOf(bank, column, part).names) continue
 				const name =
 					warningName !== undefined && warning?.has(part)
 						? warningName
@@ -798,8 +830,10 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		// Nothing was changed on the WING, so what the restore reads is not kept as an original
 		const restore = await this.#warningRestore(bank, column, taken, taken, new Map(), { parts: {} })
 		if (this.#stopped || claims !== this.#claims) return
+		const warned = claims.takenParts(bank, column).filter((part) => restore.parts.has(part))
+		if (warned.length === 0) return
 		this.#restores.set(columnPath(bank, column), restore)
-		this.#warnings.start(bank, column, taken, name)
+		this.#warnings.start(bank, column, warned, name)
 		this.#writeWarning(bank, column)
 	}
 
@@ -876,7 +910,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			running.again = true
 			return
 		}
-		const state = { again: false }
+		const state = { again: false, done: Promise.resolve() }
 		this.#checks.set(key, state)
 		const run = async () => {
 			do {
@@ -884,7 +918,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 				await this.#checkColumn(bank, column, 'event')
 			} while (state.again && !this.#stopped)
 		}
-		run()
+		state.done = run()
 			.catch((e) => this.#logger.warn(`Checking ${key} failed: ${e}`))
 			.finally(() => this.#checks.delete(key))
 	}
@@ -929,7 +963,20 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		await this.#keepUnwritten(bank, column, claims)
 		if (gone()) return
 		const settings = [...expected.keys()]
-		const readings = await Promise.all(settings.map(async (setting) => this.#link.read(`${path}/${setting}`)))
+		const reported = this.#reported.get(path) ?? new Set()
+		this.#reported.delete(path)
+		let readings = await Promise.all(settings.map(async (setting) => this.#link.read(`${path}/${setting}`)))
+		if (this.#checks.get(path)?.again) {
+			readings = await Promise.all(
+				readings.map(async (reading, i) => {
+					// Reading the LED again may take as long as before
+					if (reading.whose !== 'not-ours' || settings[i] === 'led') return reading
+					const again = await this.#link.read(`${path}/${settings[i]}`)
+					// Else Companion wrote over it meanwhile
+					return again.whose === 'not-ours' ? again : reading
+				}),
+			)
+		}
 		const values = readings.map((reading) => reading.value)
 		const now = this.#expected(bank, column)
 		const found = new Map<ColumnSetting, string>()
@@ -940,15 +987,17 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			const want = expected.get(setting)
 			if (value === undefined || want === undefined) return
 			if (sameValue(setting, value, want) || whose === 'in-flight') return
+			// The WING reports no lost write, so an earlier value of ours that it reported is an edit
+			const isEdit = whose === 'not-ours' || (whose === 'lost' && reported.has(setting))
 			if (now.get(setting) !== want) {
 				// The LED is left out: an earlier blink of ours reads as not ours
-				if (whose !== 'not-ours' || setting === 'led') return
+				if (!isEdit || setting === 'led') return
 				addToEdit(overwritten, setting, value)
 				isOverwritten = true
 				return
 			}
-			if (whose === 'lost') this.#link.resendLatest(`${path}/${setting}`)
-			else found.set(setting, value)
+			if (isEdit) found.set(setting, value)
+			else this.#link.resendLatest(`${path}/${setting}`)
 		})
 		if (gone()) return
 		if (isOverwritten) await claims.takeBack(bank, column, overwritten)
@@ -974,8 +1023,19 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		if (gone()) return
 		if (!(await claims.takeBack(bank, column, edit))) return
 		if (gone()) return
+		if (this.#checks.get(path)?.again) {
+			const later: WingEdit = { parts: {} }
+			for (const setting of settings) {
+				// The warning writes over these before the next check
+				if (setting === 'led' || isModeSetting(setting)) continue
+				const { value, whose } = await this.#link.read(`${path}/${setting}`)
+				if (value !== undefined && whose === 'not-ours') addToEdit(later, setting, value)
+			}
+			await claims.takeBack(bank, column, later)
+			if (gone()) return
+		}
 		const parts = claims.takenParts(bank, column)
-		const warned = changedParts(parts, changed)
+		const warned = changedParts(parts, changed).filter((part) => restore.parts.has(part))
 		// Given back during the take-back: a warning would leave its red on a column that is the engineer's again
 		if (warned.length === 0) return
 		// The warning's label and colour are written here, never through the claims, so they are not originals
@@ -1037,7 +1097,9 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			const { value: answer, whose } = readings[i]
 			// Written by Companion before it stopped writing labels or colours: not an original
 			if (answer !== undefined && whose === 'not-ours') addToEdit(edit, setting, answer)
-			const value = answer ?? this.#claims?.originalOf(bank, column, setting)
+			// The set menu may have written the colour; the LED's two values do not tell
+			const shown = whose === 'ours' && setting !== 'led' ? undefined : answer
+			const value = shown ?? this.#claims?.originalOf(bank, column, setting)
 			if (value === undefined) return
 			if (isColumnWide(setting)) restore[setting] = value
 			else restore.names[parsePartSetting(setting).part] = value
@@ -1068,6 +1130,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		const settings = [...(this.#unwrittenReports.get(path) ?? [])]
 		this.#unwrittenReports.delete(path)
 		if (settings.length === 0) return
+		const reported = this.#reported.get(path) ?? new Set()
 		const readings = await Promise.all(settings.map(async (setting) => this.#link.read(`${path}/${setting}`)))
 		const now = this.#expected(bank, column)
 		const edit: WingEdit = { parts: {} }
@@ -1076,7 +1139,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			const { value, whose } = readings[i]
 			if (value === undefined || now.has(setting)) return
 			// Written by Companion before it stopped writing labels or colours: still ours, not the engineer's
-			if (whose !== 'not-ours') return
+			if (whose !== 'not-ours' && !(whose === 'lost' && reported.has(setting))) return
 			addToEdit(edit, setting, value)
 			kept = true
 		})

@@ -161,6 +161,12 @@ export class WingLink extends EventEmitter<WingLinkEvents> {
 		if (latest !== undefined) this.write(path, latest.value)
 	}
 
+	/** What `resendUnconfirmed` would write, as ascii */
+	unconfirmed(path: string): string | undefined {
+		const value = this.#unconfirmed.get(path)
+		return value === undefined ? undefined : String(value)
+	}
+
 	resendUnconfirmed(): void {
 		const unconfirmed = [...this.#unconfirmed]
 		this.#unconfirmed.clear()

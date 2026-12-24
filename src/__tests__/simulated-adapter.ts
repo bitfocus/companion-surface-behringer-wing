@@ -11,7 +11,7 @@ import {
 import type { WingInfo } from '../wing/info.js'
 import { WingConsole } from '../console.js'
 import type { ConnectionConfig } from '../config.js'
-import type { Report, SimulatedWing } from './simulated-wing.js'
+import type { ChangeSource, Report, SimulatedWing } from './simulated-wing.js'
 
 export type EventSemantics = 'native' | 'subscription'
 
@@ -180,6 +180,9 @@ export class SimulatedAdapter extends EventEmitter<WingAdapterEvents> implements
 			const lost = [...this.#sentDuringSilence]
 			this.#sentDuringSilence.clear()
 			for (const [path, value] of lost) this.set(path, value)
+		} else {
+			// Shorter than the time between two `/?`: what was lost stays lost, as with the OSC client
+			this.#sentDuringSilence.clear()
 		}
 	}
 
@@ -212,14 +215,16 @@ export class SimulatedAdapter extends EventEmitter<WingAdapterEvents> implements
 
 	#onReport({ path, value, source }: Report): void {
 		if (this.#semantics === 'subscription') {
-			if (path.startsWith('/$ctl/')) this.#later(() => this.#deliver(path, value), LATENCY_MS)
+			if (path.startsWith('/$ctl/')) this.#later(() => this.#deliver(path, value, source), LATENCY_MS)
 			return
 		}
+		// Sent before a mode change that follows at once, so it still arrives
+		if (source === 'console' && path.endsWith('/val') && !this.#isResolved(path)) return
 		const delays = source === 'console' ? [0] : path.endsWith('/val') ? VAL_ECHO_DELAYS_MS : ECHO_DELAYS_MS
-		for (const ms of delays) this.#later(() => this.#deliver(path, value), ms)
+		for (const ms of delays) this.#later(() => this.#deliver(path, value, source), ms)
 	}
 
-	#deliver(path: string, value: string): void {
+	#deliver(path: string, value: string, source: ChangeSource): void {
 		if (!this.info || this.#watched === null) return
 		const number = value.trim() === '' ? NaN : Number(value)
 		if (this.#semantics === 'subscription') {
@@ -227,7 +232,7 @@ export class SimulatedAdapter extends EventEmitter<WingAdapterEvents> implements
 			return
 		}
 		if (!this.#watched.has(path)) return
-		if (path.endsWith('/val') && !this.#isResolved(path)) return
+		if (source === 'remote' && path.endsWith('/val') && !this.#isResolved(path)) return
 		this.emit('value', path, number)
 	}
 

@@ -68,7 +68,7 @@ const logger = createModuleLogger('Claims')
  * snapshot recall can undo it. `takeBack()` keeps such a change as the new original and takes the control back.
  */
 export class ControlClaims {
-	readonly #link: Pick<WingLink, 'read' | 'write'>
+	readonly #link: Pick<WingLink, 'read' | 'write' | 'unconfirmed'>
 	readonly #midiChannel: number
 	readonly #writes: (control: ClaimedControl) => DrawOptions
 	readonly #controls: ClaimedControl[] = []
@@ -88,7 +88,7 @@ export class ControlClaims {
 
 	/** `writes`: whether Companion writes the control's label and its column's colour; only those are restored. */
 	constructor(
-		link: Pick<WingLink, 'read' | 'write'>,
+		link: Pick<WingLink, 'read' | 'write' | 'unconfirmed'>,
 		banks: readonly Bank[],
 		midiChannel: number,
 		writes: (control: ClaimedControl) => DrawOptions,
@@ -138,7 +138,7 @@ export class ControlClaims {
 		return bank.parts.some((part) => this.#taken.has(partPath(bank, column, part)))
 	}
 
-	/** Its original mode could not be read, so it is not claimed until its next draw or a reconnect. */
+	/** Its original mode could not be read, so it is not claimed until its next draw, the next check or a reconnect. */
 	isUnreadable(control: ClaimedControl): boolean {
 		return this.#unreadable.has(control.path)
 	}
@@ -195,8 +195,7 @@ export class ControlClaims {
 				if (!original) continue
 				if (values.name !== undefined) original.name = values.name
 				if (values.mode !== undefined) {
-					original.mode = values.mode
-					original.midi = MIDI_MODES.has(values.mode) ? await this.#readMidi(control) : undefined
+					Object.assign(original, await this.#withMidi(control, values.mode))
 				}
 				this.#originalParts.set(control.path, original)
 				if (values.mode !== undefined) this.#applyMode(control)
@@ -248,10 +247,9 @@ export class ControlClaims {
 		const column = columnPath(control.bank, control.column)
 		const firstOfColumn = !this.isColumnTaken(control.bank, control.column)
 		const stored = this.#originalColumns.get(column)
-		const [read] = await Promise.all([
-			this.#readOriginalPart(control),
-			firstOfColumn || !stored || this.#taken.has(control.path) ? this.#readOriginalColumn(column, stored) : undefined,
-		])
+		const readsColumn = firstOfColumn || !stored || this.#taken.has(control.path)
+		const readColumn = async () => (readsColumn ? this.#readOriginalColumn(column, stored) : undefined)
+		const [read] = await Promise.all([this.#readOriginalPart(control, readColumn), readColumn()])
 		if (!read) {
 			this.#wanted.delete(control.path)
 			if (firstOfColumn) this.#originalColumns.delete(column)
@@ -320,7 +318,7 @@ export class ControlClaims {
 	}
 
 	/** Returns whether the control has an original mode to give back. */
-	async #readOriginalPart(control: ClaimedControl): Promise<boolean> {
+	async #readOriginalPart(control: ClaimedControl, readColumn: () => Promise<void>): Promise<boolean> {
 		const [mode, name] = await Promise.all([
 			this.#readOriginal(`${control.path}/mode`),
 			this.#readOriginal(`${control.path}/name`),
@@ -331,9 +329,21 @@ export class ControlClaims {
 		if (mode.value === undefined) return recorded !== undefined
 		if (mode.value === modeFor(control.part) && recorded) return true
 		const original: OriginalPart = { mode: mode.value, ...definedOnly({ name: recorded ? recorded.name : name.value }) }
-		if (MIDI_MODES.has(mode.value)) original.midi = await this.#readMidi(control)
+		if (MIDI_MODES.has(mode.value)) {
+			Object.assign(original, await this.#withMidi(control, mode.value))
+			if (!recorded) original.name = (await this.#value(`${control.path}/name`)) ?? name.value
+			await readColumn()
+		}
 		this.#originalParts.set(control.path, original)
 		return true
+	}
+
+	/** A mode has no `note` or no `cc`, so reading them takes until the timeout, and the mode may change meanwhile. */
+	async #withMidi(control: ClaimedControl, mode: string): Promise<Pick<OriginalPart, 'mode' | 'midi'>> {
+		if (!MIDI_MODES.has(mode)) return { mode, midi: undefined }
+		const midi = await this.#readMidi(control)
+		const { value: now, whose } = await this.#link.read(`${control.path}/mode`)
+		return now === undefined || now === mode || whose !== 'not-ours' ? { mode, midi } : this.#withMidi(control, now)
 	}
 
 	async #readMidi(control: ClaimedControl): Promise<OriginalPart['midi']> {
@@ -345,12 +355,16 @@ export class ControlClaims {
 
 	/** `recorded`: the originals so far, when the column is claimed again after a drop and may show our colour and LED */
 	async #readOriginalColumn(path: string, recorded?: OriginalColumn): Promise<void> {
-		const [led, col] = await Promise.all([this.#readOriginal(`${path}/led`), this.#readOriginal(`${path}/col`)])
-		const isOriginal = ({ whose }: Reading) => !recorded || whose === 'not-ours'
-		this.#originalColumns.set(path, {
-			...recorded,
-			...definedOnly({ led: isOriginal(led) ? led.value : undefined, col: isOriginal(col) ? col.value : undefined }),
-		})
+		const [led, col] = await Promise.all(
+			['led', 'col'].map(async (setting) => {
+				const settingPath = `${path}/${setting}`
+				const { value, whose } = await this.#readOriginal(settingPath)
+				if (whose === 'not-ours') return value
+				// Still showing Companion's, as a give-back during a drop is sent again only after the claims
+				return recorded ? undefined : (this.#link.unconfirmed(settingPath) ?? value)
+			}),
+		)
+		this.#originalColumns.set(path, { ...recorded, ...definedOnly({ led, col }) })
 	}
 
 	/** Once more if the reply is lost: once claimed, the console's value is ours and no longer the original. */

@@ -7,6 +7,11 @@
  * Everything runs in memory under fake timers, so a seed reproduces exactly:
  *   SOAK_SEED=1234 npx vitest run src/__tests__/soak.spec.ts
  *   SOAK_SEEDS=50 SOAK_STEPS=200 npx vitest run src/__tests__/soak.spec.ts
+ *   SOAK_FIRST=5000 SOAK_SEEDS=50 npx vitest run src/__tests__/soak.spec.ts   (seeds 5000 to 5049)
+ *
+ * SOAK_WIDE=1 draws other scenarios and actions from the same seeds (it does not change what a seed gives without it):
+ * the OSC Subscription, wrong settings, colours off, live Saves, whole snapshots, quick layer changes, buttons held
+ * and the link cut across other actions. Its settles also press and turn every control Companion holds.
  *
  * The WING is simulated behind the in-memory link, with native semantics; a network drop silences it.
  */
@@ -24,7 +29,12 @@ import type { Navigator } from '../navigator/navigator.js'
 import { WingLink } from '../wing/link.js'
 import { fakeInitialValues } from './fake-wing.js'
 import { SimulatedWing } from './simulated-wing.js'
-import { SimulatedAdapter } from './simulated-adapter.js'
+import { SimulatedAdapter, type EventSemantics } from './simulated-adapter.js'
+import { isUsedDisplay } from '../wing/display.js'
+import { colorSource } from '../wing/column.js'
+import { toWingColor } from '../wing/palette.js'
+
+const WIDE = Boolean(process.env.SOAK_WIDE)
 
 // ---------------------------------------------------------------------------------------------------------------
 // Random
@@ -74,6 +84,12 @@ export interface Scenario {
 	pages: Record<number, Record<string, Button>>
 	startPage: number
 	canChangePage: boolean
+	/** Default 'native' */
+	semantics?: EventSemantics
+	/** Whether the Subscription reports our own Sets; the native stream always does */
+	echoRemoteSets?: boolean
+	/** The surface setting, default true */
+	writeColors?: boolean
 }
 
 const MODEL_STRING: Record<Model, string> = { full: 'ngc-full', rack: 'wing-rack', compact: 'wing-compact' }
@@ -156,6 +172,30 @@ export function randomScenario(rng: Rng): Scenario {
 	}
 }
 
+/** `randomScenario` with the settings it leaves out. */
+export function wideScenario(rng: Rng): Scenario {
+	const s = randomScenario(rng)
+	const raw = { ...s.raw }
+	if (s.model === 'compact') {
+		if (rng.chance(0.15)) raw.compactUserFirstPage = rng.int(95, 99)
+	} else {
+		if (rng.chance(0.5)) raw.homeLayer = String(rng.int(9, 16))
+		if (rng.chance(0.15)) raw.layers = `${String(raw.layers)}, 1000`
+		if (rng.chance(0.15)) raw.startPage = rng.int(96, 99)
+	}
+	if (raw.homeLayer && !raw.sets && rng.chance(0.7)) raw.sets = randomSets(rng)
+	if (rng.chance(0.1)) raw.sets = [raw.sets, 'abc'].filter(Boolean).join(', ')
+	const subscription = rng.chance(0.35)
+	if (subscription) raw.eventSource = 'osc-subscription'
+	return {
+		...s,
+		raw,
+		semantics: subscription ? 'subscription' : 'native',
+		echoRemoteSets: !subscription || rng.chance(0.5),
+		writeColors: rng.chance(0.85),
+	}
+}
+
 function randomSets(rng: Rng): string {
 	const sets: string[] = []
 	let first = rng.int(10, 20)
@@ -183,19 +223,28 @@ export type Action =
 	| { t: 'pageButton'; index: number; holdMs: number }
 	| { t: 'turn'; column: number; delta: number }
 	| { t: 'view'; value: string }
-	| { t: 'jump'; page: number }
+	// Without waiting for the surface to settle
+	| { t: 'viewNow'; value: string }
+	// `after`: ms to wait first
+	| { t: 'jump'; page: number; after?: number }
 	| { t: 'companionEdit'; page: number; id: string; button: Button | null }
 	| { t: 'redraw' }
 	| { t: 'engineer'; path: string; value: string }
 	| { t: 'recall'; bank: string; values: Record<string, string> }
 	| { t: 'config'; patch: Raw }
 	| { t: 'save' }
+	// As Companion saves: a stop and at once a start, then only `ms` until the next action
+	| { t: 'liveSave'; patch: Raw; ms: number }
+	// A recall of every custom control of the console at once
+	| { t: 'snapshot'; values: Record<string, string>; view?: string }
 	| { t: 'drop'; ms: number }
 	// Only the press or only the release of a button of the shown view (for hand-written sequences)
 	| { t: 'edge'; bankIndex: number; column: number; part: ControlPart; down: boolean }
-	// Cut or restore the link without waiting (for hand-written sequences)
+	| { t: 'releaseAll' }
+	// Cut or restore the link without waiting
 	| { t: 'link'; up: boolean }
-	| { t: 'settle' }
+	// `probe`: then press and turn every control Companion holds in the view shown
+	| { t: 'settle'; ms?: number; probe?: boolean }
 
 /**
  * The banks the Compact's buttons drive in each mode, by `bankIndex`, as the console has them: in MAIN the top four
@@ -267,19 +316,7 @@ function randomAction(rng: Rng, s: Scenario): Action {
 	}
 	if (r < 0.74) {
 		const bank = rng.pick(banks)
-		const values: Record<string, string> = {}
-		for (let column = 1; column <= 4; column++) {
-			const base = `${bank.path}/${column}`
-			values[`${base}/col`] = String(rng.int(1, 12))
-			values[`${base}/led`] = String(rng.int(0, 1))
-			for (const part of bank.parts) {
-				values[`${base}/${part}/mode`] = rng.pick(
-					part === 'enc' ? WING_MODES_ENC.slice(0, 3) : WING_MODES_BU.slice(0, 4),
-				)
-				values[`${base}/${part}/name`] = `R${rng.int(1, 99)}`
-			}
-		}
-		return { t: 'recall', bank: bank.id, values }
+		return { t: 'recall', bank: bank.id, values: randomBankValues(rng, bank) }
 	}
 	if (r < 0.8) return { t: 'config', patch: randomConfigPatch(rng, s) }
 	if (r < 0.83) return { t: 'save' }
@@ -287,6 +324,81 @@ function randomAction(rng: Rng, s: Scenario): Action {
 	if (r < 0.86) return { t: 'drop', ms: rng.pick([500, 3000, 12000, 20000]) }
 	if (r < 0.9) return { t: 'settle' }
 	return { t: 'wait', ms: rng.pick([5, 50, 300, 1000, 1600, 2500]) }
+}
+
+/** Until the plugin has read an edit, which takes 100 ms more while a write of its own may still be on its way */
+const EDIT_MS = WIDE ? 150 : 30
+
+/** Longer than a change found only by the 10 s check, and its warning */
+const WIDE_SETTLE_MS = 18000
+
+function wideActions(rng: Rng, s: Scenario): Action[] {
+	const r = rng.next()
+	const wait = (): Action => ({ t: 'wait', ms: rng.pick([1, 3, 10, 40, 150, 600, 1300]) })
+	const settled: Action[] = [
+		{ t: 'link', up: true },
+		{ t: 'releaseAll' },
+		{ t: 'settle', ms: WIDE_SETTLE_MS, probe: true },
+	]
+	if (r < 0.5) {
+		const action = randomAction(rng, s)
+		if (action.t === 'settle') return settled
+		return [action.t === 'jump' ? { ...action, after: 1600 } : action]
+	}
+	if (r < 0.6)
+		return [
+			{
+				t: 'edge',
+				bankIndex: s.model === 'compact' ? rng.int(0, 3) : 0,
+				column: rng.int(1, 4),
+				part: s.model === 'compact' ? 'bu' : rng.pick<ControlPart>(['bu', 'bd']),
+				down: true,
+			},
+			wait(),
+		]
+	if (r < 0.65) return [{ t: 'releaseAll' }, wait()]
+	if (r < 0.72)
+		return [{ t: 'viewNow', value: s.model === 'compact' ? rng.pick(['USER', 'DCA']) : wideView(s, rng) }, wait()]
+	if (r < 0.77) return [{ t: 'liveSave', patch: widePatch(rng, s), ms: rng.pick([1, 20, 200, 1600]) }]
+	if (r < 0.81) return [{ t: 'snapshot', ...randomSnapshot(rng, s) }, wait()]
+	if (r < 0.88) return [{ t: 'link', up: false }, wait()]
+	if (r < 0.94) return [{ t: 'link', up: true }, wait()]
+	return settled
+}
+
+function wideView(s: Scenario, rng: Rng): string {
+	return String(rng.pick(viewCandidates(s, rng)))
+}
+
+/** Also the settings that restart the connection */
+function widePatch(rng: Rng, s: Scenario): Raw {
+	if (rng.chance(0.5)) return randomConfigPatch(rng, s)
+	if (rng.chance(0.2)) return {}
+	if (rng.chance(0.3)) return { midiChannel: rng.int(1, 16) }
+	if (s.model === 'compact') return { compactPageButtons: rng.pick(['top', 'bottom', 'none']) }
+	const first = rng.int(1, 6)
+	return rng.chance(0.5) ? { layers: `${first}-${first + rng.int(0, 2)}` } : { homeLayer: String(rng.int(9, 16)) }
+}
+
+function randomSnapshot(rng: Rng, s: Scenario): { values: Record<string, string>; view?: string } {
+	const values: Record<string, string> = {}
+	for (const bank of physicalBanks(s.model)) Object.assign(values, randomBankValues(rng, bank))
+	if (rng.chance(0.5)) return { values }
+	return { values, view: s.model === 'compact' ? rng.pick(['USER', 'DCA']) : wideView(s, rng) }
+}
+
+function randomBankValues(rng: Rng, bank: Bank): Record<string, string> {
+	const values: Record<string, string> = {}
+	for (let column = 1; column <= 4; column++) {
+		const base = `${bank.path}/${column}`
+		values[`${base}/col`] = String(rng.int(1, 12))
+		values[`${base}/led`] = String(rng.int(0, 1))
+		for (const part of bank.parts) {
+			values[`${base}/${part}/mode`] = rng.pick(part === 'enc' ? WING_MODES_ENC.slice(0, 3) : WING_MODES_BU.slice(0, 4))
+			values[`${base}/${part}/name`] = `R${rng.int(1, 99)}`
+		}
+	}
+	return values
 }
 
 function viewCandidates(s: Scenario, rng: Rng): number[] {
@@ -331,6 +443,11 @@ class FakeHost {
 	page: number
 	readonly pages: Record<number, Record<string, Button>>
 	readonly canChangePage: boolean
+	readonly #writeColors: boolean
+	/** The page each held key was pressed on */
+	readonly #pressedOn = new Map<string, number>()
+	navigator: Navigator | undefined
+	rotated = 0
 	surface: WingSurface | undefined
 	console: WingConsole | undefined
 	grid: SurfaceGrid | undefined
@@ -347,6 +464,7 @@ class FakeHost {
 		this.page = s.startPage
 		this.pages = structuredClone(s.pages)
 		this.canChangePage = s.canChangePage
+		this.#writeColors = s.writeColors ?? true
 	}
 
 	async open(console_: WingConsole, navigator: Navigator, surfaceId: string): Promise<void> {
@@ -373,17 +491,24 @@ class FakeHost {
 				this.log.push(`down ${id} at ${Date.now()}`)
 				this.keyDowns++
 				this.heldKeys.set(id, (this.heldKeys.get(id) ?? 0) + 1)
+				this.#pressedOn.set(id, this.page)
+				this.#drawSoon(this.page, id)
 			},
 			keyUpById: (id) => {
 				this.log.push(`up ${id} at ${Date.now()}`)
 				const n = (this.heldKeys.get(id) ?? 0) - 1
 				if (n <= 0) this.heldKeys.delete(id)
 				else this.heldKeys.set(id, n)
+				const page = this.#pressedOn.get(id)
+				this.#pressedOn.delete(id)
+				if (page !== undefined) this.#drawSoon(page, id)
 			},
 			keyDownUpById: () => {},
 			rotateLeftById: () => {},
 			rotateRightById: () => {},
-			rotateById: () => {},
+			rotateById: (_id, delta) => {
+				this.rotated += delta
+			},
 			changePage: (forward) => {
 				if (surface !== this.surface) return
 				this.log.push(`${forward ? 'page+' : 'page-'} ${this.page} at ${Date.now()}`)
@@ -396,12 +521,13 @@ class FakeHost {
 		surface = new WingSurface(surfaceId, 'WING', console_, navigator, grid, context)
 		this.surface = surface
 		this.console = console_
+		this.navigator = navigator
 		this.grid = grid
 		this.surfaceId = surfaceId
 		this.opened++
 		await surface.init()
 		if (this.surface !== surface) return
-		await surface.updateConfig({ writeColors: true })
+		await surface.updateConfig({ writeColors: this.#writeColors })
 		await surface.ready()
 		this.drawAll()
 	}
@@ -410,7 +536,9 @@ class FakeHost {
 		const surface = this.surface
 		this.surface = undefined
 		this.console = undefined
+		this.navigator = undefined
 		this.heldKeys.clear()
+		this.#pressedOn.clear()
 		await surface?.close()
 	}
 
@@ -436,12 +564,26 @@ class FakeHost {
 		})
 	}
 
+	/** Companion draws a button again when it is pressed and released, if its page is shown. */
+	#drawSoon(page: number, id: string): void {
+		const surface = this.surface
+		setTimeout(() => {
+			if (surface === this.surface && page === this.page) this.drawOne(page, id)
+		}, DRAW_DELAY)
+	}
+
 	drawOne(page: number, id: string): void {
 		const surface = this.surface
 		if (!surface) return
 		const button = this.button(page, id)
 		surface
-			.draw(this.#signal, { controlId: id, pageNumber: page, pressed: false, text: button.text, color: button.color })
+			.draw(this.#signal, {
+				controlId: id,
+				pageNumber: page,
+				pressed: this.#pressedOn.get(id) === page,
+				text: button.text,
+				color: button.color,
+			})
 			.catch((e) => errors.push(`draw: ${e}`))
 	}
 
@@ -514,10 +656,13 @@ export async function run(
 	const wing = new SimulatedWing(MODEL_STRING[s.model], { ...fakeInitialValues(MODEL_STRING[s.model]), ...s.wing })
 	if (process.env.SOAK_WIRE)
 		wing.onChange = (path, value, source) => log.push(`[${Date.now()}] wing ${source} ${path}=${value}`)
+	wing.echoRemoteSets = s.echoRemoteSets ?? true
 	const truth = new Map([...wing.values].filter(([p]) => SETTING.test(p)))
 	let raw: Raw = s.raw
 	const host = new FakeHost(s)
-	const remote = new WingRemoteService({ linkTo: () => new WingLink(new SimulatedAdapter(wing)) })
+	const remote = new WingRemoteService({
+		linkTo: () => new WingLink(new SimulatedAdapter(wing, { semantics: s.semantics })),
+	})
 	let latestConsole: WingConsole | undefined
 	remote.on('surfacesConnected', (surfaces) => {
 		for (const info of surfaces) {
@@ -537,6 +682,17 @@ export async function run(
 	}
 	noteTouchable()
 	const physicallyHeld = new Set<string>()
+	/** Held while the WING changed the control's mode, after which its release is no longer reported */
+	const heldThroughRecall = new Set<string>()
+	/**
+	 * Settings changed where the plugin cannot tell: an LED while it blinked, or anything over a cut link, which a
+	 * give-back or a stop may overwrite before it is read
+	 */
+	const uncertain = new Set<string>()
+	/** Until writes lost over a cut link have been sent again, over whatever was changed since the link is back */
+	let resentBy = -Infinity
+	/** Pressed over a cut link, which turns the button's light off unseen */
+	const pressedUnseen = new Set<string>()
 
 	const advance = async (ms: number) => {
 		if (process.env.SOAK_DEBUG) process.stderr.write(`advance ${ms} at ${Date.now()} timers=${vi.getTimerCount()}\n`)
@@ -577,8 +733,10 @@ export async function run(
 			return
 		}
 		physicallyHeld.add(path)
+		if (wing.silent) pressedUnseen.add(path)
 		wing.press(path)
 		await advance(holdMs)
+		if (wing.silent) pressedUnseen.add(path)
 		physicallyHeld.delete(path)
 		wing.release(path)
 	}
@@ -599,6 +757,8 @@ export async function run(
 
 	/** The strong invariants, once nothing has happened for a while */
 	const checkSettled = (step: number) => {
+		// What was given back over a cut link arrives once the WING answers again
+		if (wing.silent) return
 		const c = configOf()
 		// Untaken parts and columns hold the engineer's values
 		const taken = latestConsole?.controls.claimedPaths ?? []
@@ -607,7 +767,7 @@ export async function run(
 			const owner = parts.slice(0, parts.length === 7 ? 6 : 5).join('/')
 			const ours = taken.some((p) => p === owner || p.startsWith(`${owner}/`))
 			if (ours) continue
-			if (wing.values.get(path) !== truth.get(path))
+			if (wing.values.get(path) !== truth.get(path) && !uncertain.has(path))
 				fail(
 					`untaken-changed:${path.replace(/\/\d\//, '/N/').replace(/user\/[^/]+/, 'user/B')}`,
 					step,
@@ -632,7 +792,9 @@ export async function run(
 		if (physicallyHeld.size === 0 && host.heldKeys.size > 0)
 			fail('stuck-key', step, `Companion still holds ${[...host.heldKeys.keys()].join(', ')}`)
 		// A control still ours and held on the WING is held in Companion
-		const heldOurs = [...physicallyHeld].filter((path) => MIDI_MODE.test(wing.values.get(`${path}/mode`) ?? ''))
+		const heldOurs = [...physicallyHeld].filter(
+			(path) => !heldThroughRecall.has(path) && MIDI_MODE.test(wing.values.get(`${path}/mode`) ?? ''),
+		)
 		if (heldOurs.length > 0 && host.heldKeys.size === 0)
 			fail('released-while-held', step, `Companion released ${heldOurs.join(', ')}, still held on the WING`)
 		const banks = activeBanks()
@@ -656,7 +818,8 @@ export async function run(
 				const base = `${bank.path}/${column}`
 				for (const part of bank.parts) {
 					const mode = wing.values.get(`${base}/${part}/mode`) ?? ''
-					if (!MIDI_MODE.test(mode)) continue
+					// The engineer may use our modes too
+					if (!MIDI_MODE.test(mode) || !taken.includes(`${base}/${part}`)) continue
 					const name = wing.shownName(`${base}/${part}`)
 					if (part === 'bu' && pageButtonKeys.has(`${bankIndex}/${column}`)) {
 						const led = wing.values.get(`${base}/led`)
@@ -677,6 +840,118 @@ export async function run(
 				}
 			}
 		})
+	}
+
+	/** Every control Companion uses is claimed, no other is, and each claimed one shows Companion's colour and light */
+	const checkClaims = (step: number) => {
+		const navigator = host.navigator
+		const view = host.console?.activeView
+		const banks = activeBanks()
+		if (!navigator || !banks || view === null || view === undefined || wing.silent) return
+		if (shownBanks()[0]?.id !== banks[0]?.id || navigator.isGivenBack(view)) return
+		const c = configOf()
+		const claimed = new Set(host.console!.controls.claimedPaths)
+		const takesAll = c.model === 'compact' && !c.compactOnlyUsed
+		banks.forEach((bank, bankIndex) => {
+			for (let column = 1; column <= 4; column++) {
+				const base = `${bank.path}/${column}`
+				const drawn = bank.parts.flatMap((part) => {
+					const id = host.grid!.idFor({ bankIndex, column, part })
+					return id ? [{ part, button: host.button(host.page, id) }] : []
+				})
+				for (const { part, button } of drawn) {
+					const path = `${base}/${part}`
+					const want = takesAll || isUsedDisplay(button)
+					if (claimed.has(path) !== want)
+						fail(want ? 'used-not-claimed' : 'empty-claimed', step, `${path} ${JSON.stringify(button)}`)
+					if (!claimed.has(path)) continue
+					const mode = wing.values.get(`${path}/mode`) ?? ''
+					if (!MIDI_MODE.test(mode)) fail('claimed-not-ours', step, `${path} is claimed, but in mode ${mode}`)
+					const lit = toWingColor(button.color).on
+					if (part !== 'enc' && !pressedUnseen.has(path) && wing.ledLit(path) !== lit)
+						fail('light-mismatch', step, `${path} is ${lit ? 'not lit' : 'lit'}, Companion draws ${button.color}`)
+				}
+				const source = colorSource(drawn.filter((d) => claimed.has(`${base}/${d.part}`)).map((d) => d.part))
+				const button = drawn.find((d) => d.part === source)?.button
+				const col = wing.values.get(`${base}/col`)
+				if (button && (s.writeColors ?? true) && col !== String(toWingColor(button.color).index))
+					fail('colour-mismatch', step, `${base} has col ${col}, Companion draws ${button.color}`)
+			}
+		})
+	}
+
+	const probe = async (step: number) => {
+		const banks = activeBanks()
+		const view = host.console?.activeView
+		if (!banks || shownBanks()[0]?.id !== banks[0]?.id || host.navigator?.isGivenBack(view!) || wing.silent) return
+		const claimed = new Set(host.console!.controls.claimedPaths)
+		for (const [bankIndex, bank] of banks.entries()) {
+			for (let column = 1; column <= 4; column++) {
+				for (const part of bank.parts) {
+					const path = `${bank.path}/${column}/${part}`
+					const id = host.grid?.idFor({ bankIndex, column, part })
+					if (!id || !claimed.has(path)) continue
+					if (part === 'enc') {
+						// What was turned over a cut link counts with the next turn
+						wing.consoleSet(`${path}/val`, Number(wing.values.get(`${path}/val`) ?? 64) + 1)
+						await advance(60)
+						const before = host.rotated
+						wing.consoleSet(`${path}/val`, Number(wing.values.get(`${path}/val`) ?? 64) + 2)
+						await advance(60)
+						if (host.rotated !== before + 2) fail('turn-lost', step, `${path}: ${host.rotated - before} steps, not 2`)
+						continue
+					}
+					const before = host.keyDowns
+					wing.press(path)
+					await advance(60)
+					if (host.keyDowns !== before + 1 || !host.heldKeys.has(id)) fail('press-lost', step, `${path} (${id})`)
+					wing.release(path)
+					await advance(60)
+					if (host.heldKeys.size > 0) fail('release-lost', step, `${path} (${id})`)
+				}
+			}
+		}
+	}
+
+	const release = (path: string) => {
+		if (physicallyHeld.has(path) && wing.silent) pressedUnseen.add(path)
+		physicallyHeld.delete(path)
+		heldThroughRecall.delete(path)
+		if (/^MIDI/.test(wing.values.get(`${path}/mode`) ?? '')) wing.release(path)
+	}
+
+	const engineerSets = (values: Record<string, string>) => {
+		for (const [path, value] of Object.entries(values)) {
+			// Setting what the WING already shows changes nothing, so the plugin may keep it or the value before
+			if (wing.values.get(path) !== value) {
+				truth.set(path, value)
+				uncertain.delete(path)
+				if (wing.silent || Date.now() < resentBy || (path.endsWith('/led') && isWarning(path.replace(/\/led$/, ''))))
+					uncertain.add(path)
+				const control = path.replace(/\/mode$/, '')
+				if (physicallyHeld.has(control)) heldThroughRecall.add(control)
+			} else if (truth.get(path) !== value) uncertain.add(path)
+			wing.consoleSet(path, consoleValue(path, value))
+		}
+	}
+	const isWarning = (column: string) =>
+		['enc', 'bu', 'bd'].some((part) => OUR_NAMES.has(wing.values.get(`${column}/${part}/name`) ?? ''))
+	const selectView = (value: string) =>
+		wing.consoleSet(s.model === 'compact' ? '/$ctl/cfg/cscmode' : '/$ctl/user/sel', value)
+
+	/** A stop over a cut link cannot restore, and nothing remembers the originals for the next start. */
+	const setLink = (up: boolean) => {
+		if (up && wing.silent) {
+			resentBy = Date.now() + 1100
+			// A short cut shows no sign, and an LED write lost in it cannot be told from an edit
+			for (const path of truth.keys()) if (path.endsWith('/led')) uncertain.add(path)
+		}
+		wing.silent = !up
+	}
+	const linkBack = async () => {
+		if (!wing.silent) return
+		setLink(true)
+		await advance(3000)
 	}
 
 	let step = 0
@@ -713,10 +988,14 @@ export async function run(
 				break
 			}
 			case 'view':
-				wing.consoleSet(s.model === 'compact' ? '/$ctl/cfg/cscmode' : '/$ctl/user/sel', action.value)
+				selectView(action.value)
 				await advance(1600)
 				break
+			case 'viewNow':
+				selectView(action.value)
+				break
 			case 'jump':
+				if (action.after) await advance(action.after)
 				host.jump(action.page)
 				// Past the 1.5 s settle: a jump inside it is a known, reported problem
 				await advance(1600)
@@ -730,18 +1009,32 @@ export async function run(
 				await advance(30)
 				break
 			case 'engineer':
-				// Setting what the WING already shows changes nothing the plugin could notice
-				if (wing.values.get(action.path) !== action.value) truth.set(action.path, action.value)
-				wing.consoleSet(action.path, consoleValue(action.path, action.value))
-				await advance(30)
+				engineerSets({ [action.path]: action.value })
+				await advance(EDIT_MS)
 				break
 			case 'recall':
-				for (const [path, value] of Object.entries(action.values)) {
-					if (wing.values.get(path) !== value) truth.set(path, value)
-					wing.consoleSet(path, consoleValue(path, value))
-				}
-				await advance(30)
+				engineerSets(action.values)
+				await advance(EDIT_MS)
 				break
+			case 'snapshot':
+				engineerSets(action.values)
+				await advance(EDIT_MS)
+				if (action.view !== undefined) selectView(action.view)
+				break
+			case 'releaseAll':
+				for (const path of [...physicallyHeld]) release(path)
+				await advance(20)
+				break
+			case 'liveSave': {
+				await linkBack()
+				raw = { ...raw, ...action.patch }
+				noteTouchable()
+				const stopped = remote.stopConnections([CONNECTION_ID])
+				await during(remote.startConnections([{ connectionId: CONNECTION_ID, config: raw }]))
+				await during(stopped)
+				await advance(action.ms)
+				break
+			}
 			case 'config':
 				raw = { ...raw, ...action.patch }
 				noteTouchable()
@@ -749,6 +1042,7 @@ export async function run(
 				await advance(1600)
 				break
 			case 'save':
+				await linkBack()
 				// Companion stops the connection and starts it again on every Save
 				await during(remote.stopConnections([CONNECTION_ID]))
 				await during(remote.startConnections([{ connectionId: CONNECTION_ID, config: raw }]))
@@ -757,26 +1051,27 @@ export async function run(
 			case 'edge': {
 				const bank = shownBanks()[action.bankIndex]
 				const path = bank && `${bank.path}/${action.column}/${action.part}`
-				if (path && action.down) physicallyHeld.add(path)
-				if (path && !action.down) physicallyHeld.delete(path)
 				// The WING reports a press only while the control is in a MIDI mode
-				if (path && /^MIDI/.test(wing.values.get(`${path}/mode`) ?? ''))
-					if (action.down) wing.press(path)
-					else wing.release(path)
+				if (path && !action.down) release(path)
+				else if (path && /^MIDI/.test(wing.values.get(`${path}/mode`) ?? '')) {
+					physicallyHeld.add(path)
+					if (wing.silent) pressedUnseen.add(path)
+					wing.press(path)
+				}
 				await advance(20)
 				break
 			}
 			case 'link':
-				wing.silent = !action.up
+				setLink(action.up)
 				break
 			case 'drop':
-				wing.silent = true
+				setLink(false)
 				await advance(action.ms)
-				wing.silent = false
+				setLink(true)
 				await advance(3500)
 				break
 			case 'settle': {
-				await advance(9000)
+				await advance(action.ms ?? 9000)
 				const quietFrom = wing.received.length
 				await advance(2500)
 				checkStep(step, before)
@@ -791,6 +1086,11 @@ export async function run(
 							.join(', ')}`,
 					)
 				checkSettled(step)
+				if (!action.probe) break
+				checkClaims(step)
+				await probe(step)
+				await advance(400)
+				checkClaims(step)
 				break
 			}
 		}
@@ -801,7 +1101,7 @@ export async function run(
 	// The end: settle, check, then close the connection
 	step++
 	const endFrom = wing.received.length
-	await advance(9000)
+	await advance(WIDE ? WIDE_SETTLE_MS : 9000)
 	checkStep(step, endFrom)
 	checkSettled(step)
 	const restoring = configOf().restoreOnClose && !wing.silent
@@ -815,7 +1115,7 @@ export async function run(
 	if (restoring) {
 		for (const path of settingPaths(wing.values)) {
 			const value = wing.values.get(path)
-			if (value !== truth.get(path))
+			if (value !== truth.get(path) && !uncertain.has(path))
 				fail(
 					`not-restored:${path.split('/').slice(-1)[0]}`,
 					step,
@@ -868,7 +1168,7 @@ function pageFits(c: ConnectionConfig, console_: WingConsole, page: number): boo
 	}
 	if (view.id === c.homeLayer) return true
 	const n = c.views.indexOf(view.id)
-	if (c.sets.length === 0) return page === c.startPage + n
+	if (c.sets.length === 0) return c.startPage + n > PAGE_COUNT || page === c.startPage + n
 	// A layer with no page in the current set (which the harness cannot see) is left on any page
 	if (c.sets.some((a) => a.first + n > a.last)) return true
 	return c.sets.some((a) => page === a.first + n)
@@ -898,12 +1198,34 @@ export async function shrink(s: Scenario, actions: Action[], key: string, budget
 		}
 		if (!removed) chunk = Math.floor(chunk / 2)
 	}
+	return shrinkValues(s, current, key)
+}
+
+/** Leaves out the columns of a recall or snapshot the failure does not need. */
+async function shrinkValues(s: Scenario, actions: Action[], key: string): Promise<Action[]> {
+	const current = [...actions]
+	for (const [i, action] of actions.entries()) {
+		if (action.t !== 'recall' && action.t !== 'snapshot') continue
+		let values = action.values
+		for (const depth of [5, 6, 7]) {
+			const prefixOf = (path: string) => path.split('/').slice(0, depth).join('/')
+			for (const prefix of new Set(Object.keys(values).map(prefixOf))) {
+				const fewer = Object.fromEntries(Object.entries(values).filter(([path]) => prefixOf(path) !== prefix))
+				const candidate = current.with(i, { ...action, values: fewer })
+				if (!(await fails(s, candidate, key))) continue
+				values = fewer
+				current[i] = candidate[i]
+			}
+		}
+	}
 	return current
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The test
 // ---------------------------------------------------------------------------------------------------------------
+
+const scenarioFrom = (rng: Rng) => (WIDE ? wideScenario(rng) : randomScenario(rng))
 
 // Random seeds only on request: they also find issues not fixed yet
 describe.runIf(process.env.SOAK_SEED || process.env.SOAK_SEEDS || process.env.SOAK_ACTIONS)('soak', () => {
@@ -914,7 +1236,7 @@ describe.runIf(process.env.SOAK_SEED || process.env.SOAK_SEEDS || process.env.SO
 	if (process.env.SOAK_ACTIONS)
 		it('replay', async () => {
 			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
-			const scenario = randomScenario(new Rng(Number(process.env.SOAK_SEED)))
+			const scenario = scenarioFrom(new Rng(Number(process.env.SOAK_SEED)))
 			const result = await run(scenario, JSON.parse(process.env.SOAK_ACTIONS!))
 			console.log(
 				result.violations.map((v) => `[${v.key}] ${v.step} ${v.message}`).join('\n') +
@@ -927,16 +1249,19 @@ describe.runIf(process.env.SOAK_SEED || process.env.SOAK_SEEDS || process.env.SO
 
 	const seeds = process.env.SOAK_SEED
 		? [Number(process.env.SOAK_SEED)]
-		: Array.from({ length: Number(process.env.SOAK_SEEDS ?? 5) }, (_, i) => 1000 + i)
+		: Array.from({ length: Number(process.env.SOAK_SEEDS ?? 5) }, (_, i) => Number(process.env.SOAK_FIRST ?? 1000) + i)
 	const steps = Number(process.env.SOAK_STEPS ?? 120)
 
 	for (const seed of seeds) {
 		it(`seed ${seed}`, async () => {
 			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
 			const rng = new Rng(seed)
-			const scenario = randomScenario(rng)
-			const actions = Array.from({ length: steps }, () => randomAction(rng, scenario))
-			actions.push({ t: 'settle' })
+			const scenario = scenarioFrom(rng)
+			const actions = WIDE
+				? Array.from({ length: steps }, () => wideActions(rng, scenario)).flat()
+				: Array.from({ length: steps }, () => randomAction(rng, scenario))
+			if (WIDE) actions.push({ t: 'link', up: true }, { t: 'releaseAll' })
+			actions.push(WIDE ? { t: 'settle', ms: WIDE_SETTLE_MS, probe: true } : { t: 'settle' })
 			const result = await run(scenario, actions)
 			if (result.violations.length > 0) {
 				const lines = [
