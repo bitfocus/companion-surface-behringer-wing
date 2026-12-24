@@ -154,6 +154,8 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 	/** Only while the column warns */
 	readonly #restores = new Map<string, WarningRestore>()
 	readonly #unwrittenReports = new Map<string, Set<ColumnSetting>>()
+	/** The settings the WING reported as changed since their column was last checked */
+	readonly #reported = new Map<string, Set<ColumnSetting>>()
 	/** The latest name each name path reported, where the source passes text */
 	readonly #reportedNames = new Map<string, string>()
 	/** One line per control taken back, or one for a burst */
@@ -502,6 +504,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		const columnKey = columnPath(at.bank, at.column)
 		const setting = path.slice(columnKey.length + 1) as ColumnSetting
 		if (!this.#expected(at.bank, at.column).has(setting)) this.#noteUnwritten(columnKey, setting)
+		this.#reported.set(columnKey, (this.#reported.get(columnKey) ?? new Set()).add(setting))
 		// Mode and name are text, so the value only says that something changed
 		this.#onSettingChanged(at.bank, at.column)
 		return true
@@ -948,6 +951,8 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		await this.#keepUnwritten(bank, column, claims)
 		if (gone()) return
 		const settings = [...expected.keys()]
+		const reported = this.#reported.get(path) ?? new Set()
+		this.#reported.delete(path)
 		let readings = await Promise.all(settings.map(async (setting) => this.#link.read(`${path}/${setting}`)))
 		if (this.#checks.get(path)?.again) {
 			readings = await Promise.all(
@@ -970,15 +975,17 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			const want = expected.get(setting)
 			if (value === undefined || want === undefined) return
 			if (sameValue(setting, value, want) || whose === 'in-flight') return
+			// The WING reports no lost write, so an earlier value of ours that it reported is an edit
+			const isEdit = whose === 'not-ours' || (whose === 'lost' && reported.has(setting))
 			if (now.get(setting) !== want) {
 				// The LED is left out: an earlier blink of ours reads as not ours
-				if (whose !== 'not-ours' || setting === 'led') return
+				if (!isEdit || setting === 'led') return
 				addToEdit(overwritten, setting, value)
 				isOverwritten = true
 				return
 			}
-			if (whose === 'lost') this.#link.resendLatest(`${path}/${setting}`)
-			else found.set(setting, value)
+			if (isEdit) found.set(setting, value)
+			else this.#link.resendLatest(`${path}/${setting}`)
 		})
 		if (gone()) return
 		if (isOverwritten) await claims.takeBack(bank, column, overwritten)

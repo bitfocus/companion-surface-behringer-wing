@@ -103,4 +103,17 @@ describe('found by the soak harness', () => {
 		await elapse(20000)
 		expect(wing.values.get(`${BU}/name`)).toBe('Newest')
 	})
+
+	it('a colour set on the WING right after a warning is kept, also when it is the red of the warning', async () => {
+		await connect()
+		draw({ text: 'Go', color: '#00ff00' })
+		await elapse(1000)
+		wing.consoleSet(`${BU}/mode`, 'SOF')
+		await elapse(6500)
+		expect(wing.values.get(`${COLUMN}/col`)).not.toBe('9')
+		wing.consoleSet(`${COLUMN}/col`, 9)
+		await elapse(30000)
+		await during(console_.stop())
+		expect(wing.values.get(`${COLUMN}/col`)).toBe('9')
+	})
 })
