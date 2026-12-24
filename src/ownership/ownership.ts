@@ -987,8 +987,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			const want = expected.get(setting)
 			if (value === undefined || want === undefined) return
 			if (sameValue(setting, value, want) || whose === 'in-flight') return
-			// The WING reports no lost write, so an earlier value of ours that it reported is an edit
-			const isEdit = whose === 'not-ours' || (whose === 'lost' && reported.has(setting))
+			const isEdit = whose === 'not-ours' || (whose === 'lost' && this.#isReportedEdit(path, setting, value, reported))
 			if (now.get(setting) !== want) {
 				// The LED is left out: an earlier blink of ours reads as not ours
 				if (!isEdit || setting === 'led') return
@@ -1107,6 +1106,16 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		return restore
 	}
 
+	/**
+	 * Whether an earlier value of ours was set at the WING again rather than left there by a lost write, which the WING
+	 * does not report. A report held up by a drop may still be the echo of our own write, and nobody types a label that
+	 * Companion wrote.
+	 */
+	#isReportedEdit(path: string, setting: ColumnSetting, value: string, reported: ReadonlySet<ColumnSetting>): boolean {
+		if (!isColumnWide(setting)) return false
+		return reported.has(setting) && !this.#link.wroteRecently(`${path}/${setting}`, value)
+	}
+
 	/** Changes made during a drop come without a report, so the next check reads what Companion has not written too. */
 	checkUnwritten(): void {
 		for (const [path, { bank, column }] of this.#settingPaths) {
@@ -1139,7 +1148,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			const { value, whose } = readings[i]
 			if (value === undefined || now.has(setting)) return
 			// Written by Companion before it stopped writing labels or colours: still ours, not the engineer's
-			if (whose !== 'not-ours' && !(whose === 'lost' && reported.has(setting))) return
+			if (whose !== 'not-ours' && !(whose === 'lost' && this.#isReportedEdit(path, setting, value, reported))) return
 			addToEdit(edit, setting, value)
 			kept = true
 		})
