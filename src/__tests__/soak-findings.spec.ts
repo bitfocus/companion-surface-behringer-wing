@@ -64,4 +64,15 @@ describe('found by the soak harness', () => {
 		await elapse(30000)
 		expect(wing.values.get(`${BU}/name`)).toBe('Go')
 	})
+
+	it('a control first used during a short network drop is claimed after it', async () => {
+		await connect()
+		wing.silent = true
+		draw(go)
+		// Shorter than the 10 s after which the console counts as lost
+		await elapse(8000)
+		wing.silent = false
+		await elapse(60000)
+		expect([wing.values.get(`${BU}/mode`), wing.values.get(`${BU}/name`)]).toEqual(['MIDICCP', 'Go'])
+	})
 })

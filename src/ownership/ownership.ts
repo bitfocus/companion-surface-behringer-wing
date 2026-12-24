@@ -506,8 +506,12 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		return true
 	}
 
-	/** Reads every claimed column and takes back what was changed on the WING without an event. */
+	/**
+	 * Reads every claimed column and takes back what was changed on the WING without an event. Claims the used controls
+	 * that could not be read before.
+	 */
 	async check(): Promise<void> {
+		this.#reconcileControls((control) => this.#claims?.isUnreadable(control) === true)
 		const columns = new Map((this.#claims?.taken ?? []).map((c) => [columnPath(c.bank, c.column), c]))
 		await Promise.all([...columns.values()].map(async (c) => this.#checkColumn(c.bank, c.column, 'check')))
 	}

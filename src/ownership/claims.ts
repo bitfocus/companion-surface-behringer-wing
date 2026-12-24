@@ -138,7 +138,7 @@ export class ControlClaims {
 		return bank.parts.some((part) => this.#taken.has(partPath(bank, column, part)))
 	}
 
-	/** Its original mode could not be read, so it is not claimed until its next draw or a reconnect. */
+	/** Its original mode could not be read, so it is not claimed until its next draw, the next check or a reconnect. */
 	isUnreadable(control: ClaimedControl): boolean {
 		return this.#unreadable.has(control.path)
 	}
