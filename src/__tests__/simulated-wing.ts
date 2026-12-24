@@ -1,4 +1,5 @@
 import { parseInfoReply, type WingInfo } from '../wing/info.js'
+import { ControlModes } from './control-modes.js'
 import { defaultName } from './fake-wing.js'
 
 export type ChangeSource = 'remote' | 'console'
@@ -35,17 +36,21 @@ export class SimulatedWing {
 	silent = false
 	/** A Set it returns true for is lost on the way */
 	losesSet: ((path: string, value: string) => boolean) | null = null
+	/** A Get it returns true for is lost on the way */
+	losesGet: ((path: string) => boolean) | null = null
 	onChange: ((path: string, value: string, source: ChangeSource) => void) | null = null
 	/** Runs before a Get is answered, so a test can make a change overtake it */
 	beforeGetReply: ((path: string) => void) | null = null
 	readonly #listeners = new Set<(report: Report) => void>()
 	/** Per `val` path: increments whenever its control's mode changes, which recreates the `val` */
 	readonly #valGeneration = new Map<string, number>()
+	readonly #modes: ControlModes
 
 	constructor(model = 'wing-compact', initial: Record<string, string> = {}, serial = 'S0001') {
 		this.model = model
 		this.serial = serial
 		for (const [k, v] of Object.entries(initial)) this.values.set(k, v)
+		this.#modes = new ControlModes(this.values)
 	}
 
 	identify(address: string): WingInfo {
@@ -58,10 +63,18 @@ export class SimulatedWing {
 	}
 
 	get(path: string): string | undefined {
+		if (this.losesGet?.(path)) return undefined
 		this.received.push({ address: path, args: [] })
-		const value = this.values.get(path)
-		if (value !== undefined) this.beforeGetReply?.(path)
-		return this.values.get(path)
+		if (this.#read(path) !== undefined) this.beforeGetReply?.(path)
+		return this.#read(path)
+	}
+
+	/** A Get on the node of a control answers the names of its children. */
+	children(path: string): string[] | undefined {
+		if (this.losesGet?.(path)) return undefined
+		this.received.push({ address: path, args: [] })
+		if (this.#modes.children(path)) this.beforeGetReply?.(path)
+		return this.#modes.children(path)
 	}
 
 	set(path: string, value: string | number): void {
@@ -120,22 +133,28 @@ export class SimulatedWing {
 		return this.values.get(`${controlPath.replace(/\/[^/]+$/, '')}/led`) === '1'
 	}
 
+	#read(path: string): string | undefined {
+		return this.#modes.exists(path) ? this.values.get(path) : undefined
+	}
+
 	#setOnChange(path: string, value: number): void {
 		if (this.values.get(path) === String(value)) return
 		this.consoleSet(path, value)
 	}
 
 	#apply(path: string, value: string, source: ChangeSource): void {
+		if (!this.#modes.exists(path)) return
 		const modeChanged = path.endsWith('/mode') && this.values.get(path) !== value
-		this.values.set(path, value)
-		if (modeChanged) {
+		if (!modeChanged) this.values.set(path, value)
+		else {
+			this.#modes.setMode(path.replace(/\/mode$/, ''), value)
 			const valPath = path.replace(/\/mode$/, '/val')
 			this.#valGeneration.set(valPath, this.valGeneration(valPath) + 1)
 		}
 		this.onChange?.(path, value, source)
 		this.#report(path, value, source)
 		const part = /^(.*)\/(?:ch|cc)$/.exec(path)?.[1]
-		if (part) {
+		if (part && this.isMidiMode(part)) {
 			const label = defaultName(this.values, part)
 			this.values.set(`${part}/$fname`, label)
 			this.onChange?.(`${part}/$fname`, label, source)

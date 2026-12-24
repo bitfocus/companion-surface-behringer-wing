@@ -27,6 +27,7 @@ import { defaultConnectionOptions, parseConnectionConfig, type ConnectionConfig 
 import { hasSetMenu, setMenuOf, setNames } from '../navigator/ranges.js'
 import type { Navigator } from '../navigator/navigator.js'
 import { WingLink } from '../wing/link.js'
+import { settingsOf } from './control-modes.js'
 import { fakeInitialValues } from './fake-wing.js'
 import { SimulatedWing } from './simulated-wing.js'
 import { SimulatedAdapter, type EventSemantics } from './simulated-adapter.js'
@@ -94,8 +95,10 @@ export interface Scenario {
 
 const MODEL_STRING: Record<Model, string> = { full: 'ngc-full', rack: 'wing-rack', compact: 'wing-compact' }
 const COLORS = ['#ff0000', '#00ff00', '#0000ff', '#ffffff', '#ffff00', '#000000']
-const WING_MODES_BU = ['MUTE', 'OFF', 'SOF', 'TAP', 'MIDINP', 'MIDICCT']
-const WING_MODES_ENC = ['OFF', 'GAIN', 'PAN', 'MIDICC']
+const WING_MODES_BU = ['MUTE', 'OFF', 'SPILL', 'CHPAGE', 'SHOWCTL', 'FXPAR']
+const WING_MODES_ENC = ['OFF', 'FDR', 'FX', 'SSND']
+const ENGINEER_MODES_BU = [...WING_MODES_BU, 'MIDINP', 'MIDICCT']
+const ENGINEER_MODES_ENC = [...WING_MODES_ENC, 'MIDICC']
 
 function layoutIds(model: Model, raw: Raw): string[] {
 	return Object.keys(gridOf(model, raw).layout.controls)
@@ -149,8 +152,9 @@ export function randomScenario(rng: Rng): Scenario {
 		if (path.endsWith('/name')) wing[path] = rng.chance(0.5) ? `E${rng.int(1, 99)}` : ''
 		else if (path.endsWith('/col')) wing[path] = String(rng.int(1, 12))
 		else if (path.endsWith('/led')) wing[path] = String(rng.int(0, 1))
-		else if (path.endsWith('/bu/mode') || path.endsWith('/bd/mode')) wing[path] = rng.pick(WING_MODES_BU.slice(0, 4))
-		else if (path.endsWith('/enc/mode')) wing[path] = rng.pick(WING_MODES_ENC.slice(0, 3))
+		else if (path.endsWith('/bu/mode') || path.endsWith('/bd/mode')) wing[path] = rng.pick(WING_MODES_BU)
+		else if (path.endsWith('/enc/mode')) wing[path] = rng.pick(WING_MODES_ENC)
+		if (path.endsWith('/mode')) Object.assign(wing, randomSettings(rng, path, wing[path]))
 	}
 	if (model === 'compact') wing['/$ctl/cfg/cscmode'] = rng.pick(['USER', 'USER', 'DCA', 'MAIN', 'BUS'])
 	else wing['/$ctl/user/sel'] = String(rng.int(1, 16))
@@ -309,7 +313,7 @@ function randomAction(rng: Rng, s: Scenario): Action {
 			return {
 				t: 'engineer',
 				path: `${base}/${part}/mode`,
-				value: rng.pick(part === 'enc' ? WING_MODES_ENC : WING_MODES_BU),
+				value: rng.pick(part === 'enc' ? ENGINEER_MODES_ENC : ENGINEER_MODES_BU),
 			}
 		if (which === 2) return { t: 'engineer', path: `${base}/col`, value: String(rng.int(1, 12)) }
 		return { t: 'engineer', path: `${base}/led`, value: String(rng.int(0, 1)) }
@@ -387,6 +391,11 @@ function randomSnapshot(rng: Rng, s: Scenario): { values: Record<string, string>
 	return { values, view: s.model === 'compact' ? rng.pick(['USER', 'DCA']) : wideView(s, rng) }
 }
 
+function randomSettings(rng: Rng, modePath: string, mode: string): Record<string, string> {
+	const settings = settingsOf(mode, (count) => rng.int(0, count - 1))
+	return Object.fromEntries(Object.entries(settings).map(([name, value]) => [modePath.replace(/mode$/, name), value]))
+}
+
 function randomBankValues(rng: Rng, bank: Bank): Record<string, string> {
 	const values: Record<string, string> = {}
 	for (let column = 1; column <= 4; column++) {
@@ -394,7 +403,9 @@ function randomBankValues(rng: Rng, bank: Bank): Record<string, string> {
 		values[`${base}/col`] = String(rng.int(1, 12))
 		values[`${base}/led`] = String(rng.int(0, 1))
 		for (const part of bank.parts) {
-			values[`${base}/${part}/mode`] = rng.pick(part === 'enc' ? WING_MODES_ENC.slice(0, 3) : WING_MODES_BU.slice(0, 4))
+			const mode = rng.pick(part === 'enc' ? WING_MODES_ENC : WING_MODES_BU)
+			values[`${base}/${part}/mode`] = mode
+			Object.assign(values, randomSettings(rng, `${base}/${part}/mode`, mode))
 			values[`${base}/${part}/name`] = `R${rng.int(1, 99)}`
 		}
 	}
@@ -605,9 +616,10 @@ class FakeHost {
 
 const errors: string[] = []
 const CONNECTION_ID = 'conn-1'
-const SETTING = /\/(mode|name|col|led)$/
+const FUNCTION_SETTING = /\/(?:enc|bu|bd)\/(?!mode$|name$|val$|\$)[^/]+$/
+const SETTING = new RegExp(`/(mode|name|col|led)$|${FUNCTION_SETTING.source}`)
 const MIDI_MODE = /^MIDICC[P]?$/
-const OUR_NAMES = new Set(['PAGE LOCK?', 'SETUP?', 'COMPANION'])
+const OUR_NAMES = new Set(['PAGE LOCK?', 'SETUP?', 'IN USE'])
 const MAX_SETS_PER_STEP = 1500
 
 export interface Violation {
@@ -931,7 +943,20 @@ export async function run(
 				const control = path.replace(/\/mode$/, '')
 				if (physicallyHeld.has(control)) heldThroughRecall.add(control)
 			} else if (truth.get(path) !== value) uncertain.add(path)
+			const modeChanges = path.endsWith('/mode') && wing.values.get(path) !== value
 			wing.consoleSet(path, consoleValue(path, value))
+			if (modeChanges) followMode(path)
+		}
+	}
+	/** The WING shows what its shared storage holds for the settings of the new mode. */
+	const followMode = (modePath: string) => {
+		const prefix = modePath.replace(/mode$/, '')
+		for (const path of [...truth.keys()]) if (path.startsWith(prefix) && FUNCTION_SETTING.test(path)) truth.delete(path)
+		for (const [path, value] of wing.values) {
+			if (!path.startsWith(prefix) || !FUNCTION_SETTING.test(path)) continue
+			truth.set(path, value)
+			if (uncertain.has(modePath)) uncertain.add(path)
+			else uncertain.delete(path)
 		}
 	}
 	const isWarning = (column: string) =>
@@ -1670,7 +1695,6 @@ describe('soak findings', () => {
 
 	it('F11: an edit made while the takeover is still reading originals survives close', async () => {
 		fakeTime()
-		// U1/1 was in a MIDI mode, so its takeover also reads ch/cc/note/val; the missing ones time out (1 s each)
 		const s = scenarioOf(
 			'compact',
 			{

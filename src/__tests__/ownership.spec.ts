@@ -152,7 +152,7 @@ describe('ControlOwnership', () => {
 		await during(ownership.check())
 		await elapse(100)
 		expect(takenBack).toEqual([])
-		expect(wing.values.get(`${BU}/name`)).not.toBe('COMPANION')
+		expect(wing.values.get(`${BU}/name`)).not.toBe('IN USE')
 		await close()
 		expect(wing.values.get(`${BU}/name`)).toBe('Engineer')
 	})
@@ -195,9 +195,11 @@ describe('ControlOwnership', () => {
 
 	it('F11: an edit made while the connection still reads originals survives close', async () => {
 		const { wing, connected: claimed } = await own(
-			{ '/$ctl/cfg/cscmode': 'USER', '/$ctl/user/U1/1/bu/mode': 'MIDINP' },
+			{ '/$ctl/cfg/cscmode': 'USER' },
 			{ model: 'compact', views: ['U'], compactWingPage: false },
 		)
+		let lost = 0
+		wing.losesGet = (path) => path === '/$ctl/user/U1/1/bu/ch' && lost++ === 0
 		await elapse(300)
 		wing.values.set('/$ctl/user/U2/1/bu/name', 'Mine')
 		expect(await during(claimed)).toBe(false)

@@ -73,25 +73,25 @@ expects.**
 
 ### 2.1 The `/$ctl/user` tree (WRP p.72–77, Schema)
 
-| Path                                                  | Type (Schema line)                           | Meaning (WRP)                                                                                    |
+| Path | Type (Schema line) | Meaning (WRP) |
 | ----------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| `/$ctl/user/sel`                                      | int 1..16 (31250)                            | Current user layer. Set 1..16, but a Get returns the int 0..15 and the string 1..16 (p.72 fn 66) |
-| `/$ctl/user/mode`, `/cmode`                           | enum (31251–31252)                           | Mode of the 5 buttons above the wheel / the 8 channel-mode buttons, full-size console (p.72)     |
-| `/$ctl/user/{1..16}/{1..4}/led`                       | int 0..1 (e.g. 31489)                        | "User 1 LED 1 off/on switch" (p.76)                                                              |
-| `/$ctl/user/{1..16}/{1..4}/col`                       | int 1..12 (e.g. 31490)                       | "User 1 LED 1 color" (p.76)                                                                      |
-| `…/{1..4}/enc/{mode,name,$fname}`                     | enum / string 16 / RO string (31492…)        | Encoder function and label. The `name` prefix `                                                  | `inverts the text and`\*` forces the value to show. Not valid on Compact (p.76 fn 68) |
-| `…/{1..4}/bu/{mode,name,$fname}`                      | enum 33 items / string 16 / RO (31496–31498) | Upper button. The `name` prefix `                                                                | ` inverts the text (p.77)                                                             |
-| `…/{1..4}/bd/{mode,name,$fname}`                      | same                                         | Lower button. Not valid on Compact (p.77 fn 69)                                                  |
-| `/$ctl/user/{U1..U4,MM,D1..D4}/{1..4}/{led,col,bu/…}` | same types (32463–32723)                     | Compact only: U = User, MM = Main/Matrix, D = DCA (p.76 fn 67)                                   |
-| `/$ctl/user/user/{1..4}/{bu,bd}`                      | (31274…)                                     | "User Layer node (bottom with Link enabled)". No `led` or `col` (p.73)                           |
-| `/$ctl/user/daw{1..4}/{1..4}/{bu,bd}` (+ `btn`)       | (31311…, `btn` 31317)                        | DAW button sets (p.73–76)                                                                        |
-| `/$ctl/user/gpio/{1..4}/bu`                           | (31253…)                                     | GPIO buttons. **`bu` only**: 4 × 3 leaves (p.72–73)                                              |
-| `/$ctl/user/cuser/{1..3}`                             | int 1..24 (32724…)                           | F1..F3 knob positions (p.77)                                                                     |
-| `/$ctl/cfg/usrmode`                                   | BUS / CC (25014)                             | "Use F1-F3 as BUS or Custom Control" (p.64)                                                      |
-| `/$ctl/cfg/cscmode`                                   | BUS/DCA/MAIN/USER (25016)                    | Mode of the Compact's 16 buttons (p.64)                                                          |
-| `/$ctl/cfg/dcacc`                                     | 0..1 (25022)                                 | "16 User Custom Control buttons on DCA buttons activated [Compact only]" (p.65)                  |
-| `/$ctl/cfg/rackmode`                                  | CH, MGRP, CC, … (25017)                      | Mode of the Rack's 4-control CC section (p.64)                                                   |
-| `/$ctl/cfg/lights/{btns,leds,rgbleds,…}`              | int % (24973–24976)                          | Global brightness for the whole console                                                          |
+| `/$ctl/user/sel` | int 1..16 (31250) | Current user layer. Set 1..16, but a Get returns the int 0..15 and the string 1..16 (p.72 fn 66) |
+| `/$ctl/user/mode`, `/cmode` | enum (31251–31252) | Mode of the 5 buttons above the wheel / the 8 channel-mode buttons, full-size console (p.72) |
+| `/$ctl/user/{1..16}/{1..4}/led` | int 0..1 (e.g. 31489) | "User 1 LED 1 off/on switch" (p.76) |
+| `/$ctl/user/{1..16}/{1..4}/col` | int 1..12 (e.g. 31490) | "User 1 LED 1 color" (p.76) |
+| `…/{1..4}/enc/{mode,name,$fname}` | enum / string 16 / RO string (31492…) | Encoder function and label. The `name` prefix `                                                 |`inverts the text and`\*` forces the value to show. Not valid on Compact (p.76 fn 68) |
+| `…/{1..4}/bu/{mode,name,$fname}` | enum 33 items / string 16 / RO (31496–31498) | Upper button. The `name` prefix `                                                               |` inverts the text (p.77) |
+| `…/{1..4}/bd/{mode,name,$fname}` | same | Lower button. Not valid on Compact (p.77 fn 69) |
+| `/$ctl/user/{U1..U4,MM,D1..D4}/{1..4}/{led,col,bu/…}` | same types (32463–32723) | Compact only: U = User, MM = Main/Matrix, D = DCA (p.76 fn 67) |
+| `/$ctl/user/user/{1..4}/{bu,bd}` | (31274…) | "User Layer node (bottom with Link enabled)". No `led` or `col` (p.73) |
+| `/$ctl/user/daw{1..4}/{1..4}/{bu,bd}` (+ `btn`) | (31311…, `btn` 31317) | DAW button sets (p.73–76) |
+| `/$ctl/user/gpio/{1..4}/bu` | (31253…) | GPIO buttons. **`bu` only**: 4 × 3 leaves (p.72–73) |
+| `/$ctl/user/cuser/{1..3}` | int 1..24 (32724…) | F1..F3 knob positions (p.77) |
+| `/$ctl/cfg/usrmode` | BUS / CC (25014) | "Use F1-F3 as BUS or Custom Control" (p.64) |
+| `/$ctl/cfg/cscmode` | BUS/DCA/MAIN/USER (25016) | Mode of the Compact's 16 buttons (p.64) |
+| `/$ctl/cfg/dcacc` | 0..1 (25022) | "16 User Custom Control buttons on DCA buttons activated [Compact only]" (p.65) |
+| `/$ctl/cfg/rackmode` | CH, MGRP, CC, … (25017) | Mode of the Rack's 4-control CC section (p.64) |
+| `/$ctl/cfg/lights/{btns,leds,rgbleds,…}` | int % (24973–24976) | Global brightness for the whole console |
 
 - **Mode-specific children** exist only after a mode is set. The Appendix "Buttons" lists them (WRP
   p.128–131).
@@ -99,6 +99,12 @@ expects.**
   - Encoder mode `MIDICC` adds `enc/ch`, `enc/cc` and `enc/val`.
   - The tree changes shape when parameters change (WRP p.24, "JSON Structure dynamic changes").
   - This is why `val` is absent from the static Schema.
+  - **A Get on the node lists them** (real Compact, FW 3.1.1, 2026-12-24): `/$ctl/user/U4/2/bu` answers one string per
+    child, such as `mode name $fname ch pg` for `CHPAGE` or `mode name $fname area tgt` for `SPILL`.
+  - **All modes of a control share the storage of these children.** The first child of every mode is one slot, the
+    second another. A slot holds a fraction of the range, so writing `ch` 16 of 16 in `MIDICCP` turns a `CHPAGE` `ch`
+    into 76 of 76 and a `SHOWCTL` `action` into its last item, and `cc` 6 turns a `SPILL` `tgt` into `DCA4`. Restoring
+    only the mode leaves a button that does something else.
 - **The tree is the same on every model.** The Schema comes from a Compact (line 2), yet it contains
   `/$ctl/user/1..16` with `enc` and `bd`. A path existing does not mean the hardware exists. Use WRP fn 67–69
   and the model string.

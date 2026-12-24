@@ -525,7 +525,7 @@ export class PageFollower {
  * to, counting the mode's pages from 1: `< PAGE 2` and `PAGE 4 >`. A step into the set from outside it (from home or
  * the WING page) names the set instead; where holding back goes home, back says so.
  * A button that goes nowhere (before the first page without a limit, at a limit without wrapping, or in a range of
- * one page) has an empty label. ASCII until console check C13 shows whether arrows work.
+ * one page) has an empty label. ASCII, as the WING shows nothing else.
  */
 export function pageButtonDisplay(forward: boolean, page: number, range: PageRange): { text: string; goes: boolean } {
 	if (page === range.home) {

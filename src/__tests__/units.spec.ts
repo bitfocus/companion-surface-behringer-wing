@@ -848,22 +848,22 @@ describe('how presses are received', () => {
 
 describe('toWingColor', () => {
 	const PICKER: Array<[number, string]> = [
-		[1, '#F2B84A'],
-		[2, '#F0DE50'],
-		[3, '#62C0FA'],
-		[4, '#3E80F6'],
-		[5, '#4A64C8'],
-		[6, '#5A40F6'],
-		[7, '#9640F0'],
-		[8, '#E64CF0'],
+		[1, '#4A64C8'],
+		[2, '#3E80F6'],
+		[3, '#5A40F6'],
+		[4, '#62CCCE'],
+		[5, '#52AC52'],
+		[6, '#A6CA44'],
+		[7, '#F0DE50'],
+		[8, '#B27038'],
 		[9, '#CC3848'],
-		[10, '#EA6848'],
-		[11, '#EC8080'],
-		[12, '#B27038'],
-		[13, '#A6CA44'],
-		[14, '#52AC52'],
-		[15, '#78E4AA'],
-		[16, '#62CCCE'],
+		[10, '#EC8080'],
+		[11, '#E64CF0'],
+		[12, '#9640F0'],
+		[13, '#F2B84A'],
+		[14, '#62C0FA'],
+		[15, '#EA6848'],
+		[16, '#78E4AA'],
 		[17, '#707070'],
 		[18, '#E0E0E0'],
 	]
@@ -892,14 +892,14 @@ describe('toWingColor', () => {
 
 	it("maps Companion's common colours by hue", () => {
 		expect(toWingColor('#ff0000')).toEqual({ index: 9, on: true }) // red
-		expect(toWingColor('#00ff00')).toEqual({ index: 14, on: true }) // green
-		expect(toWingColor('#00cc00')).toEqual({ index: 14, on: true }) // green
-		expect(toWingColor('#0000ff')).toEqual({ index: 6, on: true }) // blue: the picker's blue-violet is nearest
-		expect(toWingColor('#ffff00')).toEqual({ index: 2, on: true }) // yellow
-		expect(toWingColor('#ff8000')).toEqual({ index: 1, on: true }) // orange: amber
-		expect(toWingColor('#8000ff')).toEqual({ index: 7, on: true }) // purple
-		expect(toWingColor('#ff00ff')).toEqual({ index: 8, on: true }) // magenta
-		expect(toWingColor('#00ffff')).toEqual({ index: 16, on: true }) // cyan: turquoise
+		expect(toWingColor('#00ff00')).toEqual({ index: 5, on: true }) // green
+		expect(toWingColor('#00cc00')).toEqual({ index: 5, on: true }) // green
+		expect(toWingColor('#0000ff')).toEqual({ index: 3, on: true }) // blue: dark blue
+		expect(toWingColor('#ffff00')).toEqual({ index: 7, on: true }) // yellow
+		expect(toWingColor('#ff8000')).toEqual({ index: 13, on: true }) // orange
+		expect(toWingColor('#8000ff')).toEqual({ index: 12, on: true }) // purple
+		expect(toWingColor('#ff00ff')).toEqual({ index: 11, on: true }) // magenta
+		expect(toWingColor('#00ffff')).toEqual({ index: 4, on: true }) // cyan: turquoise
 	})
 
 	it('maps a dim saturated colour by hue, not to grey or brown', () => {
@@ -1276,9 +1276,24 @@ describe('toWingName', () => {
 		expect(toWingName('Play cue number 12')).toBe('Play cue number')
 	})
 
-	it('does not cut a label in the middle of a character', () => {
-		expect(toWingName('Fifteen chars..🎤')).toBe('Fifteen chars..🎤')
-		expect(toWingName('Sixteen chars...🎤')).toBe('Sixteen chars...')
+	it('spells out what the WING cannot show', () => {
+		expect(toWingName('Gäste')).toBe('Gaeste')
+		expect(toWingName('Ärzte')).toBe('Aerzte')
+		expect(toWingName('GRÜN')).toBe('GRUEN')
+		expect(toWingName('Straße')).toBe('Strasse')
+		expect(toWingName('Café Señor')).toBe('Cafe Senor')
+		expect(toWingName('Gäste'.normalize('NFD'))).toBe('Gaeste')
+		expect(toWingName('Song 1 – „Intro“')).toBe('Song 1 - "Intro"')
+		expect(toWingName('Next ▶')).toBe('Next >')
+	})
+
+	it('leaves out characters that have no spelling', () => {
+		expect(toWingName('🎤 Mic 1')).toBe('Mic 1')
+		expect(toWingName('🎤')).toBe('')
+	})
+
+	it('cuts after spelling out, as a name holds 16 bytes', () => {
+		expect(toWingName('Begrüssung Gäste')).toBe('Begruessung Gaes')
 	})
 })
 

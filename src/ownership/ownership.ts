@@ -31,7 +31,7 @@ export type { WingEdit } from './claims.js'
 /**
  * Companion took a column's controls back after they were changed on the WING (an engineer's edit or a snapshot
  * recall). The new values are kept as the originals, the modes are ours again, and the column shows the warning
- * (COMPANION, red, a blinking LED) for 6 s before Companion's label and colour come back (see warning.ts).
+ * (IN USE, red, a blinking LED) for 6 s before Companion's label and colour come back (see warning.ts).
  */
 export interface TakeBack {
 	bank: Bank
@@ -231,6 +231,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		// reconnect; the rest follows Companion's draws
 		await (this.#claimsControlByControl ? claims.claim(claims.taken) : claims.claim())
 		if (this.#stopped) return undefined
+		this.#forgetLeft(claims.controls)
 		if (resumed) this.#endStoppedWarnings()
 		else this.#forgetStoppedWarnings()
 		this.#relight()
@@ -674,17 +675,35 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			.use(control, used)
 			.then((changed) => {
 				if (this.#stopped || claims !== this.#claims) return
-				if (changed) this.#onClaimsChanged()
-				const path = columnPath(control.bank, control.column)
-				// A claim leaves the button unlit (see `ControlClaims`), a give-back the engineer's `val`
-				if (changed) delete this.#written.get(path)?.vals?.[control.part]
-				if (!claims.isTaken(control)) delete this.#written.get(path)?.names[control.part]
-				if (!claims.isColumnTaken(control.bank, control.column)) this.#written.delete(path)
-				if (changed && !claims.isTaken(control)) this.#clearWarning(control, claims)
-				if (warningEnded) this.#endWarning(control.bank, control.column)
-				this.#writeColumn(control.bank, control.column, this.#drawOptionsOf(control.bank, control.column, control.part))
+				this.#afterUse(control, claims, changed, warningEnded)
 			})
 			.catch((e) => this.#logger.warn(`Claiming ${control.path} failed: ${e}`))
+	}
+
+	#afterUse(control: ClaimedControl, claims: ControlClaims, changed: boolean, warningEnded: boolean): void {
+		if (changed) this.#onClaimsChanged()
+		const { bank, column, part } = control
+		const path = columnPath(bank, column)
+		// A claim leaves the button unlit (see `ControlClaims`), a give-back the engineer's `val`
+		if (changed) delete this.#written.get(path)?.vals?.[part]
+		if (!claims.isTaken(control)) delete this.#written.get(path)?.names[part]
+		if (!claims.isColumnTaken(bank, column)) this.#written.delete(path)
+		if (changed && !claims.isTaken(control)) this.#clearWarning(control, claims)
+		if (warningEnded) this.#endWarning(bank, column)
+		this.#writeColumn(bank, column, this.#drawOptionsOf(bank, column, part))
+	}
+
+	/** The claims gave up controls they held, as the settings of a changed mode could not be read. */
+	#forgetLeft(controls: readonly ClaimedControl[]): void {
+		const claims = this.#claims
+		if (!claims) return
+		for (const control of controls) {
+			const { bank, column, part } = control
+			const written = this.#written.get(columnPath(bank, column))
+			const wasClaimed = this.#claimedValPaths.has(`${control.path}/val`) || written?.names[part] !== undefined
+			if (!claims.isUnreadable(control) || !wasClaimed) continue
+			this.#afterUse(control, claims, true, this.#warnings.release(bank, column, part))
+		}
 	}
 
 	#onClaimsChanged(): void {
@@ -982,6 +1001,10 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		const reported = this.#reported.get(path) ?? new Set()
 		this.#reported.delete(path)
 		let readings = await Promise.all(settings.map(async (setting) => this.#link.read(`${path}/${setting}`)))
+		const inOurMode = claims
+			.takenParts(bank, column)
+			.filter((part) => readings[settings.indexOf(partSetting(part, 'mode'))]?.whose === 'ours')
+		const otherMidi = await claims.withOtherMidi(bank, column, inOurMode)
 		if (this.#checks.get(path)?.again) {
 			readings = await Promise.all(
 				readings.map(async (reading, i) => {
@@ -1014,6 +1037,10 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			if (isEdit) found.set(setting, value)
 			else this.#link.resendLatest(`${path}/${setting}`)
 		})
+		for (const part of otherMidi) {
+			const setting = partSetting(part, 'mode')
+			if (now.has(setting) && !found.has(setting)) found.set(setting, modeFor(part))
+		}
 		if (gone()) return
 		if (isOverwritten) await claims.takeBack(bank, column, overwritten)
 		if (gone()) return
@@ -1038,6 +1065,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		if (gone()) return
 		if (!(await claims.takeBack(bank, column, edit))) return
 		if (gone()) return
+		this.#forgetLeft(taken.flatMap((part) => claims.control(bank, column, part) ?? []))
 		if (this.#checks.get(path)?.again) {
 			const later: WingEdit = { parts: {} }
 			for (const setting of new Set([...settings, ...(this.#unwrittenReports.get(path) ?? [])])) {

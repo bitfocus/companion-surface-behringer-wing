@@ -56,8 +56,7 @@ describe('WingConsole on a simulated full WING: takes over and gives back', () =
 		})
 		const layer1 = views[0].banks[0]
 		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, go, opts)
-		// Its note is read too, and the simulated WING has none: that read times out
-		await elapse(1100)
+		await elapse(100)
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
 		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, empty, opts)
 		await elapse(200)
@@ -412,7 +411,7 @@ describe('WingConsole: takeover edge cases', () => {
 		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('0')
 	})
 
-	it('a layer not shown yet that is given back during a warning shows no COMPANION or red', async () => {
+	it('a layer not shown yet that is given back during a warning shows no IN USE or red', async () => {
 		await connect()
 		const upper = { bank: views[0].banks[0], column: 1, part: 'bu' } as const
 		const lower = { ...upper, part: 'bd' } as const
@@ -425,11 +424,11 @@ describe('WingConsole: takeover edge cases', () => {
 			'/$ctl/user/1/1/col': '5',
 		})
 		await elapse(500)
-		expect(wing.values.get('/$ctl/user/1/1/bd/name')).toBe('COMPANION')
+		expect(wing.values.get('/$ctl/user/1/1/bd/name')).toBe('IN USE')
 		console_.controls.setEngineerViews([0])
 		await elapse(200)
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Snap')
-		expect(wing.values.get('/$ctl/user/1/1/bd/name')).not.toBe('COMPANION')
+		expect(wing.values.get('/$ctl/user/1/1/bd/name')).not.toBe('IN USE')
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
 	})
 
@@ -476,9 +475,9 @@ describe('WingConsole: takeover edge cases', () => {
 		wing = new SimulatedWing('wing-compact', {
 			...fakeInitialValues('wing-compact'),
 			'/$ctl/cfg/cscmode': 'USER',
-			// A MIDI mode: its takeover also reads ch, cc, note and val, and the missing ones time out
-			'/$ctl/user/U1/1/bu/mode': 'MIDINP',
 		})
+		let lost = 0
+		wing.losesGet = (path) => path === '/$ctl/user/U1/1/bu/ch' && lost++ === 0
 		let ready = false
 		;({ console_ } = simulatedConsole(wing, {
 			...DEFAULT_CONNECTION_CONFIG,

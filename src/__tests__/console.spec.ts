@@ -187,7 +187,7 @@ describe('WingConsole against a simulated Compact', () => {
 		await during(console_.controls.check())
 		// The take-back warning shows first
 		await elapse(200)
-		expect(wing.values.get('/$ctl/user/U1/4/bu/name')).toBe('COMPANION')
+		expect(wing.values.get('/$ctl/user/U1/4/bu/name')).toBe('IN USE')
 		expect(wing.values.get('/$ctl/user/U1/4/bu/mode')).toBe('MIDICCP')
 	})
 
@@ -483,22 +483,22 @@ describe('WingConsole on a simulated full WING: takes over only the controls Com
 		await connect()
 		const layer1 = views[0].banks[0]
 		const col = () => wing.values.get('/$ctl/user/1/1/col')
-		console_.controls.draw({ bank: layer1, column: 1, part: 'enc' }, { text: 'Enc', color: '#00cc00' }, opts) // green, 14
+		console_.controls.draw({ bank: layer1, column: 1, part: 'enc' }, { text: 'Enc', color: '#00cc00' }, opts) // green, 5
 		await elapse(200)
-		expect(col()).toBe('14')
-		console_.controls.draw({ bank: layer1, column: 1, part: 'bd' }, { text: 'Down', color: '#ff8000' }, opts) // orange, 1 (amber)
+		expect(col()).toBe('5')
+		console_.controls.draw({ bank: layer1, column: 1, part: 'bd' }, { text: 'Down', color: '#ff8000' }, opts) // orange, 13
 		await elapse(200)
-		expect(col()).toBe('1')
+		expect(col()).toBe('13')
 		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, { text: 'Up', color: '#ff0000' }, opts) // red, 9
 		await elapse(200)
 		expect(col()).toBe('9')
 
 		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, { text: '', color: '#000000' }, opts)
 		await elapse(200)
-		expect(col()).toBe('1')
+		expect(col()).toBe('13')
 		console_.controls.draw({ bank: layer1, column: 1, part: 'bd' }, { text: '', color: '#000000' }, opts)
 		await elapse(200)
-		expect(col()).toBe('14')
+		expect(col()).toBe('5')
 		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
 		console_.controls.draw({ bank: layer1, column: 1, part: 'enc' }, { text: '', color: '#000000' }, opts)
 		await elapse(200)
@@ -652,7 +652,7 @@ describe('WingConsole on a simulated full WING: takes a control back as soon as 
 		await connect()
 		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
 		await elapse(200)
-		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('COMPANION')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('IN USE')
 		await afterWarning()
 		await elapse(200)
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
@@ -662,7 +662,7 @@ describe('WingConsole on a simulated full WING: takes a control back as soon as 
 		await afterWarning()
 		wing.consoleSet('/$ctl/user/1/1/led', 0)
 		await elapse(200)
-		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('COMPANION')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('IN USE')
 		await afterWarning()
 		await elapse(200)
 		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('1')
@@ -681,7 +681,7 @@ describe('WingConsole on a simulated full WING: takes a control back as soon as 
 		wing.consoleSet('/$ctl/user/1/1/col', '5')
 		wing.consoleSet('/$ctl/user/1/1/led', 1)
 		await elapse(200)
-		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('COMPANION')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('IN USE')
 		await afterWarning()
 		await elapse(200)
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
@@ -707,7 +707,7 @@ describe('WingConsole on a simulated full WING: takes a control back as soon as 
 		wing.values.set('/$ctl/user/1/1/led', '0')
 		await during(console_.controls.check())
 		await elapse(200)
-		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('COMPANION')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('IN USE')
 		await afterWarning()
 		await elapse(200)
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
@@ -748,7 +748,7 @@ describe('WingConsole on a simulated full WING: takes a control back as soon as 
 		const before = gets() // the takeover read the original
 		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
 		await elapse(200)
-		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('COMPANION')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('IN USE')
 		await elapse(300)
 		expect(gets() - before).toBe(1)
 	})
@@ -770,7 +770,7 @@ describe('WingConsole on a simulated full WING: takes a control back as soon as 
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('9')
 		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, { text: 'Stop', color: '#00cc00' }, opts)
 		await elapse(200)
-		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('14')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
 		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, go, opts)
 		await elapse(200)
 		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('9')
@@ -797,12 +797,12 @@ describe('WingConsole on a simulated full WING: takes a control back as soon as 
 		await connect()
 		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Talk')
 		await elapse(200)
-		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('COMPANION')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('IN USE')
 		await afterWarning()
 		await elapse(200)
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
 		await elapse(100)
-		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual(['Go', 'COMPANION', 'Go'])
+		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual(['Go', 'IN USE', 'Go'])
 		const takenBack: TakeBack[] = []
 		console_.on('takenBack', (t) => takenBack.push(t))
 
@@ -814,7 +814,7 @@ describe('WingConsole on a simulated full WING: takes a control back as soon as 
 		}
 		wing.consoleSet('/$ctl/user/1/1/bu/name', 'TALK')
 		await elapse(300)
-		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual(['Go', 'COMPANION', 'Go', 'COMPANION'])
+		expect(wing.setsTo('/$ctl/user/1/1/bu/name')).toEqual(['Go', 'IN USE', 'Go', 'IN USE'])
 		// When the warning ends, Companion's label is written once more, and also not kept: no loop
 		await afterWarning()
 		await elapse(300)
@@ -822,7 +822,7 @@ describe('WingConsole on a simulated full WING: takes a control back as soon as 
 		await elapse(300)
 		// A fake-time jump can make a keep-alive look lost, which sends the latest label once more: not a loop
 		const sets = wing.setsTo('/$ctl/user/1/1/bu/name')
-		expect(sets.slice(0, 5)).toEqual(['Go', 'COMPANION', 'Go', 'COMPANION', 'Go'])
+		expect(sets.slice(0, 5)).toEqual(['Go', 'IN USE', 'Go', 'IN USE', 'Go'])
 		expect(sets.slice(5).filter((name) => name !== 'Go')).toEqual([])
 		expect(sets.length).toBeLessThanOrEqual(6)
 		expect(takenBack).toHaveLength(1)
@@ -834,7 +834,7 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 	let console_: WingConsole
 	let layer1: Bank
 	const opts = { names: true, colors: true }
-	const go = { text: 'Go', color: '#00cc00' } // green: col 14, LED on
+	const go = { text: 'Go', color: '#00cc00' } // green: col 5, LED on
 	const empty = { text: '', color: '#000000' }
 	const NAME = '/$ctl/user/1/1/bu/name'
 	const COL = '/$ctl/user/1/1/col'
@@ -854,18 +854,18 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, go, options.draw ?? opts)
 		await elapse(200)
 		if (options.draw?.colors === false) expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
-		else expect(wing.values.get(COL)).toBe('14')
+		else expect(wing.values.get(COL)).toBe('5')
 	}
 
 	afterEach(async () => {
 		await during(console_.stop())
 	})
 
-	it("shows COMPANION, red and a blinking LED for 6 s, then Companion's label and colour", async () => {
+	it("shows IN USE, red and a blinking LED for 6 s, then Companion's label and colour", async () => {
 		await connect()
 		wing.consoleSet(NAME, 'Talk')
 		await elapse(200)
-		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(NAME)).toBe('IN USE')
 		expect(wing.values.get(COL)).toBe('9')
 		const ledSets = wing.setsTo(LED).length
 		const valSets = wing.setsTo(VAL).length
@@ -877,12 +877,12 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 		// About twice a second, not a flood
 		expect(blinks.length).toBeGreaterThanOrEqual(6)
 		expect(blinks.length).toBeLessThanOrEqual(10)
-		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(NAME)).toBe('IN USE')
 
 		await elapse(4100)
 		await elapse(200)
 		expect(wing.values.get(NAME)).toBe('Go')
-		expect(wing.values.get(COL)).toBe('14')
+		expect(wing.values.get(COL)).toBe('5')
 		expect(wing.values.get(LED)).toBe('1')
 		expect(wing.ledLit('/$ctl/user/1/1/bu')).toBe(true)
 		const after = wing.setsTo(LED).length
@@ -898,7 +898,7 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 		expect(wing.values.get(LED)).toBe('0')
 		wing.consoleSet(NAME, 'Talk')
 		await elapse(200)
-		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(NAME)).toBe('IN USE')
 		expect(wing.values.get(COL)).toBe('9')
 		await elapse(6100)
 		await elapse(200)
@@ -911,21 +911,21 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 		await connect()
 		wing.consoleSet(NAME, 'Talk')
 		await elapse(200)
-		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(NAME)).toBe('IN USE')
 		await elapse(4000)
 		wing.consoleSet(NAME, 'Talk again')
 		await elapse(200)
 		expect(wing.setsTo(NAME)).toHaveLength(3)
 		await elapse(4000)
 		// 8 s after the first take-back, 4 s after the second
-		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(NAME)).toBe('IN USE')
 		expect(wing.values.get(COL)).toBe('9')
 		await elapse(2100)
 		await elapse(200)
 		expect(wing.values.get(NAME)).toBe('Go')
 		// Companion's label never came back in between, and the colour stayed red
-		expect(wing.setsTo(NAME)).toEqual(['Go', 'COMPANION', 'COMPANION', 'Go'])
-		expect(wing.setsTo(COL)).toEqual(['14', '9', '9', '14'])
+		expect(wing.setsTo(NAME)).toEqual(['Go', 'IN USE', 'IN USE', 'Go'])
+		expect(wing.setsTo(COL)).toEqual(['5', '9', '9', '5'])
 
 		// The engineer's latest label is the original, not the warning's
 		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, empty, opts)
@@ -939,7 +939,7 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 		await connect()
 		wing.consoleSet(NAME, 'Talk')
 		await elapse(200)
-		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(NAME)).toBe('IN USE')
 		await elapse(1000)
 		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, empty, opts)
 		await elapse(200)
@@ -960,19 +960,19 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 		wing.values.set(NAME, 'Recalled')
 		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
 		await elapse(200)
-		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(NAME)).toBe('IN USE')
 		expect(wing.values.get(COL)).toBe('9')
 		await elapse(6100)
 		await elapse(200)
 		expect(wing.values.get(NAME)).toBe('Recalled')
 		expect(wing.values.get(COL)).toBe('3')
 		expect(wing.values.get(LED)).toBe('0')
-		expect(wing.setsTo(NAME)).toEqual(['COMPANION', 'Recalled'])
+		expect(wing.setsTo(NAME)).toEqual(['IN USE', 'Recalled'])
 		expect(wing.setsTo(COL)).toEqual(['9', '3'])
 		// Nothing is defended that Companion does not write
 		await during(console_.controls.check())
 		await elapse(100)
-		expect(wing.setsTo(NAME)).toEqual(['COMPANION', 'Recalled'])
+		expect(wing.setsTo(NAME)).toEqual(['IN USE', 'Recalled'])
 
 		// The recalled label and mode are the originals
 		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, empty, { names: false, colors: false })
@@ -987,7 +987,7 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 		expect(wing.values.get(NAME)).toBe('Go')
 		wing.consoleSet(NAME, 'Talk')
 		await elapse(200)
-		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(NAME)).toBe('IN USE')
 		expect(wing.values.get(COL)).toBe('9')
 		await elapse(6100)
 		await elapse(200)
@@ -1004,7 +1004,7 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 		expect(wing.values.get('/$ctl/user/1/1/bd/name')).toBe('Stop')
 		wing.consoleSet(NAME, 'Talk')
 		await elapse(200)
-		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(NAME)).toBe('IN USE')
 		// The lower button is not warning: emptying it gives it back, and the upper button keeps warning
 		console_.controls.draw({ bank: layer1, column: 1, part: 'bd' }, empty, opts)
 		await elapse(200)
@@ -1016,12 +1016,12 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 		const ledSets = wing.setsTo(LED).length
 		await elapse(1000)
 		expect(wing.setsTo(LED).length).toBeGreaterThan(ledSets)
-		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(NAME)).toBe('IN USE')
 		expect(wing.values.get(COL)).toBe('9')
 		await elapse(4100)
 		await elapse(200)
 		expect(wing.values.get(NAME)).toBe('Go')
-		expect(wing.values.get(COL)).toBe('14')
+		expect(wing.values.get(COL)).toBe('5')
 		expect(wing.values.get(LED)).toBe('1')
 	})
 
@@ -1029,7 +1029,7 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 		await connect()
 		wing.consoleSet(NAME, 'Talk')
 		await elapse(200)
-		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(NAME)).toBe('IN USE')
 		await elapse(1000)
 		await during(console_.stop())
 		const ledSets = wing.setsTo(LED).length
@@ -1053,10 +1053,10 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 		expect(adapter.isListening).toBe(true)
 		console_.controls.draw({ bank: ready![0].banks[0], column: 1, part: 'bu' }, go, opts)
 		await elapse(200)
-		expect(wing.values.get(COL)).toBe('14')
+		expect(wing.values.get(COL)).toBe('5')
 		wing.consoleSet(NAME, 'Talk')
 		await elapse(200)
-		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(NAME)).toBe('IN USE')
 		// An LED off moment of the blink
 		await elapse(250)
 		await during(console_.stop())
@@ -1064,7 +1064,7 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 		await elapse(7000)
 		expect(wing.setsTo(LED).length).toBe(after)
 		expect(wing.values.get(NAME)).toBe('Go')
-		expect(wing.values.get(COL)).toBe('14')
+		expect(wing.values.get(COL)).toBe('5')
 		expect(wing.values.get(LED)).toBe('1')
 	})
 
@@ -1073,21 +1073,21 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 		console_.controls.draw({ bank: layer1, column: 1, part: 'bd' }, { text: 'Stop', color: '#000000' }, opts)
 		console_.controls.draw({ bank: layer1, column: 2, part: 'bu' }, go, opts)
 		await elapse(200)
-		expect(wing.values.get('/$ctl/user/1/2/col')).toBe('14')
+		expect(wing.values.get('/$ctl/user/1/2/col')).toBe('5')
 		expect(wing.values.get('/$ctl/user/1/1/bd/name')).toBe('Stop')
 		wing.values.set('/$ctl/user/1/1/bu/mode', 'MUTE')
 		wing.values.set('/$ctl/user/1/2/col', '2')
 		await during(console_.controls.check())
 		await elapse(200)
 		expect(wing.values.get('/$ctl/user/1/2/col')).toBe('9')
-		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(NAME)).toBe('IN USE')
 		// Column 1: only the upper button changed. Column 2: its colour, so every control taken over
 		expect(wing.values.get('/$ctl/user/1/1/bd/name')).toBe('Stop')
-		expect(wing.values.get('/$ctl/user/1/2/bu/name')).toBe('COMPANION')
+		expect(wing.values.get('/$ctl/user/1/2/bu/name')).toBe('IN USE')
 		expect(wing.values.get(COL)).toBe('9')
 		await elapse(6100)
 		await elapse(200)
-		expect(wing.values.get('/$ctl/user/1/2/col')).toBe('14')
+		expect(wing.values.get('/$ctl/user/1/2/col')).toBe('5')
 		expect(wing.values.get(NAME)).toBe('Go')
 	})
 
@@ -1097,12 +1097,12 @@ describe('WingConsole on a simulated full WING: warns on the WING when it takes 
 		console_.on('takenBack', (t) => takenBack.push(t))
 		wing.consoleSet(NAME, 'Talk')
 		await elapse(200)
-		expect(wing.values.get(NAME)).toBe('COMPANION')
+		expect(wing.values.get(NAME)).toBe('IN USE')
 		await elapse(7000)
 		expect(wing.values.get(NAME)).toBe('Go')
 		await elapse(600)
 		expect(takenBack).toHaveLength(1)
-		expect(wing.setsTo(NAME)).toEqual(['Go', 'COMPANION', 'Go'])
+		expect(wing.setsTo(NAME)).toEqual(['Go', 'IN USE', 'Go'])
 		expect(wing.setsTo('/$ctl/user/1/1/bu/mode')).toEqual(['MIDICCP'])
 	})
 })
@@ -1112,7 +1112,7 @@ describe('WingConsole on a simulated full WING: warns SETUP? when the layers or 
 	let console_: WingConsole
 	let layer2: Bank
 	const opts = { names: true, colors: true }
-	const go = { text: 'Go', color: '#00cc00' } // green: col 14, LED on
+	const go = { text: 'Go', color: '#00cc00' } // green: col 5, LED on
 	const COLUMN = '/$ctl/user/2/1'
 	const wrong: Partial<ConnectionConfig> = { ignoredSets: [{ set: 'abc', reason: 'unreadable' }] }
 	const setupSets = () => wing.setsTo(`${COLUMN}/bu/name`).filter((n) => n === 'SETUP?').length
@@ -1170,7 +1170,7 @@ describe('WingConsole on a simulated full WING: warns SETUP? when the layers or 
 		await connect()
 		console_.controls.draw({ bank: layer2, column: 1, part: 'bu' }, go, opts)
 		await elapse(200)
-		expect(wing.values.get(`${COLUMN}/col`)).toBe('14')
+		expect(wing.values.get(`${COLUMN}/col`)).toBe('5')
 		console_.controls.showSetupWarning(console_.activeView)
 		await elapse(200)
 		expect(wing.values.get(`${COLUMN}/bu/name`)).toBe('SETUP?')
@@ -1181,7 +1181,7 @@ describe('WingConsole on a simulated full WING: warns SETUP? when the layers or 
 		await elapse(5100)
 		await elapse(200)
 		expect(wing.values.get(`${COLUMN}/bu/name`)).toBe('Stop')
-		expect(wing.values.get(`${COLUMN}/col`)).toBe('14')
+		expect(wing.values.get(`${COLUMN}/col`)).toBe('5')
 		expect(wing.values.get(`${COLUMN}/led`)).toBe('1')
 		expect(wing.values.get(`${COLUMN}/bu/mode`)).toBe('MIDICCP')
 	})
@@ -1635,7 +1635,7 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.ledLit('/$ctl/user/U1/1/bu')).toBe(false)
 	})
 
-	it('shows COMPANION for a label changed on the WING during the drop, not a label of ours left over from it', async () => {
+	it('shows IN USE for a label changed on the WING during the drop, not a label of ours left over from it', async () => {
 		await connect()
 		const button = { bank: views[0].banks[0], column: 1, part: 'bu' as const }
 		console_.controls.draw(button, go, opts)
@@ -1646,7 +1646,7 @@ describe('WingConsole after a network drop', () => {
 		await waitUntilLost()
 		wing.consoleSet('/$ctl/user/1/1/bu/name', 'Mine')
 		await startAgain()
-		expect(wing.shownName('/$ctl/user/1/1/bu')).toBe('COMPANION')
+		expect(wing.shownName('/$ctl/user/1/1/bu')).toBe('IN USE')
 	})
 
 	it('reads the colour again when a snapshot recall during the drop changed it', async () => {
@@ -1872,7 +1872,7 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
 	}, 25000)
 
-	it('with labels and colours off, a drop during a warning leaves no COMPANION or red behind', async () => {
+	it('with labels and colours off, a drop during a warning leaves no IN USE or red behind', async () => {
 		await connect()
 		const layer1 = views[0].banks[0]
 		const off = { names: false, colors: false }
@@ -1881,7 +1881,7 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('MIDICCP')
 		wing.consoleSet('/$ctl/user/1/1/bu/mode', 'TAP')
 		await elapse(200)
-		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('COMPANION')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('IN USE')
 		await dropAndReconnect()
 		console_.controls.draw({ bank: layer1, column: 1, part: 'bu' }, go, off)
 		await elapse(300)
