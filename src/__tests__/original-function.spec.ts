@@ -249,6 +249,22 @@ describe('the function a control had before the claim', () => {
 		expect(shown(BU, original)).toEqual(original)
 	})
 
+	it.each<Settings>([
+		{ mode: 'MUTE', ch: '12' },
+		{ mode: 'CHPAGE', ch: '61', pg: 'INPUT' },
+		{ mode: 'MIDICCT', ch: '3', cc: '40', val: '0' },
+	])('keeps the settings of $mode when only the mode of the claim is lost', async (original) => {
+		await connect(at(BU, original))
+		wing.losesSet = (path) => path === `${BU}/mode`
+		draw('bu', go)
+		await elapse(100)
+		wing.losesSet = null
+		await elapse(20000)
+		await claim('bu')
+		await during(console_.stop())
+		expect(shown(BU, original)).toEqual(original)
+	})
+
 	it('comes back after the set menu and a setup hold, also with Restore when closed off', async () => {
 		const original = { mode: 'CHPAGE', ch: '61', pg: 'INPUT' }
 		const HOLD = '/$ctl/user/1/1/bu'

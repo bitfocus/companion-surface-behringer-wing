@@ -227,7 +227,7 @@ export class ControlClaims {
 				if (values.mode === undefined) continue
 				const own = await this.#readFunction(control, values.mode)
 				if (own) {
-					Object.assign(original, own)
+					Object.assign(original, await this.#withoutLostClaim(control, own, original))
 					this.#applyMode(control)
 				} else this.#leave(control)
 			}
@@ -382,8 +382,25 @@ export class ControlClaims {
 		if (mode === modeFor(control.part) && recorded && !(await this.#hasOtherMidi(control))) return true
 		const own = await this.#readFunction(control, mode)
 		if (!own) return false
-		this.#originalParts.set(control.path, { ...own, ...definedOnly({ name: recorded?.name }) })
+		const original = recorded ? await this.#withoutLostClaim(control, own, recorded) : own
+		this.#originalParts.set(control.path, { ...original, ...definedOnly({ name: recorded?.name }) })
 		return true
+	}
+
+	/** A claim whose mode alone was lost wrote its `ch`, `cc` and `val` into the settings of the original mode. */
+	async #withoutLostClaim(
+		control: ClaimedControl,
+		own: OriginalFunction,
+		recorded: OriginalFunction,
+	): Promise<OriginalFunction> {
+		if (own.mode !== recorded.mode || this.#confirmed.has(control.path)) return own
+		const settings = await Promise.all(
+			Object.entries(own.settings).map(async ([name, value]) => {
+				const { whose } = await this.#link.read(`${control.path}/${name}`)
+				return [name, whose === 'ours' ? (recorded.settings[name] ?? value) : value] as const
+			}),
+		)
+		return { mode: own.mode, settings: Object.fromEntries(settings) }
 	}
 
 	/** `mode`: as just read. Resolves undefined when a setting can't be read. */
@@ -414,6 +431,11 @@ export class ControlClaims {
 		if (!children?.includes('mode')) return MIDI_SETTINGS[mode]
 		// `$` marks what is read-only
 		return children.filter((name) => name !== 'mode' && name !== 'name' && !name.startsWith('$'))
+	}
+
+	async #confirm(control: ClaimedControl): Promise<void> {
+		const mode = await this.#value(`${control.path}/mode`)
+		if (mode === modeFor(control.part)) await this.#hasOtherMidi(control)
 	}
 
 	/** Notes when they read as ours, so a later difference counts. */
@@ -467,7 +489,7 @@ export class ControlClaims {
 			// A button's LED shows its `val`: unlit until the console writes what Companion draws
 			[`${control.path}/val`, control.part === 'enc' ? ENCODER_CENTRE : BUTTON_UNLIT_VALUE],
 		])
-		void this.#hasOtherMidi(control)
+		void this.#confirm(control)
 	}
 }
 
