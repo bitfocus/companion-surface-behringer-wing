@@ -51,6 +51,10 @@ export class OscAdapter extends EventEmitter<WingAdapterEvents> implements WingA
 		return this.#client.get(path)
 	}
 
+	async children(path: string): Promise<string[] | undefined> {
+		return this.#client.children(path)
+	}
+
 	set(path: string, value: WingValue): void {
 		this.#client.set(path, value)
 	}

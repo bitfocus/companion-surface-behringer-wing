@@ -33,6 +33,7 @@ describe('runCommand', () => {
 
 	it('presses, releases and taps a button, the upper one unless told otherwise', () => {
 		const wing = fake('ngc-full')
+		for (const part of ['bu', 'bd']) wing.consoleSet(`/$ctl/user/1/2/${part}/mode`, 'MIDICCP')
 		runCommand(wing, 'press 1/2')
 		expect(wing.values.get('/$ctl/user/1/2/bu/val')).toBe('127')
 		runCommand(wing, 'release 1/2')
@@ -45,6 +46,8 @@ describe('runCommand', () => {
 
 	it('turns an encoder, within 0 to 127', () => {
 		const wing = fake('ngc-full')
+		wing.consoleSet('/$ctl/user/1/1/enc/mode', 'MIDICC')
+		wing.consoleSet('/$ctl/user/1/1/enc/val', 64)
 		runCommand(wing, 'turn 1/1 +3')
 		expect(wing.values.get('/$ctl/user/1/1/enc/val')).toBe('67')
 		runCommand(wing, 'turn 1/1/enc -100')

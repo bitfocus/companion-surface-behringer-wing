@@ -103,9 +103,17 @@ export class SimulatedAdapter extends EventEmitter<WingAdapterEvents> implements
 	}
 
 	async get(path: string): Promise<string | undefined> {
+		return this.#ask(() => this.#wing.get(path))
+	}
+
+	async children(path: string): Promise<string[] | undefined> {
+		return this.#ask(() => this.#wing.children(path))
+	}
+
+	async #ask<T>(question: () => T | undefined): Promise<T | undefined> {
 		if (!this.#started) return undefined
 		return new Promise((resolve) => {
-			const answer = (value: string | undefined) => {
+			const answer = (value: T | undefined) => {
 				this.#pendingGets.delete(fail)
 				resolve(value)
 			}
@@ -116,7 +124,7 @@ export class SimulatedAdapter extends EventEmitter<WingAdapterEvents> implements
 				return
 			}
 			this.#later(() => {
-				const value = this.#wing.silent ? undefined : this.#wing.get(path)
+				const value = this.#wing.silent ? undefined : question()
 				if (value === undefined) this.#later(fail, GET_TIMEOUT_MS - LATENCY_MS)
 				else answer(value)
 			}, LATENCY_MS)
@@ -125,9 +133,10 @@ export class SimulatedAdapter extends EventEmitter<WingAdapterEvents> implements
 
 	set(path: string, value: WingValue): void {
 		if (!this.#started) return
+		this.#unconfirmed.delete(path)
+		this.#sentDuringSilence.delete(path)
 		if (!this.info) this.#unconfirmed.set(path, value)
 		else if (this.#wing.silent) this.#sentDuringSilence.set(path, value)
-		else this.#sentDuringSilence.delete(path)
 		this.emit('sent', path, String(value))
 		if (!this.#wing.silent) this.#wing.set(path, value)
 	}

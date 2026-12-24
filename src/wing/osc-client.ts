@@ -30,7 +30,7 @@ export interface WingOscClientOptions {
 }
 
 interface PendingGet {
-	resolve: (value: string | undefined) => void
+	resolve: (args: osc.MetaArgument[] | undefined) => void
 	timer: NodeJS.Timeout
 }
 
@@ -148,9 +148,11 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 					? { type: 'i', value }
 					: { type: 'f', value }
 		this.#enqueue({ address: path, args: [arg] })
+		// The order they are sent again in: a mode decides which settings exist, so it must stay before them
+		this.#sent.delete(path)
 		this.#sent.set(path, { value, at: performance.now() })
-		if (this.#info) this.#unconfirmed.delete(path)
-		else this.#unconfirmed.set(path, value)
+		this.#unconfirmed.delete(path)
+		if (!this.#info) this.#unconfirmed.set(path, value)
 	}
 
 	/**
@@ -183,6 +185,17 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 	 * does not exist).
 	 */
 	async get(path: string): Promise<string | undefined> {
+		const args = await this.#request(path)
+		return args && asciiValue(args)
+	}
+
+	/** The names of a node's children, or `undefined` if the console does not answer in time. */
+	async children(path: string): Promise<string[] | undefined> {
+		const args = await this.#request(path)
+		return args?.map((arg) => String(arg.value))
+	}
+
+	async #request(path: string): Promise<osc.MetaArgument[] | undefined> {
 		if (!this.#udp || !this.#ready) return undefined
 		return new Promise((resolve) => {
 			const entry: PendingGet = {
@@ -304,7 +317,7 @@ export class WingOscClient extends EventEmitter<WingOscClientEvents> {
 			const entry = pending.shift()!
 			if (pending.length === 0) this.#pendingGets.delete(msg.address)
 			clearTimeout(entry.timer)
-			entry.resolve(asciiValue(args))
+			entry.resolve(args)
 			// The answer to our Get, not a change at the console. Passing it on would make a listener that reads on
 			// a change ask again, without end.
 			return
