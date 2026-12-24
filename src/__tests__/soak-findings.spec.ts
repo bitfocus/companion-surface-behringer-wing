@@ -203,4 +203,21 @@ describe('found by the soak harness', () => {
 		await during(console_.stop())
 		expect(wing.values.get(`${BU}/mode`)).toBe('SOF')
 	})
+
+	it('a recalled red on a layer not shown yet is kept as the original although a warning has shown it', async () => {
+		await connect()
+		// As the start scan claims a layer that is not shown
+		draw(go, { names: false, colors: false })
+		await elapse(1000)
+		wing.consoleSet(`${BU}/mode`, 'SOF')
+		await elapse(10000)
+		wing.consoleSet(`${COLUMN}/col`, 9)
+		wing.consoleSet(`${BU}/mode`, 'TAP')
+		await elapse(10000)
+		draw(go)
+		await elapse(1000)
+		draw(empty)
+		await elapse(1000)
+		expect(wing.values.get(`${COLUMN}/col`)).toBe('9')
+	})
 })

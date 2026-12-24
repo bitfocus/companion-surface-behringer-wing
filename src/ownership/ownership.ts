@@ -1130,6 +1130,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		const settings = [...(this.#unwrittenReports.get(path) ?? [])]
 		this.#unwrittenReports.delete(path)
 		if (settings.length === 0) return
+		const reported = this.#reported.get(path) ?? new Set()
 		const readings = await Promise.all(settings.map(async (setting) => this.#link.read(`${path}/${setting}`)))
 		const now = this.#expected(bank, column)
 		const edit: WingEdit = { parts: {} }
@@ -1138,7 +1139,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			const { value, whose } = readings[i]
 			if (value === undefined || now.has(setting)) return
 			// Written by Companion before it stopped writing labels or colours: still ours, not the engineer's
-			if (whose !== 'not-ours') return
+			if (whose !== 'not-ours' && !(whose === 'lost' && reported.has(setting))) return
 			addToEdit(edit, setting, value)
 			kept = true
 		})
