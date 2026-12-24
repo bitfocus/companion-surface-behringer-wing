@@ -1032,11 +1032,14 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		if (gone()) return
 		if (this.#checks.get(path)?.again) {
 			const later: WingEdit = { parts: {} }
-			for (const setting of settings) {
+			for (const setting of new Set([...settings, ...(this.#unwrittenReports.get(path) ?? [])])) {
 				// The warning writes over these before the next check
 				if (setting === 'led' || isModeSetting(setting)) continue
 				const { value, whose } = await this.#link.read(`${path}/${setting}`)
-				if (value !== undefined && whose === 'not-ours') addToEdit(later, setting, value)
+				if (value === undefined || whose !== 'not-ours') continue
+				addToEdit(later, setting, value)
+				if (isColumnWide(setting)) restore[setting] = value
+				else restore.names[parsePartSetting(setting).part] = value
 			}
 			await claims.takeBack(bank, column, later)
 			if (gone()) return

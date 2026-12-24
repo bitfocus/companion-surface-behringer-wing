@@ -119,4 +119,15 @@ describe('found by the review of the fixes', () => {
 			'7',
 		])
 	})
+
+	it('a colour set during a slow take-back is kept with "Write button colours" off', async () => {
+		await connect()
+		draw(go, { names: true, colors: false })
+		await elapse(2000)
+		wing.consoleSet(`${BU}/mode`, 'MIDICCT')
+		await elapse(500)
+		wing.consoleSet(`${COLUMN}/col`, 3)
+		await elapse(20000)
+		expect(wing.values.get(`${COLUMN}/col`)).toBe('3')
+	})
 })
