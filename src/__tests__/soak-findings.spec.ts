@@ -1,0 +1,67 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { WingConsole } from '../console.js'
+import { DEFAULT_CONNECTION_CONFIG, type ConnectionConfig } from '../config.js'
+import type { View } from '../wing/banks.js'
+import { fakeInitialValues } from './fake-wing.js'
+import { SimulatedWing } from './simulated-wing.js'
+import { during, elapse, simulatedConsole, useSimulatedTime, type EventSemantics } from './simulated-adapter.js'
+
+const drawn = { names: true, colors: true }
+const go = { text: 'Go', color: '#ff0000' }
+const BU = '/$ctl/user/1/1/bu'
+const COLUMN = '/$ctl/user/1/1'
+
+let wing: SimulatedWing
+let console_: WingConsole
+let views: View[]
+let inputs: string[]
+
+function engineersWing(): SimulatedWing {
+	return new SimulatedWing('ngc-full', {
+		...fakeInitialValues('ngc-full'),
+		[`${BU}/mode`]: 'MUTE',
+		[`${BU}/name`]: 'Engineer',
+		[`${COLUMN}/col`]: '5',
+		[`${COLUMN}/led`]: '0',
+		'/$ctl/user/sel': '1',
+	})
+}
+
+async function connect(config: Partial<ConnectionConfig> = {}, semantics?: EventSemantics): Promise<void> {
+	wing = engineersWing()
+	console_ = simulatedConsole(wing, { ...DEFAULT_CONNECTION_CONFIG, views: ['1'], ...config }, { semantics }).console_
+	console_.on('ready', (_info, v) => (views = v))
+	inputs = []
+	console_.attach({ onInput: (input) => inputs.push(input.type) })
+	console_.start()
+	await elapse(100)
+}
+
+function draw(display: typeof go, options = drawn): void {
+	console_.controls.draw({ bank: views[0].banks[0], column: 1, part: 'bu' }, display, options)
+}
+
+beforeEach(() => useSimulatedTime())
+afterEach(async () => {
+	await during(console_.stop())
+	vi.useRealTimers()
+})
+
+describe('found by the soak harness', () => {
+	it('a button first used while its column is taken back does not keep the COMPANION label', async () => {
+		await connect()
+		console_.controls.draw(
+			{ bank: views[0].banks[0], column: 1, part: 'enc' },
+			{ text: 'Gain', color: undefined },
+			drawn,
+		)
+		await elapse(1000)
+		wing.consoleSet(`${COLUMN}/col`, 3)
+		await elapse(0)
+		draw(go)
+		await elapse(100)
+		expect(wing.values.get(`${COLUMN}/enc/name`)).toBe('COMPANION')
+		await elapse(30000)
+		expect(wing.values.get(`${BU}/name`)).toBe('Go')
+	})
+})
