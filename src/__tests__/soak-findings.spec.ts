@@ -173,4 +173,34 @@ describe('found by the soak harness', () => {
 		await during(console_.stop())
 		expect(wing.values.get(`${COLUMN}/col`)).toBe('5')
 	})
+
+	it('a snapshot recalled while a button in a MIDI mode is claimed becomes the original', async () => {
+		await connect()
+		wing.consoleSet(`${BU}/mode`, 'MIDICCT')
+		draw(go)
+		await elapse(500)
+		wing.consoleSet(`${BU}/mode`, 'SOF')
+		wing.consoleSet(`${BU}/name`, 'Recalled')
+		wing.consoleSet(`${COLUMN}/col`, 7)
+		await elapse(20000)
+		expect(wing.values.get(`${BU}/mode`)).toBe('MIDICCP')
+		await during(console_.stop())
+		expect(['bu/mode', 'bu/name', 'col'].map((setting) => wing.values.get(`${COLUMN}/${setting}`))).toEqual([
+			'SOF',
+			'Recalled',
+			'7',
+		])
+	})
+
+	it('a mode set while a change to a MIDI mode is taken back becomes the original', async () => {
+		await connect()
+		draw(go)
+		await elapse(1000)
+		wing.consoleSet(`${BU}/mode`, 'MIDICCT')
+		await elapse(500)
+		wing.consoleSet(`${BU}/mode`, 'SOF')
+		await elapse(20000)
+		await during(console_.stop())
+		expect(wing.values.get(`${BU}/mode`)).toBe('SOF')
+	})
 })
