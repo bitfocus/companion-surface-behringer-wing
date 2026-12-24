@@ -237,6 +237,7 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		this.#clearTimers()
 		this.#verifyTimer = setInterval(() => {
 			this.#controls.check().catch((e) => this.#logger.warn(`Verify failed: ${e}`))
+			this.#confirmHeld()
 		}, VERIFY_INTERVAL)
 		this.#viewTimer = setInterval(() => {
 			this.#readActiveView().catch((e) => this.#logger.debug(`Reading the layer failed: ${e}`))
