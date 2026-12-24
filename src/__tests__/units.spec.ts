@@ -1276,9 +1276,24 @@ describe('toWingName', () => {
 		expect(toWingName('Play cue number 12')).toBe('Play cue number')
 	})
 
-	it('does not cut a label in the middle of a character', () => {
-		expect(toWingName('Fifteen chars..🎤')).toBe('Fifteen chars..🎤')
-		expect(toWingName('Sixteen chars...🎤')).toBe('Sixteen chars...')
+	it('spells out what the WING cannot show', () => {
+		expect(toWingName('Gäste')).toBe('Gaeste')
+		expect(toWingName('Ärzte')).toBe('Aerzte')
+		expect(toWingName('GRÜN')).toBe('GRUEN')
+		expect(toWingName('Straße')).toBe('Strasse')
+		expect(toWingName('Café Señor')).toBe('Cafe Senor')
+		expect(toWingName('Gäste'.normalize('NFD'))).toBe('Gaeste')
+		expect(toWingName('Song 1 – „Intro“')).toBe('Song 1 - "Intro"')
+		expect(toWingName('Next ▶')).toBe('Next >')
+	})
+
+	it('leaves out characters that have no spelling', () => {
+		expect(toWingName('🎤 Mic 1')).toBe('Mic 1')
+		expect(toWingName('🎤')).toBe('')
+	})
+
+	it('cuts after spelling out, as a name holds 16 bytes', () => {
+		expect(toWingName('Begrüssung Gäste')).toBe('Begruessung Gaes')
 	})
 })
 
