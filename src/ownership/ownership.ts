@@ -1018,6 +1018,17 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		if (gone()) return
 		if (!(await claims.takeBack(bank, column, edit))) return
 		if (gone()) return
+		if (this.#checks.get(path)?.again) {
+			const later: WingEdit = { parts: {} }
+			for (const setting of settings) {
+				// The warning writes over these before the next check
+				if (setting === 'led' || isModeSetting(setting)) continue
+				const { value, whose } = await this.#link.read(`${path}/${setting}`)
+				if (value !== undefined && whose === 'not-ours') addToEdit(later, setting, value)
+			}
+			await claims.takeBack(bank, column, later)
+			if (gone()) return
+		}
 		const parts = claims.takenParts(bank, column)
 		const warned = changedParts(parts, changed).filter((part) => restore.parts.has(part))
 		// Given back during the take-back: a warning would leave its red on a column that is the engineer's again

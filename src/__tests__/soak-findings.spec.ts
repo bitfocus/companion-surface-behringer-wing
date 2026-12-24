@@ -128,4 +128,16 @@ describe('found by the soak harness', () => {
 		await during(console_.stop())
 		expect([wing.values.get(`${BU}/name`), wing.values.get(`${COLUMN}/col`)]).toEqual(['Engineer', '5'])
 	})
+
+	it('a label typed just after the button was put in a MIDI mode is kept as the original', async () => {
+		await connect()
+		draw(go)
+		await elapse(1000)
+		wing.consoleSet(`${BU}/mode`, 'MIDICCT')
+		await elapse(30)
+		wing.consoleSet(`${BU}/name`, 'Newest')
+		await elapse(30000)
+		await during(console_.stop())
+		expect(wing.values.get(`${BU}/name`)).toBe('Newest')
+	})
 })
