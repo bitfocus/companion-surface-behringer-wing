@@ -387,7 +387,7 @@ export class ControlClaims {
 	async #readSettings(control: ClaimedControl, mode: string): Promise<OriginalPart['settings'] | undefined> {
 		const names = await this.#settingNames(control, mode)
 		// The mode of a give-back may have arrived before a drop, and its settings not
-		const isGivenBack = this.#link.unconfirmed(`${control.path}/mode`) === mode
+		const isGivenBack = !this.#taken.has(control.path) && this.#link.unconfirmed(`${control.path}/mode`) === mode
 		const settings = await Promise.all(
 			(names ?? []).map(async (name) => {
 				const path = `${control.path}/${name}`
