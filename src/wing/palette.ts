@@ -1,26 +1,25 @@
 /**
- * The 18 custom control colours of the WING Edit picker, a 6 × 3 grid numbered row by row as `col` 1..18. The order
- * is confirmed by the picker and by snapshot values (`col` 9 red, `col` 13 lime). The RGB values are approximate,
- * sampled from a screenshot: runbook check C5 confirms them on the console.
+ * The 18 custom control colours by `col`, as a WING Compact (firmware 3.1.1) shows them. WING Edit's picker lists them
+ * in another order. The RGB values are approximate, sampled from a screenshot of that picker.
  */
 export const PALETTE: ReadonlyArray<{ index: number; name: string; rgb: readonly [number, number, number] }> = [
-	{ index: 1, name: 'Amber', rgb: [0xf2, 0xb8, 0x4a] },
-	{ index: 2, name: 'Yellow', rgb: [0xf0, 0xde, 0x50] },
-	{ index: 3, name: 'Light blue', rgb: [0x62, 0xc0, 0xfa] },
-	{ index: 4, name: 'Blue', rgb: [0x3e, 0x80, 0xf6] },
-	{ index: 5, name: 'Slate blue', rgb: [0x4a, 0x64, 0xc8] },
-	{ index: 6, name: 'Blue violet', rgb: [0x5a, 0x40, 0xf6] },
-	{ index: 7, name: 'Purple', rgb: [0x96, 0x40, 0xf0] },
-	{ index: 8, name: 'Magenta', rgb: [0xe6, 0x4c, 0xf0] },
+	{ index: 1, name: 'Grey blue', rgb: [0x4a, 0x64, 0xc8] },
+	{ index: 2, name: 'Medium blue', rgb: [0x3e, 0x80, 0xf6] },
+	{ index: 3, name: 'Dark blue', rgb: [0x5a, 0x40, 0xf6] },
+	{ index: 4, name: 'Turquoise', rgb: [0x62, 0xcc, 0xce] },
+	{ index: 5, name: 'Green', rgb: [0x52, 0xac, 0x52] },
+	{ index: 6, name: 'Olive green', rgb: [0xa6, 0xca, 0x44] },
+	{ index: 7, name: 'Yellow', rgb: [0xf0, 0xde, 0x50] },
+	{ index: 8, name: 'Brown', rgb: [0xb2, 0x70, 0x38] },
 	{ index: 9, name: 'Red', rgb: [0xcc, 0x38, 0x48] },
-	{ index: 10, name: 'Orange red', rgb: [0xea, 0x68, 0x48] },
-	{ index: 11, name: 'Salmon', rgb: [0xec, 0x80, 0x80] },
-	{ index: 12, name: 'Brown', rgb: [0xb2, 0x70, 0x38] },
-	{ index: 13, name: 'Lime', rgb: [0xa6, 0xca, 0x44] },
-	{ index: 14, name: 'Green', rgb: [0x52, 0xac, 0x52] },
-	{ index: 15, name: 'Mint', rgb: [0x78, 0xe4, 0xaa] },
-	{ index: 16, name: 'Turquoise', rgb: [0x62, 0xcc, 0xce] },
-	{ index: 17, name: 'Grey', rgb: [0x70, 0x70, 0x70] },
+	{ index: 10, name: 'Coral', rgb: [0xec, 0x80, 0x80] },
+	{ index: 11, name: 'Magenta', rgb: [0xe6, 0x4c, 0xf0] },
+	{ index: 12, name: 'Purple', rgb: [0x96, 0x40, 0xf0] },
+	{ index: 13, name: 'Orange', rgb: [0xf2, 0xb8, 0x4a] },
+	{ index: 14, name: 'Light blue', rgb: [0x62, 0xc0, 0xfa] },
+	{ index: 15, name: 'Salmon', rgb: [0xea, 0x68, 0x48] },
+	{ index: 16, name: 'Teal', rgb: [0x78, 0xe4, 0xaa] },
+	{ index: 17, name: 'Dark grey', rgb: [0x70, 0x70, 0x70] },
 	{ index: 18, name: 'Light grey', rgb: [0xe0, 0xe0, 0xe0] },
 ]
 
