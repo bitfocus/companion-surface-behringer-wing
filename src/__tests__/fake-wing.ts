@@ -1,5 +1,6 @@
 import dgram from 'node:dgram'
 import osc from 'osc'
+import { ControlModes } from './control-modes.js'
 
 const MIDI_CC_BUTTON_MODES = new Set(['MIDICCP', 'MIDICCT'])
 
@@ -23,6 +24,7 @@ export class FakeWing {
 	/** Runs before the Get reply is sent, so a test can make a change overtake it. */
 	beforeGetReply: ((path: string) => void) | null = null
 
+	readonly #modes: ControlModes
 	readonly model: string
 	serial: string
 
@@ -30,6 +32,7 @@ export class FakeWing {
 		this.model = model
 		this.serial = serial
 		for (const [k, v] of Object.entries(initial)) this.values.set(k, v)
+		this.#modes = new ControlModes(this.values)
 	}
 
 	async start(port = 0, host = '127.0.0.1'): Promise<void> {
@@ -80,7 +83,7 @@ export class FakeWing {
 	}
 
 	consoleSet(path: string, value: number | string): void {
-		this.values.set(path, String(value))
+		if (!this.#store(path, String(value))) return
 		this.onChange?.(path, String(value), 'console')
 		this.#followDefaultName(path, 'console')
 		this.#push(path, typeof value === 'number' ? { type: 'i', value } : { type: 's', value })
@@ -137,16 +140,28 @@ export class FakeWing {
 			return
 		}
 		if (args.length === 0) {
+			const children = this.#modes.children(address)
+			if (children) this.#send({ address, args: children.map((name) => ({ type: 's', value: name })) }, sender)
+			if (!this.#modes.exists(address)) return
 			const value = this.values.get(address)
 			if (value === undefined) return
 			this.beforeGetReply?.(address)
 			this.#send({ address, args: getReplyArgs(value) }, sender)
 			return
 		}
-		this.values.set(address, String(args[0].value))
+		if (!this.#store(address, String(args[0].value))) return
 		this.onChange?.(address, String(args[0].value), 'remote')
 		this.#followDefaultName(address, 'remote')
 		if (this.echoRemoteSets) this.#push(address, args[0])
+	}
+
+	/** Returns false for a setting that the control's mode does not have. */
+	#store(path: string, value: string): boolean {
+		if (!this.#modes.exists(path)) return false
+		if (path.endsWith('/mode') && this.values.get(path) !== value)
+			this.#modes.setMode(path.replace(/\/mode$/, ''), value)
+		else this.values.set(path, value)
+		return true
 	}
 
 	#followDefaultName(path: string, source: 'remote' | 'console'): void {

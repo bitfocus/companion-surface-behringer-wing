@@ -209,9 +209,9 @@ describe('WingLink', () => {
 
 		it('resolves native ids again after a mode change it wrote or reported', async () => {
 			link.watch([VAL, MODE])
-			wing.press(PART)
 			link.write(MODE, 'MIDICCP')
 			await elapse(100)
+			wing.press(PART)
 			wing.release(PART)
 			await elapse(10)
 			wing.consoleSet(MODE, 'MIDICCT')
@@ -219,6 +219,7 @@ describe('WingLink', () => {
 			wing.press(PART)
 			await elapse(10)
 			expect(changes).toEqual([
+				[VAL, 127],
 				[VAL, 0],
 				[MODE, 'MIDICCT'],
 				[VAL, 127],
