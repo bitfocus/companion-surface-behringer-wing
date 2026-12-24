@@ -81,7 +81,10 @@ export class WingConsole extends EventEmitter<WingConsoleEvents> {
 		})
 		this.#link.on('unreachable', () => this.#onLost())
 		// The release of a held control may be lost with it: Companion must not keep the key down
-		this.#link.on('may-have-missed', () => this.#confirmHeld())
+		this.#link.on('may-have-missed', () => {
+			this.#confirmHeld()
+			this.#controls.checkUnwritten()
+		})
 		this.#link.on('change', (path, value) => this.#onValue(path, value))
 	}
 

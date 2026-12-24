@@ -1755,6 +1755,108 @@ describe('WingConsole after a network drop', () => {
 		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Fog')
 	})
 
+	it('keeps the original colour when two buttons of a column are used again before the console got their give-back', async () => {
+		await connect()
+		const upper = { bank: views[0].banks[0], column: 1, part: 'bu' } as const
+		const lower = { ...upper, part: 'bd' } as const
+		for (const button of [upper, lower]) console_.controls.draw(button, go, opts)
+		await elapse(400)
+		wing.silent = true
+		for (const button of [upper, lower]) console_.controls.draw(button, empty, opts)
+		await elapse(4000)
+		wing.silent = false
+		for (const button of [upper, lower]) console_.controls.draw(button, go, opts)
+		await elapse(3000)
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('9')
+		await during(console_.stop())
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('3')
+		expect(wing.values.get('/$ctl/user/1/1/led')).toBe('0')
+	})
+
+	it("keeps the engineer's later name and colour on a control whose original has Companion's MIDI settings", async () => {
+		// As a close without a restore leaves it
+		await connect({
+			...fakeInitialValues('ngc-full'),
+			'/$ctl/user/1/1/bu/mode': 'MIDICCP',
+			'/$ctl/user/1/1/bu/ch': '16',
+			'/$ctl/user/1/1/bu/cc': '1',
+			'/$ctl/user/1/1/bu/note': '0',
+			'/$ctl/user/1/1/bu/val': '0',
+		})
+		const button = { bank: views[0].banks[0], column: 1, part: 'bu' } as const
+		console_.controls.draw(button, go, opts)
+		await elapse(400)
+		expect(wing.values.get('/$ctl/user/1/1/bu/cc')).toBe('1')
+		console_.controls.draw(button, empty, opts)
+		await elapse(4000)
+		wing.recall({ '/$ctl/user/1/1/bu/name': 'Talk', '/$ctl/user/1/1/col': '7' })
+		console_.controls.draw(button, go, opts)
+		await elapse(400)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
+		console_.controls.draw(button, empty, opts)
+		await elapse(400)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('7')
+	})
+
+	it('keeps a snapshot recalled during a drop as the originals when PAGE LOCK? was up as the console was lost', async () => {
+		await connect()
+		const layer1 = views[0].banks[0]
+		for (const part of layer1.parts) console_.controls.draw({ bank: layer1, column: 1, part }, go, opts)
+		await elapse(400)
+		wing.silent = true
+		await elapse(8000)
+		console_.controls.showPageLockWarning(0)
+		await elapse(4000)
+		expect(console_.info).toBeNull()
+		wing.recall({ '/$ctl/user/1/1/bu/mode': 'SOF', '/$ctl/user/1/1/bu/name': 'Snap', '/$ctl/user/1/1/col': '5' })
+		await startAgain()
+		await elapse(8000)
+		await during(console_.stop())
+		expect(wing.values.get('/$ctl/user/1/1/bu/mode')).toBe('SOF')
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Snap')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
+	})
+
+	it('does not take an old label of a clock button for a change made on the WING during the drop', async () => {
+		await connect()
+		const takenBack: TakeBack[] = []
+		console_.on('takenBack', (t) => takenBack.push(t))
+		const button = { bank: views[0].banks[0], column: 1, part: 'bu' } as const
+		let second = 0
+		const tick = () => console_.controls.draw(button, { ...go, text: `12:00:${second++}` }, opts)
+		tick()
+		await elapse(400)
+		wing.silent = true
+		const clock = setInterval(() => console_.info && tick(), 1000)
+		await waitUntilLost()
+		clearInterval(clock)
+		await startAgain()
+		expect(takenBack).toEqual([])
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe(`12:00:${second - 1}`)
+		await during(console_.stop())
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Orig 1')
+	})
+
+	it('keeps a name and colour changed during a short drop on a layer not shown yet as the originals', async () => {
+		await connect()
+		const button = { bank: views[0].banks[0], column: 1, part: 'bu' } as const
+		console_.controls.draw(button, go, { names: false, colors: false })
+		await elapse(400)
+		wing.silent = true
+		await elapse(3000)
+		wing.recall({ '/$ctl/user/1/1/bu/name': 'Talk', '/$ctl/user/1/1/col': '5' })
+		wing.silent = false
+		await elapse(15000)
+		expect(console_.reconnected).toBe(false)
+		console_.controls.draw(button, go, opts)
+		await elapse(400)
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Go')
+		await during(console_.stop())
+		expect(wing.values.get('/$ctl/user/1/1/bu/name')).toBe('Talk')
+		expect(wing.values.get('/$ctl/user/1/1/col')).toBe('5')
+	})
+
 	it('tries again on a reconnect to take over a control whose original mode could not be read', async () => {
 		await connect()
 		const layer1 = views[0].banks[0]

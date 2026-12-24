@@ -235,7 +235,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			this.#reconcileControls((control) => claims.isUnreadable(control))
 		}
 		this.#onClaimsChanged()
-		if (resumed) this.#checkUnwritten()
+		if (resumed) this.checkUnwritten()
 		return resumed
 	}
 
@@ -643,6 +643,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 				if (changed) delete this.#written.get(path)?.vals?.[control.part]
 				if (!claims.isTaken(control)) delete this.#written.get(path)?.names[control.part]
 				if (!claims.isColumnTaken(control.bank, control.column)) this.#written.delete(path)
+				if (changed && !claims.isTaken(control)) this.#clearWarning(control, claims)
 				if (warningEnded) this.#endWarning(control.bank, control.column)
 				this.#writeColumn(control.bank, control.column, this.#drawOptionsOf(control.bank, control.column, control.part))
 			})
@@ -840,6 +841,20 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		}
 	}
 
+	/** The give-back restores only what Companion writes, but the warning wrote label and colour whatever the settings. */
+	#clearWarning(control: ClaimedControl, claims: ControlClaims): void {
+		const { bank, column, part } = control
+		const path = columnPath(bank, column)
+		const restore = this.#restores.get(path)
+		if (!restore || !this.#link.isReachable) return
+		const restored = this.#restoreOptionsOf(control)
+		const name = restore.names[part]
+		if (!restored.names && name !== undefined) this.#link.write(`${control.path}/name`, name)
+		if (restored.colors || claims.isColumnTaken(bank, column)) return
+		if (restore.col !== undefined) this.#link.write(`${path}/col`, restore.col)
+		if (restore.led !== undefined) this.#link.write(`${path}/led`, restore.led)
+	}
+
 	/** Back on the same claims: write the ends of the warnings stopped while the console could not be reached. */
 	#endStoppedWarnings(): void {
 		for (const { bank, column } of [...this.#restores.values()]) {
@@ -900,7 +915,8 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 	 * Read the column's claimed settings, and take back those changed on the WING: the WING's new values become the
 	 * originals, and Companion's mode, label and colour are written again.
 	 *
-	 * A value read while a newer write of ours was on its way is left alone: that write's own event checks it again.
+	 * A value read while a newer write of ours was on its way is not taken back, but an engineer's is kept as the
+	 * original: our write replaced it.
 	 * One the link found lost is sent again.
 	 */
 	async #checkColumn(bank: Bank, column: number, foundBy: TakeBack['foundBy']): Promise<void> {
@@ -917,14 +933,25 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		const values = readings.map((reading) => reading.value)
 		const now = this.#expected(bank, column)
 		const found = new Map<ColumnSetting, string>()
+		const overwritten: WingEdit = { parts: {} }
+		let isOverwritten = false
 		settings.forEach((setting, i) => {
 			const { value, whose } = readings[i]
 			const want = expected.get(setting)
-			if (value === undefined || want === undefined || now.get(setting) !== want) return
+			if (value === undefined || want === undefined) return
 			if (sameValue(setting, value, want) || whose === 'in-flight') return
+			if (now.get(setting) !== want) {
+				// The LED is left out: an earlier blink of ours reads as not ours
+				if (whose !== 'not-ours' || setting === 'led') return
+				addToEdit(overwritten, setting, value)
+				isOverwritten = true
+				return
+			}
 			if (whose === 'lost') this.#link.resendLatest(`${path}/${setting}`)
 			else found.set(setting, value)
 		})
+		if (gone()) return
+		if (isOverwritten) await claims.takeBack(bank, column, overwritten)
 		if (gone()) return
 		await this.#keepOverwrittenNames(bank, column, settings, values, expected)
 		if (gone()) return
@@ -1007,8 +1034,9 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 
 		const readings = await Promise.all(toRead.map(async (setting) => this.#link.read(`${path}/${setting}`)))
 		toRead.forEach((setting, i) => {
-			const { value: answer } = readings[i]
-			if (answer !== undefined) addToEdit(edit, setting, answer)
+			const { value: answer, whose } = readings[i]
+			// Written by Companion before it stopped writing labels or colours: not an original
+			if (answer !== undefined && whose === 'not-ours') addToEdit(edit, setting, answer)
 			const value = answer ?? this.#claims?.originalOf(bank, column, setting)
 			if (value === undefined) return
 			if (isColumnWide(setting)) restore[setting] = value
@@ -1018,7 +1046,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 	}
 
 	/** Changes made during a drop come without a report, so the next check reads what Companion has not written too. */
-	#checkUnwritten(): void {
+	checkUnwritten(): void {
 		for (const [path, { bank, column }] of this.#settingPaths) {
 			const columnKey = columnPath(bank, column)
 			const setting = path.slice(columnKey.length + 1) as ColumnSetting
