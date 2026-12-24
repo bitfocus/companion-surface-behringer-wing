@@ -140,4 +140,18 @@ describe('found by the soak harness', () => {
 		await during(console_.stop())
 		expect(wing.values.get(`${BU}/name`)).toBe('Newest')
 	})
+
+	it('a control held only for a warning gets its own label back, not a blank one', async () => {
+		await connect()
+		draw(go)
+		await elapse(1000)
+		// Companion has not drawn the lower button
+		wing.consoleSet(`${COLUMN}/bd/name`, 'Lower')
+		console_.controls.showPageLockWarning(0)
+		await elapse(1000)
+		draw(empty)
+		await elapse(20000)
+		expect(wing.values.get(`${COLUMN}/bd/name`)).toBe('Lower')
+		expect([wing.values.get(`${BU}/name`), wing.values.get(`${COLUMN}/col`)]).toEqual(['Engineer', '5'])
+	})
 })

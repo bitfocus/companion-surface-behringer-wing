@@ -693,7 +693,11 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 	/** The menu writes label and colour whatever the surface's settings say, so it restores both. */
 	#restoreOptionsOf(control: ClaimedControl): DrawOptions {
 		if (this.#menuPaths.has(control.path) || this.#leavingMenu.has(control.path)) return { names: true, colors: true }
-		return this.#drawOptionsOf(control.bank, control.column, control.part)
+		const { bank, column, part } = control
+		return {
+			names: this.#drawOptionsOf(bank, column, part).names,
+			colors: bank.parts.some((other) => this.#drawOptionsOf(bank, column, other).colors),
+		}
 	}
 
 	#colorsDrawn(bank: Bank, column: number): boolean {
@@ -737,6 +741,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		if (options.names) {
 			for (const part of taken) {
 				if (options.parts && !options.parts.includes(part)) continue
+				if (!warning?.has(part) && !this.#drawOptionsOf(bank, column, part).names) continue
 				const name =
 					warningName !== undefined && warning?.has(part)
 						? warningName
