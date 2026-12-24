@@ -443,7 +443,7 @@ fit the other:
 - These settings are part of the WING show. A snapshot recall can undo them; the surface takes the buttons
   back at once (see below). It also checks every 10 seconds, in case the WING did not report a change.
 - When a control taken over is changed on the WING (by an engineer or a snapshot recall), Companion takes it
-  back at once and shows why on the console: for 6 seconds the control's name is **COMPANION**, its column is
+  back at once and shows why on the console: for 6 seconds the control's name is **IN USE**, its column is
   red and the column's LED blinks. The WING has no blink setting, so the plugin switches the LED on and off
   itself, twice a second. Then Companion's label and colour come back. With **Write button colours to the WING**
   off, a change to the colour or LED alone is not taken back. A change that is taken back (such as the mode)

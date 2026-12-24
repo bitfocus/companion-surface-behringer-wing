@@ -31,7 +31,7 @@ export type { WingEdit } from './claims.js'
 /**
  * Companion took a column's controls back after they were changed on the WING (an engineer's edit or a snapshot
  * recall). The new values are kept as the originals, the modes are ours again, and the column shows the warning
- * (COMPANION, red, a blinking LED) for 6 s before Companion's label and colour come back (see warning.ts).
+ * (IN USE, red, a blinking LED) for 6 s before Companion's label and colour come back (see warning.ts).
  */
 export interface TakeBack {
 	bank: Bank

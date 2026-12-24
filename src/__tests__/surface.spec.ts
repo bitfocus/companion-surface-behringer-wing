@@ -1804,7 +1804,7 @@ describe('WingSurface on a simulated WING Compact, User mode with sets Opener 21
 		await surface.blank()
 		wing.consoleSet('/$ctl/user/U1/1/bu/name', 'EDIT')
 		await elapse(6020)
-		expect(['EDIT', 'COMPANION']).not.toContain(name('U1/1'))
+		expect(['EDIT', 'IN USE']).not.toContain(name('U1/1'))
 		await settle()
 		expect(name('U1/1')).toBe('Opener')
 		expect(name('U1/2')).toBe('SET 2')

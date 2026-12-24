@@ -152,7 +152,7 @@ describe('ControlOwnership', () => {
 		await during(ownership.check())
 		await elapse(100)
 		expect(takenBack).toEqual([])
-		expect(wing.values.get(`${BU}/name`)).not.toBe('COMPANION')
+		expect(wing.values.get(`${BU}/name`)).not.toBe('IN USE')
 		await close()
 		expect(wing.values.get(`${BU}/name`)).toBe('Engineer')
 	})
