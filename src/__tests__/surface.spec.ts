@@ -684,7 +684,7 @@ describe('WingSurface on a simulated full WING whose Layers "1000" left only the
 			expect(readyCount).toBe(1)
 			await surface.init()
 			await companion.drawPage()
-			await elapse(10)
+			await elapse(30)
 			expect(wing.values.get(NAME)).toBe('SETUP?')
 			expect(wing.values.get('/$ctl/user/16/1/col')).toBe('9')
 			await elapse(6010)
