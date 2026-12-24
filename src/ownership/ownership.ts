@@ -147,7 +147,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 
 	#settingPaths = new Map<string, { bank: Bank; column: number }>()
 	/** Columns being checked after a change event; `again` when another event came meanwhile */
-	readonly #checks = new Map<string, { again: boolean }>()
+	readonly #checks = new Map<string, { again: boolean; done: Promise<void> }>()
 	/** The latest take-back of each setting path, to stop when the WING does not keep what is written */
 	readonly #recent = new Map<string, { value: string; at: number }>()
 	readonly #warnings: TakeBackWarnings
@@ -311,6 +311,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		const claimed = this.#claimsControlByControl ? this.#claims?.control(bank, column, part) : undefined
 		if (claimed) {
 			const used = this.#isUsed(claimed) === true
+			if (!used && this.#giveBackAfterCheck(claimed)) return
 			// The last warning control given back ends its column's warning
 			const ended = !used && this.#warnings.release(bank, column, part)
 			void this.#setUsed(claimed, used, ended)
@@ -579,9 +580,23 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			const used = this.#isUsed(control)
 			if (used === undefined) continue
 			if (used === claims.isTaken(control) && !claims.isPending(control)) continue
+			if (!used && this.#giveBackAfterCheck(control)) continue
 			const ended = !used && this.#warnings.release(bank, column, part)
 			void this.#setUsed(control, used, ended)
 		}
+	}
+
+	/** If a change of its column is being read, gives the control back once that is kept. Returns whether it waits. */
+	#giveBackAfterCheck(control: ClaimedControl): boolean {
+		const claims = this.#claims
+		const { bank, column, part } = control
+		const check = this.#checks.get(columnPath(bank, column))
+		if (!check || !claims?.isTaken(control)) return false
+		void check.done.then(() => {
+			if (this.#stopped || claims !== this.#claims || this.#isUsed(control) !== false) return
+			void this.#setUsed(control, false, this.#warnings.release(bank, column, part))
+		})
+		return true
 	}
 
 	async #leaveMenu(paths: readonly string[]): Promise<void> {
@@ -880,7 +895,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 			running.again = true
 			return
 		}
-		const state = { again: false }
+		const state = { again: false, done: Promise.resolve() }
 		this.#checks.set(key, state)
 		const run = async () => {
 			do {
@@ -888,7 +903,7 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 				await this.#checkColumn(bank, column, 'event')
 			} while (state.again && !this.#stopped)
 		}
-		run()
+		state.done = run()
 			.catch((e) => this.#logger.warn(`Checking ${key} failed: ${e}`))
 			.finally(() => this.#checks.delete(key))
 	}

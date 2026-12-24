@@ -8,6 +8,7 @@ import { during, elapse, simulatedConsole, useSimulatedTime, type EventSemantics
 
 const drawn = { names: true, colors: true }
 const go = { text: 'Go', color: '#ff0000' }
+const empty = { text: '', color: '#000000' }
 const BU = '/$ctl/user/1/1/bu'
 const COLUMN = '/$ctl/user/1/1'
 
@@ -90,5 +91,16 @@ describe('found by the soak harness', () => {
 		await elapse(30000)
 		await during(console_.stop())
 		expect(wing.values.get(`${BU}/mode`)).toBe('MUTE')
+	})
+
+	it('a label typed on the WING just before Companion empties the button is kept', async () => {
+		await connect()
+		draw(go)
+		await elapse(1000)
+		wing.consoleSet(`${BU}/name`, 'Newest')
+		await elapse(1)
+		draw(empty)
+		await elapse(20000)
+		expect(wing.values.get(`${BU}/name`)).toBe('Newest')
 	})
 })
