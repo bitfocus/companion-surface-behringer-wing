@@ -393,6 +393,7 @@ export class ControlClaims {
 		own: OriginalFunction,
 		recorded: OriginalFunction,
 	): Promise<OriginalFunction> {
+		if (this.#isOurs(control, own)) return recorded
 		if (own.mode !== recorded.mode || this.#confirmed.has(control.path)) return own
 		const settings = await Promise.all(
 			Object.entries(own.settings).map(async ([name, value]) => {
@@ -406,8 +407,8 @@ export class ControlClaims {
 	/** `mode`: as just read. Resolves undefined when a setting can't be read. */
 	async #readFunction(control: ClaimedControl, mode: string): Promise<OriginalFunction | undefined> {
 		const settings = await this.#readSettings(control, mode)
-		const { value: now, whose } = await this.#link.read(`${control.path}/mode`)
-		if (now !== undefined && now !== mode && whose === 'not-ours') return this.#readFunction(control, now)
+		const now = await this.#value(`${control.path}/mode`)
+		if (now !== undefined && now !== mode) return this.#readFunction(control, now)
 		return settings && { mode, settings }
 	}
 

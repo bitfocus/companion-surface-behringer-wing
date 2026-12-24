@@ -265,6 +265,23 @@ describe('the function a control had before the claim', () => {
 		expect(shown(BU, original)).toEqual(original)
 	})
 
+	it('is kept when the engineer turns to another mode and back before its settings are read', async () => {
+		const original = { mode: 'SHOWCTL', action: 'GOPREV' }
+		await connect(at(BU, original))
+		await claim('bu')
+		await elapse(5000)
+		wing.beforeGetReply = (path) => {
+			if (path !== BU) return
+			wing.beforeGetReply = null
+			wing.consoleSet(`${BU}/mode`, 'MIDICCP')
+		}
+		wing.consoleSet(`${BU}/mode`, 'MIDICCT')
+		await elapse(10000)
+		await claim('bu')
+		await during(console_.stop())
+		expect(shown(BU, original)).toEqual(original)
+	})
+
 	it('comes back after the set menu and a setup hold, also with Restore when closed off', async () => {
 		const original = { mode: 'CHPAGE', ch: '61', pg: 'INPUT' }
 		const HOLD = '/$ctl/user/1/1/bu'
