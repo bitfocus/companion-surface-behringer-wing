@@ -623,6 +623,10 @@ export class ControlOwnership extends EventEmitter<OwnershipEvents> {
 		}
 		await Promise.all(
 			controls.map(async (control) => {
+				// A change made on the WING just before is kept first, as in `#giveBackAfterCheck`
+				const check = this.#checks.get(columnPath(control.bank, control.column))
+				if (check) await check.done
+				if (this.#stopped || claims !== this.#claims || !this.#leavingMenu.has(control.path)) return
 				const ended = this.#warnings.release(control.bank, control.column, control.part)
 				return this.#setUsed(control, false, ended)
 			}),

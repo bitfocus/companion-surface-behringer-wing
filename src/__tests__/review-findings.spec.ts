@@ -103,4 +103,20 @@ describe('found by the review of the fixes', () => {
 		await during(console_.stop())
 		expect(wing.values.get(`${BU}/mode`)).not.toBe('MIDICCP')
 	})
+
+	it('a snapshot recalled just before the set menu is left is kept', async () => {
+		await connect({ homeLayer: '1', views: [] })
+		const button = { bank: views[0].banks[0], column: 1, part: 'bu' as const }
+		console_.controls.drawnByPlugin([{ ...button, kind: 'menu', display: { text: 'SET 1', color: undefined } }])
+		await elapse(5000)
+		wing.recall({ [`${BU}/mode`]: 'SOF', [`${BU}/name`]: 'Recalled', [`${COLUMN}/col`]: 7 })
+		await elapse(1)
+		console_.controls.drawnByPlugin([])
+		await elapse(20000)
+		expect(['bu/mode', 'bu/name', 'col'].map((setting) => wing.values.get(`${COLUMN}/${setting}`))).toEqual([
+			'SOF',
+			'Recalled',
+			'7',
+		])
+	})
 })
