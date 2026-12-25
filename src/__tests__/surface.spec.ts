@@ -1716,6 +1716,18 @@ describe('WingSurface on a simulated WING Compact, User mode with sets Opener 21
 		15000,
 	)
 
+	it('gives no button back while another one is still held', async () => {
+		await onMenu()
+		wing.press('/$ctl/user/U1/1/bu')
+		tap('U1/2')
+		await elapse(3000)
+		expect(['U1/1', 'U1/2'].map((path) => value(`${path}/bu/mode`))).toEqual(['MIDICCP', 'MIDICCP'])
+		wing.release('/$ctl/user/U1/1/bu')
+		await elapse(20)
+		expect(['U1/1', 'U1/2'].map((path) => value(`${path}/bu/mode`))).toEqual(['MUTE', 'MUTE'])
+		expect(labels().join()).toBe('HOLD HOME,SET 2 >')
+	}, 15000)
+
 	it('holding back on the WING page of the chosen set opens the menu again, with that set lit', async () => {
 		await onMenu()
 		tap('U1/2')

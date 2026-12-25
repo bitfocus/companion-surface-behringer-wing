@@ -67,6 +67,7 @@ export class Navigator {
 	#pages: PageFollower | undefined
 	#port: NavigatorPort | undefined
 	readonly #held = new Map<string, { view: number; cancelHold: () => void }>()
+	readonly #menuHeld = new Set<string>()
 	#choice: { key: string; set: number } | undefined
 
 	constructor(config: ConnectionConfig, clock: Clock = SYSTEM_CLOCK) {
@@ -121,6 +122,7 @@ export class Navigator {
 
 	detach(): void {
 		this.#choice = undefined
+		this.#menuHeld.clear()
 		if (!this.#pages) return
 		// Without a memory, the next surface does the start scan that this one did not finish
 		if (this.#config.model === 'compact' || this.#pages.started || this.#memory) this.#memory = this.#pages.memory
@@ -156,7 +158,8 @@ export class Navigator {
 		if (!down) {
 			const choice = this.#choice
 			const ended = this.cancelPress(control)
-			if (choice?.key === key && view !== null && this.#pages && this.isOnMenu(view)) {
+			if (this.#menuHeld.size > 0) this.#choice = choice
+			else if (choice && view !== null && this.#pages && this.isOnMenu(view)) {
 				this.#set = choice.set
 				this.#pages.goTo(WING_PAGE, view)
 			}
@@ -178,9 +181,9 @@ export class Navigator {
 		const held = this.#held.get(key)
 		held?.cancelHold()
 		this.#held.delete(key)
-		const wasChoosing = this.#choice?.key === key
-		if (wasChoosing) this.#choice = undefined
-		return this.#pageButtonAt(control) !== undefined || held !== undefined || wasChoosing
+		const wasOnMenu = this.#menuHeld.delete(key)
+		if (wasOnMenu && this.#choice && !this.#menuHeld.has(this.#choice.key)) this.#choice = undefined
+		return this.#pageButtonAt(control) !== undefined || held !== undefined || wasOnMenu
 	}
 
 	/** The page buttons of `view` and, while it is on the set menu, the menu's buttons. */
@@ -278,6 +281,7 @@ export class Navigator {
 
 	#enterFromMenu(pages: PageFollower, view: number, key: string, control: ViewControl): void {
 		const config = this.#config
+		if (hasWingPage(config)) this.#menuHeld.add(key)
 		const set = hasSetMenu(config) ? setMenuOf(config).setAt(control, config.sets.length) : undefined
 		if (set === undefined) return
 		if (hasWingPage(config)) {

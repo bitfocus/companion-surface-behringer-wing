@@ -278,6 +278,33 @@ describe('Navigator: Compact set chosen on the menu, with the WING page', () => 
 		h.navigator.press(0, FIRST_SLOT, false)
 		expect(h.labels()).toEqual(['HOLD HOME', 'Opener >'])
 	})
+
+	it.each<{ which: string; other: ViewControl }>([
+		{ which: 'another set', other: FIRST_SLOT },
+		{ which: 'no set', other: { bankIndex: 1, column: 1, part: 'bu' } },
+	])('waits until a held button of $which is released too', ({ other }) => {
+		const h = onMenu()
+		h.navigator.press(0, other, true)
+		h.navigator.press(0, SECOND_SLOT, true)
+		expect(h.navigator.press(0, SECOND_SLOT, false)).toBe(true)
+		h.advance(5000)
+		expect(h.navigator.isOnMenu(0)).toBe(true)
+		expect(h.navigator.press(0, other, false)).toBe(true)
+		expect(h.navigator.isOnMenu(0)).toBe(false)
+		expect(h.labels()).toEqual(['HOLD HOME', 'SET 2 >'])
+	})
+
+	it('drops a released choice when the press it waits for is cancelled', () => {
+		const h = onMenu()
+		h.navigator.press(0, FIRST_SLOT, true)
+		h.press(SECOND_SLOT)
+		h.navigator.cancelPress(FIRST_SLOT)
+		expect(h.navigator.isOnMenu(0)).toBe(true)
+		h.press({ bankIndex: 1, column: 1, part: 'bu' })
+		expect(h.navigator.isOnMenu(0)).toBe(true)
+		h.press(SECOND_SLOT)
+		expect(h.labels()).toEqual(['HOLD HOME', 'SET 2 >'])
+	})
 })
 
 describe('Navigator: WING Home layer', () => {
