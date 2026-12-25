@@ -10,6 +10,7 @@ import {
 	type PageMemory,
 	type PageRange,
 	type SetTimer,
+	WING_PAGE,
 } from './pages.js'
 import { hasSetMenu, hasWingPage, pageRangeOf, setMenuOf, setNames, setOf } from './ranges.js'
 
@@ -66,6 +67,8 @@ export class Navigator {
 	#pages: PageFollower | undefined
 	#port: NavigatorPort | undefined
 	readonly #held = new Map<string, { view: number; cancelHold: () => void }>()
+	readonly #menuHeld = new Set<string>()
+	#choice: { key: string; set: number } | undefined
 
 	constructor(config: ConnectionConfig, clock: Clock = SYSTEM_CLOCK) {
 		this.#config = config
@@ -76,6 +79,7 @@ export class Navigator {
 		const setsChanged = !sameSets(config.sets, this.#config.sets)
 		this.#config = config
 		if (setsChanged) {
+			this.#choice = undefined
 			this.#set = 0
 			this.#memory = undefined
 		}
@@ -117,6 +121,8 @@ export class Navigator {
 	}
 
 	detach(): void {
+		this.#choice = undefined
+		this.#menuHeld.clear()
 		if (!this.#pages) return
 		// Without a memory, the next surface does the start scan that this one did not finish
 		if (this.#config.model === 'compact' || this.#pages.started || this.#memory) this.#memory = this.#pages.memory
@@ -133,6 +139,7 @@ export class Navigator {
 
 	onViewChanged(view: number | null): void {
 		this.#view = view
+		this.#choice = undefined
 		this.#pages?.onViewChanged(view)
 	}
 
@@ -149,10 +156,14 @@ export class Navigator {
 		const button = this.#pageButtonAt(control)
 		const key = `${control.bankIndex}/${control.column}`
 		if (!down) {
-			const held = this.#held.get(key)
-			held?.cancelHold()
-			this.#held.delete(key)
-			return button !== undefined || held !== undefined
+			const choice = this.#choice
+			const ended = this.cancelPress(control)
+			if (this.#menuHeld.size > 0) this.#choice = choice
+			else if (choice && view !== null && this.#pages && this.isOnMenu(view)) {
+				this.#set = choice.set
+				this.#pages.goTo(WING_PAGE, view)
+			}
+			return ended
 		}
 		if (view === null || !this.#pages) return false
 		if (button) {
@@ -160,8 +171,19 @@ export class Navigator {
 			return true
 		}
 		if (!this.isOnMenu(view)) return false
-		this.#enterFromMenu(this.#pages, view, control)
+		this.#enterFromMenu(this.#pages, view, key, control)
 		return true
+	}
+
+	/** The press ended without a release seen on the WING, so it chooses no set. Returns as `press`. */
+	cancelPress(control: ViewControl): boolean {
+		const key = `${control.bankIndex}/${control.column}`
+		const held = this.#held.get(key)
+		held?.cancelHold()
+		this.#held.delete(key)
+		const wasOnMenu = this.#menuHeld.delete(key)
+		if (wasOnMenu && this.#choice && !this.#menuHeld.has(this.#choice.key)) this.#choice = undefined
+		return this.#pageButtonAt(control) !== undefined || held !== undefined || wasOnMenu
 	}
 
 	/** The page buttons of `view` and, while it is on the set menu, the menu's buttons. */
@@ -252,14 +274,21 @@ export class Navigator {
 		const range = this.#rangeOf(view)
 		const to = range && holdPage(startPage, forward, range)
 		if (to === null || to === undefined) return
+		this.#choice = undefined
 		this.#pages.goTo(to, view, startPage)
 		this.#port?.onMoved()
 	}
 
-	#enterFromMenu(pages: PageFollower, view: number, control: ViewControl): void {
+	#enterFromMenu(pages: PageFollower, view: number, key: string, control: ViewControl): void {
 		const config = this.#config
+		if (hasWingPage(config)) this.#menuHeld.add(key)
 		const set = hasSetMenu(config) ? setMenuOf(config).setAt(control, config.sets.length) : undefined
 		if (set === undefined) return
+		if (hasWingPage(config)) {
+			// The WING page gives this button back: under the finger, the WING could run the engineer's function
+			this.#choice = { key, set }
+			return
+		}
 		this.#set = set
 		if (config.model === 'compact') pages.goTo(config.sets[set].first, view)
 		else this.#port?.selectView(0)

@@ -354,7 +354,8 @@ export class PageFollower {
 		if (this.#view === null || !range) return
 		// The menu is left only for a page of the set: any other page is pulled back to it
 		const staysOnMenu = this.shownPage === MENU_PAGE && !inRange(page, range)
-		if (!this.#warned && !staysOnMenu) this.#use(this.#view, wrap(page, range))
+		const isLeftBehind = !moved && !inRange(page, range)
+		if (!this.#warned && !staysOnMenu && !isLeftBehind) this.#use(this.#view, wrap(page, range))
 		if (inRange(page, range)) return
 		if (!this.#warned || this.#now() - this.#steppedAt > RETRY_MS) this.#align()
 	}
