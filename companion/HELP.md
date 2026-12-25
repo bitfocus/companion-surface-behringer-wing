@@ -231,9 +231,11 @@ On the WING Compact, **Sets** and the set menu apply to the buttons in USER mode
 - **The set menu:** home is a menu the plugin draws on the Compact itself; no Companion page is involved. It is
   reached as home is: hold the left button on the set's WING page (or its first page). The menu shows one button per
   set in reading order (left to right, then top to bottom), skipping the page buttons, labelled with the set's name
-  or `SET n`, in light grey, with the current set's light on. One press enters that set at its first page. The right
-  page button shows the current set's name (`Opener >`) and goes back to it; the left one has no label and does
-  nothing. The menu writes its labels and grey even with **Write button colours to the WING** off. Every other
+  or `SET n`, in light grey, with the current set's light on. Choosing a set, also the current one, opens its WING
+  page when you let go of the button, so you are back on your own buttons; the right page button (`Headliner >`)
+  then goes to the set's first page. Without **Start on the WING's own buttons**, one press enters the set at its
+  first page at once. On the menu, the right page button shows the current set's name (`Opener >`) and goes back
+  to it; the left one has no label and does nothing. The menu writes its labels and grey even with **Write button colours to the WING** off. Every other
   button except the page buttons is blank on the menu: no label, neutral grey, light off, and a press on it does
   nothing, so nothing of the WING's own shows through. Only while you hold it down does the WING itself light it.
   The menu gives all its buttons back when it is left and when the connection stops. A Companion jump to a page of a set enters that set; a jump to any other page is pulled back
@@ -244,7 +246,8 @@ On the WING Compact, **Sets** and the set menu apply to the buttons in USER mode
 
 Example: **Sets** `Opener 11-15, Headliner 21-25, Encore 40`, **Start on the WING's own buttons** ticked. The
 connection starts on Opener's WING page (`HOLD HOME`, `Opener >`). Holding the left button shows the set menu:
-`Opener` (lit), `Headliner` and `Encore`; pressing `Headliner` goes to page 21.
+`Opener` (lit), `Headliner` and `Encore`. Pressing `Headliner` and letting go opens Headliner's WING page
+(`HOLD HOME`, `Headliner >`); the right button there goes to page 21.
 
 ### When the layers or sets are wrong
 

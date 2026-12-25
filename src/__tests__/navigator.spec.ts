@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { OptionsObject } from '@companion-surface/base'
 import { parseConnectionConfig } from '../config.js'
 import { Navigator, type NavigatorPort } from '../navigator/navigator.js'
-import { createGrid, type ViewControl } from '../grid.js'
+import { createGrid, type PageButton, type ViewControl } from '../grid.js'
 
 const HOLD_MS = 600
 
@@ -181,6 +181,102 @@ describe('Navigator: Compact WING page and home', () => {
 		h.goTo(32)
 		expect(h.navigator.isOnMenu(0)).toBe(false)
 		expect(h.labels()).toEqual(['< PAGE 1', 'PAGE 3 >'])
+	})
+})
+
+describe('Navigator: Compact set chosen on the menu, with the WING page', () => {
+	const raw = { ...COMPACT, sets: 'Opener 21-23, 31-33' }
+	const FIRST_SLOT: ViewControl = { bankIndex: 0, column: 1, part: 'bu' }
+
+	function onMenu() {
+		const h = harness(raw)
+		h.open()
+		h.hold(BACK)
+		expect(h.navigator.isOnMenu(0)).toBe(true)
+		return h
+	}
+
+	it.each([
+		{ which: 'another set', slot: SECOND_SLOT, name: 'SET 2 >', first: 31 },
+		{ which: 'the current set', slot: FIRST_SLOT, name: 'Opener >', first: 21 },
+	])('opens the WING page of $which when the button is released, not while it is held', ({ slot, name, first }) => {
+		const h = onMenu()
+		expect(h.navigator.press(0, slot, true)).toBe(true)
+		h.advance(5000)
+		expect(h.navigator.isOnMenu(0)).toBe(true)
+		expect(h.labels()).toEqual(['', 'Opener >'])
+		expect(h.navigator.press(0, slot, false)).toBe(true)
+		h.draw()
+		expect(h.navigator.isOnMenu(0)).toBe(false)
+		expect(h.navigator.isGivenBack(0)).toBe(true)
+		expect(h.labels()).toEqual(['HOLD HOME', name])
+		h.press(FORWARD)
+		expect(h.navigator.isGivenBack(0)).toBe(false)
+		expect(h.companion.page).toBe(first)
+	})
+
+	type Harness = ReturnType<typeof onMenu>
+	const reattach = (h: Harness) => {
+		h.navigator.detach()
+		h.navigator.attach(h.port, 1, [
+			{ ...BACK, forward: false },
+			{ ...FORWARD, forward: true },
+		] as PageButton[])
+		h.navigator.onViewChanged(0)
+		h.draw()
+	}
+	it.each<{ how: string; meanwhile: (h: Harness) => void }>([
+		{
+			how: 'the mode changed and came back',
+			meanwhile: (h) => {
+				h.navigator.onViewChanged(null)
+				h.navigator.onViewChanged(0)
+			},
+		},
+		{ how: 'the surface was opened again', meanwhile: reattach },
+		{
+			how: 'the menu was left and opened again',
+			meanwhile: (h) => {
+				h.press(FORWARD)
+				h.hold(BACK)
+			},
+		},
+		{
+			how: 'the sets changed',
+			meanwhile: (h) => h.navigator.setConfig(parseConnectionConfig({ ...raw, sets: 'Opener 21-23, 41-43' })),
+		},
+		{ how: 'the press was cancelled', meanwhile: (h) => h.navigator.cancelPress(SECOND_SLOT) },
+	])('chooses nothing when $how before the release', ({ meanwhile }) => {
+		const h = onMenu()
+		h.navigator.press(0, SECOND_SLOT, true)
+		meanwhile(h)
+		h.navigator.press(0, SECOND_SLOT, false)
+		h.draw()
+		expect(h.navigator.isOnMenu(0)).toBe(true)
+		expect(h.labels()).toEqual(['', 'Opener >'])
+		expect(h.companion.page).toBe(21)
+		h.press(SECOND_SLOT)
+		expect(h.labels()[0]).toBe('HOLD HOME')
+	})
+
+	it('stays where a Companion jump went while the button was held', () => {
+		const h = onMenu()
+		h.navigator.press(0, SECOND_SLOT, true)
+		h.goTo(22)
+		h.navigator.press(0, SECOND_SLOT, false)
+		h.draw()
+		expect(h.companion.page).toBe(22)
+		expect(h.labels()).toEqual(['< PAGE 1', 'PAGE 3 >'])
+	})
+
+	it('of two buttons held, chooses the one pressed last', () => {
+		const h = onMenu()
+		h.navigator.press(0, SECOND_SLOT, true)
+		h.navigator.press(0, FIRST_SLOT, true)
+		h.navigator.press(0, SECOND_SLOT, false)
+		expect(h.navigator.isOnMenu(0)).toBe(true)
+		h.navigator.press(0, FIRST_SLOT, false)
+		expect(h.labels()).toEqual(['HOLD HOME', 'Opener >'])
 	})
 })
 

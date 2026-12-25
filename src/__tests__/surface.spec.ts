@@ -9,7 +9,15 @@ import { Navigator } from '../navigator/navigator.js'
 import { fakeInitialValues } from './fake-wing.js'
 import { SimulatedWing } from './simulated-wing.js'
 import { during, elapse, simulatedConsole, useSimulatedTime } from './simulated-adapter.js'
-import { closeHosts, compactHost, fullHost, shownName, tap, warnedPageLock } from './companion-host.js'
+import {
+	closeHosts,
+	compactHost,
+	type CompanionHost,
+	fullHost,
+	shownName,
+	tap,
+	warnedPageLock,
+} from './companion-host.js'
 
 beforeEach(() => useSimulatedTime())
 afterEach(async () => {
@@ -1677,12 +1685,58 @@ describe('WingSurface on a simulated WING Compact, User mode with sets Opener 21
 		expect(companion.calls.filter((c) => c.startsWith('down') || c.startsWith('up'))).toEqual([])
 	}, 15000)
 
-	it('a press on a set enters it at its first page, gives the menu back, and never reaches Companion', async () => {
+	it.each([
+		{ which: 'another set', button: 'U1/2', original: 'Orig 2', first: 31, label: 'SET 2 >' },
+		{ which: 'the current set', button: 'U1/1', original: 'Orig 1', first: 21, label: 'Opener >' },
+	])(
+		'choosing $which opens its WING page, and gives the button back only after its release',
+		async ({ button, original, first, label }) => {
+			await onMenu()
+			const buttons = ['U1', 'U2', 'U3', 'U4'].flatMap((u) => [1, 2, 3, 4].map((n) => `${u}/${n}`))
+			const taken = () => buttons.filter((path) => value(`${path}/bu/mode`) === 'MIDICCP')
+			wing.press(`/$ctl/user/${button}/bu`)
+			await elapse(3000)
+			expect(taken()).toEqual(buttons)
+			expect(name('U1/1')).toBe('Opener')
+			wing.release(`/$ctl/user/${button}/bu`)
+			await elapse(20)
+			expect(taken()).toEqual(['U4/3', 'U4/4'])
+			expect(name(button)).toBe(original)
+			expect(value(`${button}/bu/mode`)).toBe('MUTE')
+			expect(value(`${button}/col`)).toBe('3')
+			expect(labels().join()).toBe(`HOLD HOME,${label}`)
+			expect(companion.page).toBe(first)
+			expect(companion.calls.filter((c) => c.startsWith('down') || c.startsWith('up'))).toEqual([])
+			await settle()
+			tap('U4/4')
+			await elapse(20)
+			expect(name('U1/1')).toBe(`P${first}`)
+			expect(companion.page).toBe(first)
+		},
+		15000,
+	)
+
+	it('holding back on the WING page of the chosen set opens the menu again, with that set lit', async () => {
 		await onMenu()
 		tap('U1/2')
+		await settle()
+		expect(labels().join()).toBe('HOLD HOME,SET 2 >')
+		await holdBack()
+		await elapse(20)
+		expect(name('U1/1')).toBe('Opener')
+		expect([value('U1/1/led'), value('U1/2/led')]).toEqual(['0', '1'])
+	}, 15000)
+
+	it('without the WING page, a press on a set enters it at its first page, gives the menu back, and never reaches Companion', async () => {
+		await start({ compactWingPage: false })
+		await settle()
+		expect(name('U1/1')).toBe('Opener')
+		wing.press('/$ctl/user/U1/2/bu')
 		await elapse(10)
 		expect(companion.page).toBe(31)
-		expect(labels().join()).toBe('< WING,PAGE 2 >')
+		wing.release('/$ctl/user/U1/2/bu')
+		await elapse(10)
+		expect(labels().join()).toBe('HOLD HOME,PAGE 2 >')
 		await elapse(10)
 		expect(name('U1/1')).toBe('P31')
 		expect(name('U1/2')).toBe('Orig 2')
@@ -1693,7 +1747,7 @@ describe('WingSurface on a simulated WING Compact, User mode with sets Opener 21
 		expect(companion.calls).toContain('down b1')
 	}, 15000)
 
-	it('with native events, which report the takeover back: the menu stays up past the release, and a set press enters it', async () => {
+	it('with native events, which report the takeover back: the menu stays up past the release, and choosing a set opens its WING page', async () => {
 		await start()
 		await elapse(10)
 		expect(companion.page).toBe(21)
@@ -1713,9 +1767,9 @@ describe('WingSurface on a simulated WING Compact, User mode with sets Opener 21
 		tap('U1/2')
 		await elapse(10)
 		expect(companion.page).toBe(31)
-		expect(labels().join()).toBe('< WING,PAGE 2 >')
+		expect(labels().join()).toBe('HOLD HOME,SET 2 >')
 		await elapse(10)
-		expect(name('U1/1')).toBe('P31')
+		expect(name('U1/1')).toBe('Orig 1')
 		expect(name('U1/2')).toBe('Orig 2')
 		expect(companion.calls.filter((c) => c.startsWith('down') || c.startsWith('up'))).toEqual([])
 	}, 15000)
@@ -2338,6 +2392,69 @@ describe('WingSurface: settings and buttons of the set menu', () => {
 			expect(host.wing.ledLit('/$ctl/user/U1/2/bu')).toBe(true)
 		},
 	)
+
+	it.each<{ how: string; end: (host: CompanionHost) => Promise<void>; onMenu: boolean }>([
+		{
+			how: 'the WING was lost',
+			end: async ({ wing }) => {
+				wing.silent = true
+				await elapse(20000)
+				wing.release('/$ctl/user/U1/2/bu')
+				wing.silent = false
+			},
+			onMenu: true,
+		},
+		{
+			how: 'the engineer changed the button',
+			end: async ({ wing }) => {
+				wing.consoleSet('/$ctl/user/U1/2/bu/mode', 'MUTE')
+				await elapse(3000)
+				wing.release('/$ctl/user/U1/2/bu')
+			},
+			onMenu: true,
+		},
+		{
+			how: 'the WING left USER mode and came back',
+			end: async ({ wing }) => {
+				wing.consoleSet('/$ctl/cfg/cscmode', 'DCA')
+				await elapse(1000)
+				wing.consoleSet('/$ctl/cfg/cscmode', 'USER')
+				await elapse(1000)
+				wing.release('/$ctl/user/U1/2/bu')
+			},
+			onMenu: true,
+		},
+		{
+			how: 'a Save restarted the connection',
+			end: async (host) => {
+				await host.save({ midiChannel: 5 })
+				await elapse(1000)
+				host.wing.release('/$ctl/user/U1/2/bu')
+			},
+			onMenu: false,
+		},
+	])('chooses no set when $how while its button was held', async ({ end, onMenu }) => {
+		const host = compactHost({ sets: '21-23, 31-33', compactWingPage: true })
+		await host.start()
+		await elapse(2000)
+		await tap(host.wing, 'U4/3', 700)
+		await elapse(2000)
+		expect(host.navigator.isOnMenu(0)).toBe(true)
+		host.wing.press('/$ctl/user/U1/2/bu')
+		await elapse(100)
+		await end(host)
+		await elapse(20000)
+		expect(host.navigator.isOnMenu(0)).toBe(onMenu)
+		expect(host.page).toBe(21)
+		expect(shownName(host.wing, 'U4/4')).toBe('SET 1 >')
+		expect(host.keys).toEqual([])
+		if (!onMenu) await tap(host.wing, 'U4/3', 700)
+		await elapse(2000)
+		await tap(host.wing, 'U1/2')
+		await elapse(3000)
+		expect(host.navigator.isOnMenu(0)).toBe(false)
+		expect(shownName(host.wing, 'U4/4')).toBe('SET 2 >')
+	})
 
 	it('gives the buttons back on the WING page after its setting was unticked and ticked on the menu', async () => {
 		const host = compactHost({ sets: '21-23, 31-33', compactWingPage: true })

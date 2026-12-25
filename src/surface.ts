@@ -266,7 +266,13 @@ export class WingSurface implements SurfaceInstance {
 			const heldIn = this.#console.views.findIndex((v) => v.banks.some((b) => b.id === input.ref.bankId))
 			const bankIndex = this.#console.views[heldIn]?.banks.findIndex((b) => b.id === input.ref.bankId) ?? -1
 			const control = { bankIndex, column: input.ref.column, part: input.ref.part }
-			if (bankIndex >= 0 && this.#navigator.press(heldIn, control, false)) this.#writePageButtons(heldIn)
+			const isOwn =
+				bankIndex >= 0 &&
+				(to === 'navigator' ? this.#navigator.press(heldIn, control, false) : this.#navigator.cancelPress(control))
+			if (isOwn) {
+				this.#followWingPages()
+				this.#writePageButtons(heldIn)
+			}
 			const heldId = this.#held.get(key)
 			this.#held.delete(key)
 			if (heldId) this.#context.keyUpById(heldId)
