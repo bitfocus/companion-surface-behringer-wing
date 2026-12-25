@@ -2468,6 +2468,26 @@ describe('WingSurface: settings and buttons of the set menu', () => {
 		expect(shownName(host.wing, 'U4/4')).toBe('SET 2 >')
 	})
 
+	it.each([true, false])(
+		'keeps the WING page of a set chosen while Companion was locked, with Wrap around %s',
+		async (compactWrap) => {
+			const host = compactHost({ sets: '21-23, 31-33', compactWingPage: true, compactWrap })
+			await host.start()
+			await elapse(2000)
+			await tap(host.wing, 'U4/3', 700)
+			await elapse(2000)
+			await host.lock(true)
+			await tap(host.wing, 'U1/2')
+			await elapse(3000)
+			expect(shownName(host.wing, 'U4/4')).toBe('SET 2 >')
+			await host.lock(false)
+			await elapse(3000)
+			expect(host.page).toBe(31)
+			expect(host.navigator.isGivenBack(0)).toBe(true)
+			expect(shownName(host.wing, 'U4/4')).toBe('SET 2 >')
+		},
+	)
+
 	it('gives the buttons back on the WING page after its setting was unticked and ticked on the menu', async () => {
 		const host = compactHost({ sets: '21-23, 31-33', compactWingPage: true })
 		await host.start()
